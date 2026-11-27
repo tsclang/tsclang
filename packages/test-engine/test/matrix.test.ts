@@ -105,3 +105,29 @@ describe("filterValidTypes", () => {
     expect(filterValidTypes({}).length).toBe(14)
   })
 })
+
+describe("matrix constants (#309, CONTRACT §3.10)", () => {
+  test("ALL_NUMBER_TYPES: 18 — 14 NUMBER_TYPES + number/char/usize/isize", async () => {
+    const { ALL_NUMBER_TYPES, DEFAULT_NUMBER_TYPES } = await import("../src/matrix.ts")
+    expect(String(ALL_NUMBER_TYPES.length)).toBe("18")
+    expect(String(DEFAULT_NUMBER_TYPES.length)).toBe("14")
+    expect(String(ALL_NUMBER_TYPES.includes("number"))).toBe("true")
+    expect(String(ALL_NUMBER_TYPES.includes("char"))).toBe("true")
+    expect(String(ALL_NUMBER_TYPES.includes("usize"))).toBe("true")
+    expect(String(ALL_NUMBER_TYPES.includes("isize"))).toBe("true")
+    for (const t of DEFAULT_NUMBER_TYPES) {
+      expect(String(ALL_NUMBER_TYPES.includes(t))).toBe("true")
+    }
+  })
+
+  test("DEFAULT_TARGETS: tier 1 — desktop/avr/wasm/wasm32", async () => {
+    const { DEFAULT_TARGETS } = await import("../src/matrix.ts")
+    expect(DEFAULT_TARGETS.join(",")).toBe("desktop,avr,wasm,wasm32")
+  })
+
+  test("STRICT_ALL mirrors @tsclang/shared STRICT_RULES", async () => {
+    const { STRICT_ALL } = await import("../src/matrix.ts")
+    const { STRICT_RULES } = await import("@tsclang/shared")
+    expect(STRICT_ALL.join(",")).toBe([...STRICT_RULES].join(","))
+  })
+})

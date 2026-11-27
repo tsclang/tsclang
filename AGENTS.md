@@ -110,7 +110,8 @@ pnpm tsx packages/tests/test/runner.ts --no-gcc      # только C-compare, �
 pnpm tsx packages/tests/test/runner.ts --verbose     # показывать diff при провале
 pnpm typecheck                               # проверить типы (tsc --noEmit)
 pnpm build                                   # собрать все пакеты (ast → compiler → pm → cli) в dist/*.js
-pnpm test:engine                             # запуск генератора тестов на лету
+pnpm test:engine <путь> [-t подстрока…]      # CLI-раннер сьютов движка (один -t, значения через пробел; без пути — весь cases-engine)
+pnpm test:engine:lib                           # самотесты движка
 ```
 
 Каждый тест: `packages/tests/test/cases/<NN-section>/<feature>/<name>/`

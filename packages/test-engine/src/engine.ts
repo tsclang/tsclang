@@ -4,13 +4,13 @@ import { join, resolve, dirname, basename } from "path"
 import { fileURLToPath } from "url"
 import { compileTsc, parsePlatformDecl, capabilityDefines } from "@tsclang/compiler"
 import { RUNTIME_DIR, PROFILES_DIR } from "@tsclang/shared"
-import { registerAll, getBackend, getDefaultCompiler, normalizeC, toWslPath, listAvailable, msys2Bash, toMsysPath, shQuote, bashLoginArgs, bashExec, androidTargetFlagFor, buildAdbShellArgs, parseAdbRunOut, adbHasDevice, ndkClangTool, libuvDirsForTriple } from "./compilers/index.js"
-import { matrix, filterValidTypes } from "./matrix.js"
+import { registerAll, getBackend, getDefaultCompiler, normalizeC, toWslPath, listAvailable, msys2Bash, toMsysPath, shQuote, bashLoginArgs, bashExec, androidTargetFlagFor, buildAdbShellArgs, parseAdbRunOut, adbHasDevice, ndkClangTool, libuvDirsForTriple, type CompilerBackend } from "./compilers/index.js"
+import { matrix, filterValidTypes, ALL_NUMBER_TYPES, DEFAULT_NUMBER_TYPES, DEFAULT_TARGETS, STRICT_ALL } from "./matrix.js"
 
 registerAll()
 
 export { normalizeC, toWslPath, getBackend, getDefaultCompiler, listAvailable, msys2Bash, toMsysPath, shQuote, bashLoginArgs, bashExec, androidTargetFlagFor, buildAdbShellArgs, parseAdbRunOut, adbHasDevice, ndkClangTool, libuvDirsForTriple }
-export { matrix, filterValidTypes }
+export { matrix, filterValidTypes, ALL_NUMBER_TYPES, DEFAULT_NUMBER_TYPES, DEFAULT_TARGETS, STRICT_ALL }
 
 /** Target profile → backend able to compile AND run code for that platform.
  *  backend: null means no backend/simulator is registered for the real
@@ -58,6 +58,33 @@ export const platformMatrix = {
   usize: ["u16", "u32", "u64"],
   // C compilers (all registered backends)
   compilers: ["gcc", "clang", "msvc", "avr-gcc", "wasm", "ndk-clang", "ios-sim"],
+}
+
+/** The ONE honest target→backend lookup (B1): the availability gate and the
+ *  execution path must resolve the same backend, so a non-desktop target can
+ *  never be silently executed by the desktop default compiler. desktop maps to
+ *  the default compiler; targets without a registered backend are null — a
+ *  deterministic "no toolchain", never a fallback. */
+export function backendForTarget(target: string): CompilerBackend | null {
+  if (target === "desktop") return getBackend(getDefaultCompiler()) ?? null
+  const backendName = TARGET_BACKENDS.find(e => e.target === target)?.backend
+  if (!backendName) return null
+  return getBackend(backendName) ?? null
+}
+
+/** Toolchain probes are expensive (a spawning avr-gcc check costs ~400ms over
+ *  WSL) and their answer cannot change within a process — so probe once per
+ *  backend NAME and cache. A throwing probe counts as unavailable: a broken
+ *  availability check must never break a test run. */
+const availabilityCache = new Map<string, boolean>()
+
+export function backendAvailable(backend: CompilerBackend): boolean {
+  const cached = availabilityCache.get(backend.name)
+  if (cached !== undefined) return cached
+  let ok = false
+  try { ok = backend.isAvailable() === true } catch { ok = false }
+  availabilityCache.set(backend.name, ok)
+  return ok
 }
 
 // Per-type literal value matrix lives in matrix.ts (single source of truth
@@ -166,6 +193,10 @@ export interface RunOptions {
   defaultNumber?: string
   strict?: string[]
   timeoutMs?: number
+  /** Anchor directory for relative .tsc paths AND for relative imports inside
+   *  inline code (the temp source file is written inside rootDir). Defaults
+   *  to the calling test file's directory. */
+  rootDir?: string
   // Capability parameters (direct override, merged on top of profile or desktop defaults)
   fpu?: boolean
   bits?: number
@@ -197,54 +228,104 @@ function buildDirectCapabilities(opts?: RunOptions): Record<string, unknown> | u
   return has ? caps : undefined
 }
 
-export function run(code: string, opts?: RunOptions): string {
-  const tmpDir = mkdtempSync(join(tmpdir(), "tsclang-run-"))
-  try {
-    const codegenOpts: any = { ...opts }
-    const directCaps = buildDirectCapabilities(opts)
-    // Load platform profile for non-desktop targets, then merge direct overrides
-    if (codegenOpts.target && codegenOpts.target !== "desktop") {
-      const profilesDir = resolve(import.meta.dirname, "..", "..", "compiler", PROFILES_DIR)
-      const profilePath = join(profilesDir, codegenOpts.target, "index.d.tsc")
-      if (existsSync(profilePath)) {
-        const profileCaps = parsePlatformDecl(readFileSync(profilePath, "utf8"), profilePath)
-        codegenOpts.capabilities = { ...profileCaps, ...directCaps }
-      } else if (directCaps) {
-        codegenOpts.capabilities = directCaps
-      }
+/** Shared codegen-opts resolution for run()/compile()/build(): opts spread
+ *  into codegen opts, then the platform profile caps merged with direct
+ *  capability overrides (desktop: direct overrides only). */
+function resolveCodegenOpts(opts?: RunOptions): any {
+  const codegenOpts: any = { ...opts }
+  const directCaps = buildDirectCapabilities(opts)
+  // Load platform profile for non-desktop targets, then merge direct overrides
+  if (codegenOpts.target && codegenOpts.target !== "desktop") {
+    const profilesDir = resolve(import.meta.dirname, "..", "..", "compiler", PROFILES_DIR)
+    const profilePath = join(profilesDir, codegenOpts.target, "index.d.tsc")
+    if (existsSync(profilePath)) {
+      const profileCaps = parsePlatformDecl(readFileSync(profilePath, "utf8"), profilePath)
+      codegenOpts.capabilities = { ...profileCaps, ...directCaps }
     } else if (directCaps) {
       codegenOpts.capabilities = directCaps
     }
-    let c: string
-    try {
-      // Unified semantics: always through compileTsc (temp file) — the full
-      // compiler pipeline resolves imports/aliases the raw path would skip
-      const tmpFile = join(tmpDir, "test.tsc")
-      writeFileSync(tmpFile, code, "utf8")
-      c = compileTsc(tmpFile, codegenOpts).c
-    } catch (e: any) {
-      if (e?.isTscErrorBag) {
-        const msgs = e.errors.map((er: any) => er.code ? `[${er.code}] ${er.message || ''}` : (er.message || String(er)))
-        throw new TscCompilationError(msgs.join('; '))
-      }
-      const code = e?.code ? `[${e.code}] ` : ''
-      throw new TscCompilationError(code + (e instanceof Error ? e.message : String(e)))
-    }
+  } else if (directCaps) {
+    codegenOpts.capabilities = directCaps
+  }
+  return codegenOpts
+}
 
-    const compilerName = opts?.compiler ?? getDefaultCompiler()
-    const backend = getBackend(compilerName)
-    if (!backend || !backend.isAvailable()) throw new CompileError(`compiler "${compilerName}" not available`)
-
-    const runtimeDir = resolve(import.meta.dirname, "..", "..", "compiler", RUNTIME_DIR)
-    // CLI parity: the profile's capabilities decide the C defines exactly like
-    // `tsclang build` does (capabilityDefines) — e.g. avr gets TSC_CONSOLE_UART
-    // from its profile, so simavr's -uart0:stdio actually sees printf output
-    const profileDefines = capabilityDefines(codegenOpts.capabilities)
-    const compileResult = backend.compile(c, tmpDir, { includes: [runtimeDir], mcu: opts?.mcu, freq: opts?.freq, defines: profileDefines })
-    if (!compileResult.success) {
-      const stderr = compileResult.stderr.trim()
-      throw new CompileError(`${compilerName} exited ${compileResult.exitCode}${stderr ? "\n" + stderr : " (stderr empty)"}`)
+/** tsc phase shared by run() and build(): resolve the source (a fixture path,
+ *  or inline code anchored inside rootDir when given) and compile it to C.
+ *  Unified semantics: always through compileTsc — the full compiler pipeline
+ *  resolves imports/aliases the raw path would skip.
+ *  The error wrapping keeps its exact current shape; see #311 before
+ *  touching it. Returns the temp inline file (if any) for the caller's
+ *  finally-cleanup. */
+function compileToC(codeOrPath: string, opts: RunOptions | undefined, codegenOpts: any, tmpDir: string): { c: string; inlineFile: string | null } {
+  // Path form (trailing ".tsc"): compile the fixture in place so imports
+  // resolve against the fixture's own directory — parity with compile(path).
+  // Only the suffix identifies a path: '/'/'\' checks false-positive on
+  // division and escapes inside code strings.
+  const isPath = codeOrPath.endsWith(".tsc")
+  let inlineFile: string | null = null
+  try {
+    let srcFile: string
+    if (isPath) {
+      srcFile = resolve(opts?.rootDir ?? callerDir(), codeOrPath)
+    } else {
+      // Inline code with rootDir: the temp source sits INSIDE rootDir so
+      // relative imports of the inline code resolve against it (driver
+      // fixtures anchor)
+      inlineFile = opts?.rootDir
+        ? join(opts.rootDir, `.tsclang-tmp-${process.pid}-${Date.now()}.tsc`)
+        : join(tmpDir, "test.tsc")
+      writeFileSync(inlineFile, codeOrPath, "utf8")
+      srcFile = inlineFile
     }
+    return { c: compileTsc(srcFile, codegenOpts).c, inlineFile }
+  } catch (e: any) {
+    if (e?.isTscErrorBag) {
+      const msgs = e.errors.map((er: any) => er.code ? `[${er.code}] ${er.message || ''}` : (er.message || String(er)))
+      throw new TscCompilationError(msgs.join('; '))
+    }
+    const code = e?.code ? `[${e.code}] ` : ''
+    throw new TscCompilationError(code + (e instanceof Error ? e.message : String(e)))
+  }
+}
+
+/** C phase shared by run() and build(). Backend selection is the B1 fix: an
+ *  explicit opts.compiler stays a deliberate pin; without a pin the target's
+ *  OWN toolchain compiles — never a silent desktop fallback. Unavailable
+ *  means a loud CompileError naming the compiler or the target+backend. */
+function compileToBinary(c: string, opts: RunOptions | undefined, codegenOpts: any, tmpDir: string): { backend: CompilerBackend; compileResult: { success: boolean; binaryPath?: string; stderr: string } } {
+  const target = typeof codegenOpts.target === "string" ? codegenOpts.target : "desktop"
+  let backend: CompilerBackend | undefined
+  if (opts?.compiler) {
+    backend = getBackend(opts.compiler)
+    if (!backend || !backendAvailable(backend)) throw new CompileError(`compiler "${opts.compiler}" not available`)
+  } else {
+    backend = backendForTarget(target) ?? undefined
+    if (!backend) throw new CompileError(`target "${target}" has no registered backend — no silent desktop fallback`)
+    if (!backendAvailable(backend)) throw new CompileError(`target "${target}" (backend "${backend.name}") not available`)
+  }
+
+  const runtimeDir = resolve(import.meta.dirname, "..", "..", "compiler", RUNTIME_DIR)
+  // CLI parity: the profile's capabilities decide the C defines exactly like
+  // `tsclang build` does (capabilityDefines) — e.g. avr gets TSC_CONSOLE_UART
+  // from its profile, so simavr's -uart0:stdio actually sees printf output
+  const profileDefines = capabilityDefines(codegenOpts.capabilities)
+  const compileResult = backend.compile(c, tmpDir, { includes: [runtimeDir], mcu: opts?.mcu, freq: opts?.freq, defines: profileDefines })
+  if (!compileResult.success) {
+    const stderr = compileResult.stderr.trim()
+    throw new CompileError(`${backend.name} exited ${compileResult.exitCode}${stderr ? "\n" + stderr : " (stderr empty)"}`)
+  }
+  return { backend, compileResult }
+}
+
+export function run(codeOrPath: string, opts?: RunOptions): string {
+  const tmpDir = mkdtempSync(join(tmpdir(), "tsclang-run-"))
+  let inlineFile: string | null = null
+  try {
+    const codegenOpts = resolveCodegenOpts(opts)
+    const compiled = compileToC(codeOrPath, opts, codegenOpts, tmpDir)
+    inlineFile = compiled.inlineFile
+    const { backend, compileResult } = compileToBinary(compiled.c, opts, codegenOpts, tmpDir)
 
     if (backend.run) {
       const runResult = backend.run(compileResult.binaryPath!, { timeoutMs: opts?.timeoutMs ?? 5000, mcu: opts?.mcu, freq: opts?.freq })
@@ -260,6 +341,26 @@ export function run(code: string, opts?: RunOptions): string {
     }
     return ""
   } finally {
+    if (inlineFile) { try { rmSync(inlineFile, { force: true }) } catch {} }
+    try { rmSync(tmpDir, { recursive: true, force: true }) } catch {}
+  }
+}
+
+/** tsc → C → C-compilation WITHOUT executing the binary (H1): the
+ *  compile-kind contract etalon and "must build under the target toolchain"
+ *  checks. Same B1 backend selection as run() — a target without a toolchain
+ *  fails loudly instead of falling back to desktop. Throws on any phase
+ *  failure, returns nothing on success. */
+export function build(codeOrPath: string, opts?: RunOptions): void {
+  const tmpDir = mkdtempSync(join(tmpdir(), "tsclang-build-"))
+  let inlineFile: string | null = null
+  try {
+    const codegenOpts = resolveCodegenOpts(opts)
+    const compiled = compileToC(codeOrPath, opts, codegenOpts, tmpDir)
+    inlineFile = compiled.inlineFile
+    compileToBinary(compiled.c, opts, codegenOpts, tmpDir)
+  } finally {
+    if (inlineFile) { try { rmSync(inlineFile, { force: true }) } catch {} }
     try { rmSync(tmpDir, { recursive: true, force: true }) } catch {}
   }
 }
@@ -268,25 +369,23 @@ export function compile(codeOrPath: string, opts?: RunOptions): string {
   // Same target/capability resolution as run(): opts spread into codegen opts,
   // then the platform profile caps merged with direct overrides — so
   // compile(code, { target: "avr" }) produces real AVR-shaped C, not desktop.
-  const codegenOpts: any = { ...opts }
-  const directCaps = buildDirectCapabilities(opts)
-  if (codegenOpts.target && codegenOpts.target !== "desktop") {
-    const profilesDir = resolve(import.meta.dirname, "..", "..", "compiler", PROFILES_DIR)
-    const profilePath = join(profilesDir, codegenOpts.target, "index.d.tsc")
-    if (existsSync(profilePath)) {
-      const profileCaps = parsePlatformDecl(readFileSync(profilePath, "utf8"), profilePath)
-      codegenOpts.capabilities = { ...profileCaps, ...directCaps }
-    } else if (directCaps) {
-      codegenOpts.capabilities = directCaps
-    }
-  } else if (directCaps) {
-    codegenOpts.capabilities = directCaps
-  }
-  // Explicit .tsc path (resolved from the calling test file). Only the suffix
-  // identifies a path — '/'/'\\' checks false-positive on division and
-  // escapes inside code strings.
+  const codegenOpts: any = resolveCodegenOpts(opts)
+  // Explicit .tsc path (resolved from the calling test file, or rootDir when
+  // given). Only the suffix identifies a path — '/'/'\\' checks false-positive
+  // on division and escapes inside code strings.
   if (codeOrPath.endsWith(".tsc")) {
-    return compileTsc(resolve(callerDir(), codeOrPath), codegenOpts).c
+    return compileTsc(resolve(opts?.rootDir ?? callerDir(), codeOrPath), codegenOpts).c
+  }
+  // Inline code with rootDir: temp source inside rootDir, so relative imports
+  // resolve against it (same anchor semantics as run's inline form)
+  if (opts?.rootDir) {
+    const anchored = join(opts.rootDir, `.tsclang-tmp-${process.pid}-${Date.now()}.tsc`)
+    try {
+      writeFileSync(anchored, codeOrPath, "utf8")
+      return compileTsc(anchored, codegenOpts).c
+    } finally {
+      try { rmSync(anchored, { force: true }) } catch {}
+    }
   }
   // Inline code: always through compileTsc — same pipeline as run(), so
   // imports/aliases resolve regardless of what the code text contains
@@ -566,8 +665,27 @@ export function expect(actual: any): FunctionMatchers | ValueMatchers {
   }
 }
 
-/** Registration only — nothing executes until printSummary()/runSuite() runs the tree. */
+/** Registered-but-never-executed guard (CONTRACT §6.1): nothing in this
+ *  process executes the GLOBAL tree — the CLI runner executes an isolated
+ *  tree (runSuite swap) instead. Direct `tsx file.test.ts` only registers,
+ *  so the exit hook turns that silent green no-op into exit code 1. */
+let exitHookArmed = false
+function armExitHook(): void {
+  if (exitHookArmed) return
+  exitHookArmed = true
+  process.on("exit", () => {
+    if (!subtreeHasTests(globalState.root)) return
+    process.stderr.write(
+      "test-engine: tests were registered but never executed — running a .test.ts file directly executes nothing.\n" +
+      "Use the CLI runner: pnpm test:engine <path> [-t name-substring] (CONTRACT §6.1)\n")
+    process.exitCode = 1
+  })
+}
+
+/** Registration only — nothing executes until a runner (runSuite / the CLI)
+ *  executes the tree. */
 export function describe(name: string, fn: () => void): void {
+  armExitHook()
   const ctx: DescribeContext = {
     kind: "describe",
     name: state.currentContext.name ? `${state.currentContext.name} > ${name}` : name,
@@ -610,14 +728,17 @@ export interface TestFn {
 }
 
 export const test: TestFn = ((name: string, callback: () => unknown, opts?: TestOpts) => {
+  armExitHook()
   state.currentContext.entries.push({ kind: "test", name, callback, opts })
 }) as TestFn
 
 test.only = (name: string, callback: () => unknown, opts?: TestOpts) => {
+  armExitHook()
   state.currentContext.entries.push({ kind: "test", name, callback, opts, mode: "only" })
 }
 
 test.skip = (name: string, callback: () => unknown, opts?: TestOpts) => {
+  armExitHook()
   state.currentContext.entries.push({ kind: "test", name, callback, opts, mode: "skip" })
 }
 
@@ -713,15 +834,16 @@ function subtreeHasTests(ctx: DescribeContext): boolean {
  *  Tests eliminated by skip/only/filter stay in the results as skipped —
  *  no hooks fire for them. afterAll fires unless the subtree HAD tests but
  *  none of them ran (jest parity: an empty describe still fires afterAll). */
-async function runContext(st: EngineState, ctx: DescribeContext, filter: string | undefined, onlyMode: boolean): Promise<void> {
+async function runContext(st: EngineState, ctx: DescribeContext, filters: string[] | undefined, onlyMode: boolean): Promise<void> {
   for (const entry of ctx.entries) {
     if (entry.kind === "describe") {
-      await runContext(st, entry, filter, onlyMode)
+      await runContext(st, entry, filters, onlyMode)
       if (entry.ranAnyTest) ctx.ranAnyTest = true
       continue
     }
     const fullName = ctx === st.root ? entry.name : `${ctx.name} > ${entry.name}`
-    const matches = filter === undefined || fullName.includes(filter)
+    // OR semantics: a test runs when its full name matches ANY filter
+    const matches = !filters || filters.length === 0 || filters.some(f => fullName.includes(f))
     const runnable = entry.mode !== "skip" && matches && (!onlyMode || entry.mode === "only")
     if (!runnable) {
       st.results.push({ name: fullName, passed: false, skipped: true })
@@ -743,7 +865,10 @@ async function runContext(st: EngineState, ctx: DescribeContext, filter: string 
 }
 
 export function getResults(): TestResult[] {
-  return globalState.results
+  // Active state, not the global one: under the CLI runner the executed tree
+  // is the isolated runSuite state, and nested suites must see their own
+  // results. Direct execution never gets here (nothing runs).
+  return state.results
 }
 
 export function reset(): void {
@@ -773,8 +898,8 @@ export interface Summary {
   xpassed: number
   skipped: number
   durationMs: number
-  /** Active name filter, when one was applied */
-  filter?: string
+  /** Active name filters (OR semantics), when any were applied */
+  filters?: string[]
   environment: SummaryEnvironment
   results: TestResult[]
 }
@@ -796,15 +921,49 @@ function environmentInfo(): SummaryEnvironment {
 }
 
 export interface ExecuteOpts {
-  /** Substring of the test's full name; non-matching tests count as skipped */
-  filter?: string
+  /** Substrings of the test's full name, OR semantics (one -t flag with
+   *  space-separated values); non-matching tests count as skipped. A filter
+   *  list that matches nothing is an error — never a green empty run
+   *  (CONTRACT §6.1). */
+  filters?: string[]
+  /** Fail the run when the tree contains test.only (H5): in the CLI runner
+   *  selection belongs to -t filters, not to source edits. The programmatic
+   *  runSuite() keeps .only working for local debugging. */
+  forbidOnly?: boolean
+}
+
+/** Which filter values match no test of the tree? Skip-marked matches still
+ *  count — they prove the value is not bogus. EACH value must select at least
+ *  one test: a silently dead value (a typo'd chapter name) is exactly the
+ *  ci.yml false-green shape the guards exist to prevent. */
+function deadFilters(st: EngineState, root: DescribeContext, filters: string[]): Set<string> {
+  const dead = new Set(filters)
+  const visit = (ctx: DescribeContext): void => {
+    for (const entry of ctx.entries) {
+      if (entry.kind === "describe") { visit(entry); continue }
+      const fullName = ctx === st.root ? entry.name : `${ctx.name} > ${entry.name}`
+      for (const f of dead) if (fullName.includes(f)) dead.delete(f)
+    }
+  }
+  visit(root)
+  return dead
 }
 
 /** Execute a state's tree and build the Summary (no printing, no exit). */
 async function execute(st: EngineState, opts?: ExecuteOpts): Promise<Summary> {
   const started = Date.now()
   const onlyMode = hasOnly(st.root)
-  await runContext(st, st.root, opts?.filter, onlyMode)
+  if (onlyMode && opts?.forbidOnly) {
+    throw new Error("test.only is not allowed in this runner's tree — selection belongs to -t filters (CONTRACT §6.1); remove the .only or use a filter")
+  }
+  const filters = opts?.filters?.filter(f => f.length > 0)
+  if (filters && filters.length > 0) {
+    const dead = deadFilters(st, st.root, filters)
+    if (dead.size > 0) {
+      throw new Error(`no test matches filter value(s): ${[...dead].map(f => JSON.stringify(f)).join(", ")} — each -t value must select at least one test`)
+    }
+  }
+  await runContext(st, st.root, filters, onlyMode)
   const plain = st.results.filter(r => !r.xfail && !r.skipped)
   return {
     total: st.results.length,
@@ -814,7 +973,7 @@ async function execute(st: EngineState, opts?: ExecuteOpts): Promise<Summary> {
     xpassed: st.results.filter(r => r.xfail && r.passed).length,
     skipped: st.results.filter(r => r.skipped).length,
     durationMs: Date.now() - started,
-    filter: opts?.filter,
+    filters: filters && filters.length > 0 ? filters : undefined,
     environment: environmentInfo(),
     results: st.results,
   }
@@ -824,12 +983,14 @@ export interface RunSuiteOpts extends ExecuteOpts {}
 
 /** Register and execute an isolated suite: the global tree/results stay
  *  untouched (this is also what makes worker-based parallelism possible).
+ *  The register callback may be async — imports of test files settle before
+ *  execution starts (the CLI runner relies on this).
  *  Returns the Summary instead of printing or exiting. */
-export async function runSuite(register: () => void, opts?: RunSuiteOpts): Promise<Summary> {
+export async function runSuite(register: () => void | Promise<void>, opts?: RunSuiteOpts): Promise<Summary> {
   const prev = state
   state = freshState()
   try {
-    register()
+    await register()
     return await execute(state, opts)
   } finally {
     state = prev
@@ -839,23 +1000,6 @@ export async function runSuite(register: () => void, opts?: RunSuiteOpts): Promi
 /** Write the machine-readable JSON report. */
 export function writeReport(summary: Summary, path: string): void {
   writeFileSync(path, JSON.stringify(summary, null, 2) + "\n", "utf8")
-}
-
-export interface CliOptions {
-  filter?: string
-  jsonPath?: string
-}
-
-/** Parse runner CLI args: a bare word is a name filter,
- *  --json[=path] requests a JSON report (default test-report.json). */
-export function resolveCliArgs(argv: string[]): CliOptions {
-  const out: CliOptions = {}
-  for (const arg of argv) {
-    if (arg === "--json") out.jsonPath = "test-report.json"
-    else if (arg.startsWith("--json=")) out.jsonPath = arg.slice("--json=".length)
-    else if (!arg.startsWith("--") && out.filter === undefined) out.filter = arg
-  }
-  return out
 }
 
 /** Format one failure block for the summary. Every failure must show a reason:
@@ -868,44 +1012,11 @@ export function formatFailure(r: TestResult): string {
   return `  ✗ ${r.name}\n    error:    ${phase}${indented}`
 }
 
-export interface SummaryOpts {
-  filter?: string
-  jsonPath?: string
-}
+// The settings layer is part of the public engine surface (CONTRACT §3.10):
+// sets()/settings()/contract() plus their types. The engine↔settings ESM
+// cycle is safe — settings.ts touches engine bindings only inside function
+// bodies, never at module-init — and this re-export sits at the end of the
+// module so `export *` sees a fully initialized engine either way around
+// (audit B2: the canonical suite import must actually work).
+export * from "./settings.js"
 
-/** Execute all registered tests (awaiting async callbacks), then print totals.
- *  Fire-and-forget calls keep the process alive until the run completes.
- *  xfail-marked tests are excluded from passed/failed: they count as xfailed
- *  (still broken, expected) or xpass (bug apparently fixed — remove marker).
- *  Selective run and JSON report are controlled by options, CLI args
- *  (`run.ts <name-substring> [--json[=path]]`) or env (TSC_TEST_FILTER /
- *  TSC_TEST_JSON) — options win, then CLI, then env. */
-export async function printSummary(opts?: SummaryOpts): Promise<void> {
-  const cli = resolveCliArgs(process.argv.slice(2))
-  const filter = opts?.filter ?? cli.filter ?? process.env.TSC_TEST_FILTER
-  const jsonPath = opts?.jsonPath ?? cli.jsonPath ?? (process.env.TSC_TEST_JSON || undefined)
-
-  const s = await execute(globalState, { filter })
-  if (jsonPath) writeReport(s, jsonPath)
-
-  const parts = [`${s.passed} passed`, `${s.failed} failed`]
-  if (s.xfailed > 0) parts.push(`${s.xfailed} xfailed`)
-  if (s.xpassed > 0) parts.push(`${s.xpassed} xpassed`)
-  if (s.skipped > 0) parts.push(`${s.skipped} skipped`)
-  const filterNote = filter ? ` (filter: ${filter})` : ""
-  console.log(`\n${parts.join(", ")}, ${s.total} total${filterNote}`)
-  if (jsonPath) console.log(`JSON report: ${jsonPath}`)
-
-  const plain = s.results.filter(r => !r.xfail && !r.skipped)
-  if (s.failed > 0) {
-    console.log("\nFailures:")
-    for (const r of plain.filter(x => !x.passed)) console.log(formatFailure(r))
-  }
-  if (s.xpassed > 0) {
-    console.log("\nXPASS (xfail no longer reproducible — bug fixed? remove the marker):")
-    for (const r of s.results.filter(x => x.xfail && x.passed)) {
-      console.log(`  ✓ ${r.name} (xfail: ${r.xfail})`)
-    }
-  }
-  process.exit(s.failed > 0 ? 1 : 0)
-}

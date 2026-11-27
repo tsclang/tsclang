@@ -713,13 +713,15 @@ describe("math", () => {
 | `describe(name, fn)` | группировка тестов |
 | `test(name, callback)` | регистрация теста (регистрация ≠ выполнение) |
 | `test(name, fn, { xfail: '#NNN' })` | known-bug: падение = xfailed, починка = XPASS (видно, не краснит) |
-| `test.only / test.skip` | селективный запуск; фильтр — аргумент `run.ts <substring>` или env `TSC_TEST_FILTER` |
-| `run(code, opts?)` | конвейер TSC > C > binary, возвращает stdout (CRLF нормализован) |
+| `test.only / test.skip` | селективный запуск; фильтр — CLI-раннер `-t <подстрока>…` (один флаг, значения через пробел, OR; путь — до `-t`) или env `TSC_TEST_FILTER`. В дереве CLI-раннера `.only` — ошибка запуска (exit 1, summary не печатается): селективность принадлежит фильтрам, а не правкам исходника; программный `runSuite()` сохраняет `.only` для локальной отладки |
+| `run(codeOrPath, opts?)` | конвейер TSC > C > binary, возвращает stdout (CRLF нормализован); путь `.tsc` — относительно файла-вызывающего (или `opts.rootDir`) |
+| `build(codeOrPath, opts?)` | конвейер TSC > C > C-компиляция **без запуска** бинарника — «собирается родным тулчейном таргета»; кидает на провале любой фазы |
 | `compile(codeOrPath)` | конвейер TSC > C, возвращает C-код |
 | `file(path)` | читает .tsc-файл (путь — относительно файла-вызывающего) |
 | `expect(value)` | матчер-chain для значений |
 | `expect(() => ...)` | матчер-chain для проверки throw |
-| `printSummary()` | прогон дерева тестов + итоги + exit code (без неё тесты не выполняются) |
+| `runSuite(register, opts?)` | программный прогон изолированного сьюта (самотесты движка, воркеры #207). Исполнение тестов тест-файлом — работа CLI-раннера `pnpm test:engine` (единственная дверь запуска); пользовательского `printSummary()` нет |
+| `sets / settings / contract` | декларативная settings-матрица: зоны имён/настроек/контракта, канонические ID точек; `settings()` требует явный `defaultNumber` (неявный i32 молча подменял бы профиль платформы: desktop → f64, avr → i16); эталон контракта — трёх видов: `{ kind: "run", stdout }`, `{ kind: "compile" }` (сборка тулчейном таргета без запуска, через `build()`), `{ kind: "error", fragment }`. Словари осей — субпуть `@tsclang/test-engine/matrix` |
 | `TscCompilationError / CompileError / RuntimeError` | классы ошибок по фазам конвейера |
 
 ### Matchers
@@ -732,12 +734,12 @@ describe("math", () => {
 
 ### Опции run()
 
-- `compiler` — имя бэкенда: `gcc`, `clang`, `msvc`, `avr-gcc`, `wasm`
+- `compiler` — **сознательный пин** бэкенда: `gcc`, `clang`, `msvc`, `avr-gcc`, `wasm` (например, сравнение gcc против clang на desktop). Без пина бэкенд выбирается по таргету — `backendForTarget(target)`: desktop → дефолтный компилятор, avr → avr-gcc, wasm32 → wasm; таргет без зарегистрированного бэкенда или недоступный тулчейн — громкий `CompileError`, никогда тихий фолбэк на desktop. Доступность бэкенда пробуется один раз на имя за процесс (`backendAvailable`; probe, бросающий исключение, тоже считается «недоступен»)
 - `target`, `defaultNumber`, `strict`, `timeoutMs`
 - capability-оверрайды поверх профиля: `fpu`, `bits`, `allocator`, `async`, `usize`, `os`, `posix`, `strtoll`
 - `mcu` / `freq` — AVR: модель МК (`-mmcu=`, например `"atmega2560"`) и частота simavr в Гц; пробрасываются и в компиляцию, и в запуск
 
-Профиль таргета задаёт не только codegen, но и C-дефайны компиляции: `run()` передаёт бэкенду `capabilityDefines(профиля)` — ровно то же, что делает CLI `tsclang build` (avr получает `TSC_NO_POSIX`, `TSC_NO_STRTOLL`, `TSC_CONSOLE_UART`, `TSC_CONSOLE_BAUD=9600` и т.п. из своего профиля). Поэтому для AVR-тестов указывайте и `target: "avr"`, и `compiler: "avr-gcc"` — без профиля UART-консоль не подключится и simavr не увидит вывод.
+Профиль таргета задаёт не только codegen, но и C-дефайны компиляции: `run()` передаёт бэкенду `capabilityDefines(профиля)` — ровно то же, что делает CLI `tsclang build` (avr получает `TSC_NO_POSIX`, `TSC_NO_STRTOLL`, `TSC_CONSOLE_UART`, `TSC_CONSOLE_BAUD=9600` и т.п. из своего профиля). Поэтому AVR-тесту достаточно `target: "avr"`: профиль даёт codegen-опции, C-дефайны и выбор бэкенда (avr-gcc + simavr) — один и тот же лукап `backendForTarget` обслуживает и гейт доступности декларативных контрактов, и само исполнение. Пин `compiler` — только для сознательной подмены бэкенда, а не обязательный спутник нестандартного таргета.
 
 ### Бэкенды
 
@@ -757,4 +759,4 @@ TSC > C > [C-check] > binary > run
   1    1.5       2        3
 ```
 
-`run()` останавливается на 3 фазах. `compile()` останавливается после фазы 1.
+`run()` останавливается на 3 фазах. `build()` останавливается после фазы 2 (C-компиляция, без запуска). `compile()` останавливается после фазы 1.

@@ -1,0 +1,1 @@
+# Fixture: a directory with no *.test.ts — discovery must report it as an error (no empty green).

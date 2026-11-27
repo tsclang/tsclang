@@ -6,10 +6,11 @@
   "main": "src/engine.ts",
   "exports": {
     ".": "./src/engine.ts",
-    "./compilers": "./src/compilers/index.ts"
+    "./compilers": "./src/compilers/index.ts",
+    "./matrix": "./src/matrix.ts"
   },
   "scripts": {
-    "test": "tsx test/run.ts",
+    "test": "tsx src/cli.ts test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, readFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import {
-  describe, test, expect, runSuite, writeReport, resolveCliArgs, getResults,
+  describe, test, expect, runSuite, writeReport, getResults,
   type Summary,
 } from "../src/engine.ts"
 
@@ -18,7 +18,7 @@ describe("selective run (filter / only / skip)", () => {
     const s = await runSuite(() => {
       t("alpha one", () => { throw new Error("must not run") })
       t("beta two", () => {})
-    }, { filter: "beta" })
+    }, { filters: ["beta"] })
     expect(String(s.total)).toBe("2")
     expect(String(s.passed)).toBe("1")
     expect(String(s.failed)).toBe("0")
@@ -31,7 +31,7 @@ describe("selective run (filter / only / skip)", () => {
         t("inside", () => { throw new Error("boom") })
       })
       t("plain", () => {})
-    }, { filter: "outer" })
+    }, { filters: ["outer"] })
     expect(String(s.failed)).toBe("1")
     expect(String(s.skipped)).toBe("1")
   })
@@ -83,7 +83,7 @@ describe("selective run (filter / only / skip)", () => {
         t("hidden", () => {})
       })
       t("visible", () => {})
-    }, { filter: "visible" })
+    }, { filters: ["visible"] })
     expect(String(s.passed)).toBe("1")
     expect(fired.join(",")).toBe("")
   })
@@ -130,16 +130,5 @@ describe("JSON report + environment (#207 P0.3)", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
-  })
-
-  test("resolveCliArgs: bare arg = filter, --json[=path] = report path", () => {
-    const a = resolveCliArgs(["beta", "--json=out.json"])
-    expect(a.filter ?? "").toBe("beta")
-    expect(a.jsonPath ?? "").toBe("out.json")
-    const b = resolveCliArgs(["--json"])
-    expect(b.jsonPath ?? "").toBe("test-report.json")
-    const c = resolveCliArgs(["--unknown-flag", "x"])
-    expect(c.filter ?? "").toBe("x")
-    expect(String(c.jsonPath === undefined)).toBe("true")
   })
 })

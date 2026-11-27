@@ -2,6 +2,7 @@ node_modules/
 .mimocode/
 .tsclang-tmp/
 .tsclang-tmp2/
+.tsclang-tmp-*.tsc
 dist/
 *.tsbuildinfo
 test-*/

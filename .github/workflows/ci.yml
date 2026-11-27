@@ -125,19 +125,19 @@ jobs:
       - run: pnpm build
       - name: 02-syntax suites
         run: |
-          pnpm tsx packages/tests/test/spec/02-syntax/02-variables/run.ts
-          pnpm tsx packages/tests/test/spec/02-syntax/02-formatting/run.ts
+          pnpm test:engine packages/tests/test/spec/02-syntax/02-variables
+          pnpm test:engine packages/tests/test/spec/02-syntax/02-formatting
       - name: 03-types suite
-        run: pnpm tsx packages/tests/test/spec/03-types/run.ts
+        run: pnpm test:engine packages/tests/test/spec/03-types
       - name: 13-build suites
         run: |
-          pnpm tsx packages/tests/test/spec/13-build/cli/run.ts
-          pnpm tsx packages/tests/test/spec/13-build/platform/run.ts
+          pnpm test:engine packages/tests/test/spec/13-build/cli
+          pnpm test:engine packages/tests/test/spec/13-build/platform
       - name: 00-intro book suite (phased)
         run: |
-          pnpm tsx packages/tests/test/spec/00-intro/book/run.ts 00.1 00.3 00.4
-          pnpm tsx packages/tests/test/spec/00-intro/book/run.ts 00.5 00.6
-          pnpm tsx packages/tests/test/spec/00-intro/book/run.ts 00.7
+          pnpm test:engine packages/tests/test/spec/00-intro/book -t 00.1 00.3 00.4
+          pnpm test:engine packages/tests/test/spec/00-intro/book -t 00.5 00.6
+          pnpm test:engine packages/tests/test/spec/00-intro/book -t 00.7
 
   engine:
     name: engine self-tests (${{ matrix.os }})
@@ -168,7 +168,7 @@ jobs:
           pacboy: gcc:p
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: pnpm tsx packages/test-engine/test/run.ts
+      - run: pnpm test:engine:lib
 
   macos-ios:
     name: ios xcrun tier (macos)

@@ -1,7 +1,8 @@
 // Self-test: async test() callbacks — collect-then-run execution model
 // Ref: #206 step 7 (bug 10a)
-// describe/test only REGISTER; printSummary() executes the tree sequentially,
-// awaiting callbacks that return Promises. Hook failures become failed results
+// describe/test only REGISTER; the runner (cli.ts main / runSuite) executes
+// the tree sequentially, awaiting callbacks that return Promises.
+// Hook failures become failed results
 // instead of crashing the runner (beforeEach/afterEach throws were uncaught before).
 import { describe, test, expect, before, beforeEach, after, afterEach, getResults } from "../src/engine.ts"
 

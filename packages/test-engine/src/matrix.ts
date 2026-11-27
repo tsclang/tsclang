@@ -7,6 +7,9 @@
 // decimal types (d8 0 -> "0.00") and the exact 64-bit bounds (u64 max) are
 // not representable as JS doubles.
 
+import { NUMBER_TYPES, STRICT_RULES } from "@tsclang/shared"
+import { buildOperandMatrix } from "./operand-matrix.js"
+
 /** Literal cases for one type. */
 export interface TypeCases {
   type: string
@@ -201,3 +204,29 @@ export function filterValidTypes(caps: { fpu?: boolean; bits?: number }): string
   }
   return types
 }
+
+// --- Shared-dictionary axes (#309, CONTRACT §3.10) ------------------------------
+// Suites import axes through the engine re-exports, never retype them; the
+// dictionaries themselves stay in @tsclang/shared (single source of truth).
+
+/** Every number-ish type the engine knows: the 14 concrete NUMBER_TYPES plus
+ *  the pseudo-numeric aliases number/char/usize/isize. */
+export const ALL_NUMBER_TYPES: readonly string[] = [...NUMBER_TYPES, "number", "char", "usize", "isize"]
+
+/** Default per-suite number axis: the 14 concrete types (aliases join via
+ *  dedicated axes when a suite actually needs them). */
+export const DEFAULT_NUMBER_TYPES: readonly string[] = [...NUMBER_TYPES]
+
+/** Tier-1 platforms: full run-cycles; the only legal skip reason is a
+ *  physically missing toolchain (CONTRACT §2.5). */
+export const DEFAULT_TARGETS: readonly string[] = ["desktop", "avr", "wasm", "wasm32"]
+
+/** Every strict rule — mirrored from the shared dictionary, never retyped. */
+export const STRICT_ALL: readonly string[] = [...STRICT_RULES]
+
+// operandMatrix (audit B2): generator suites import it from
+// "@tsclang/test-engine/matrix" — the public entry must actually provide it.
+// Built HERE, after `matrix` is initialized: operand-matrix.ts only
+// type-imports from this module and takes the value table as a parameter,
+// so no module-init cycle exists in either load order.
+export const operandMatrix = buildOperandMatrix(matrix)
