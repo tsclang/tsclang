@@ -33,9 +33,20 @@ describe("run(path) / rootDir", () => {
     expect(c).toContain("two")
   })
 
-  test("run(path) propagates compile errors as TscCompilationError", () => {
+  test("run(path) propagates compile diagnostics as TscCompilationError", () => {
+    // err.tsc carries a real E101 diagnostic — must surface as the wrapper
     let err = ""
-    try { run(join(FIX, "nope.tsc")) } catch (e) { err = e instanceof Error ? `${e.name}: ${e.message}` : String(e) }
+    try { run(join(FIX, "err.tsc")) } catch (e) { err = e instanceof Error ? `${e.name}: ${e.message}` : String(e) }
     expect(err).toContain("TscCompilationError")
+    expect(err).toContain("[E101]")
+  })
+
+  test("run(path) on a MISSING fixture rethrows the FS error as-is (#311)", () => {
+    // A missing file is not a compiler diagnostic: wrapping it into
+    // TscCompilationError masked the real class (audit H2)
+    let err = ""
+    try { run(join(FIX, "nope.tsc")) } catch (e) { err = e instanceof Error ? `${e.name}: ${(e as any).code ?? ""}` : String(e) }
+    expect(err).toContain("Error: ENOENT")
+    expect(err).not.toContain("TscCompilationError")
   })
 })

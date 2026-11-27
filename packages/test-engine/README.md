@@ -123,10 +123,11 @@ Function matchers: `toThrow()` (any throw), `toThrow(ErrorClass)`,
   running the binary** (H1): "must build under the target's own toolchain"
   checks and the compile-kind contract etalon. Same opts, same backend
   selection, throws on any phase failure.
-- `compile(codeOrPath)` — C output only. A path is detected by the `.tsc`
+- `compile(codeOrPath, opts?)` — C output only. A path is detected by the `.tsc`
   suffix and resolved **relative to the calling test file** (works under
   `pnpm --filter` cwd quirks). Inline code always goes through `compileTsc`
-  (temp file) — same pipeline as `run()`.
+  (temp file) — same pipeline as `run()`, including the error contract below:
+  the tsc phase is one shared code path for `run()` / `build()` / `compile()`.
 - `file(path)` — read a fixture relative to the calling test file.
 
 ## Settings layer (declarative suites)
@@ -157,6 +158,15 @@ Every failure carries context: backend name, exit code, full stderr (or an
 explicit `(stderr empty)` marker). Timeouts: compile 30s
 (`CompileOpts.timeoutMs`), binary run 5s — a kill surfaces as `ETIMEDOUT` in
 stderr, never as a silent hang or an empty message.
+
+`TscCompilationError` means **real compiler diagnostics only** (`isTscErrorBag`
+error bags from parse/semantics/codegen), formatted `[E101] message; …` (parse
+errors without an E-code are plain text). Anything else — an internal pipeline
+crash, a missing fixture file (Node FS `ENOENT`), any non-diagnostic throw —
+propagates **as-is**, never wrapped: a wrapped crash would satisfy an
+`{ kind: "error" }` etalon and turn an engine/compiler bug into a silent green
+(#311, audit H2). This contract is identical across `run()` / `build()` /
+`compile()` — they share the tsc-phase code path (audit M2).
 
 ## Backends
 

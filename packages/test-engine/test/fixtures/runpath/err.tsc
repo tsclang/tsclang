@@ -1,0 +1,3 @@
+// Compile-error fixture: i8 range violation — a REAL diagnostic (E101),
+// unlike a missing file which is an FS error, not a compiler diagnostic.
+let x: i8 = 200

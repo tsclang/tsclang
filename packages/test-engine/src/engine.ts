@@ -250,13 +250,14 @@ function resolveCodegenOpts(opts?: RunOptions): any {
   return codegenOpts
 }
 
-/** tsc phase shared by run() and build(): resolve the source (a fixture path,
- *  or inline code anchored inside rootDir when given) and compile it to C.
- *  Unified semantics: always through compileTsc — the full compiler pipeline
- *  resolves imports/aliases the raw path would skip.
- *  The error wrapping keeps its exact current shape; see #311 before
- *  touching it. Returns the temp inline file (if any) for the caller's
- *  finally-cleanup. */
+/** tsc phase shared by run(), build() AND compile(): resolve the source (a
+ *  fixture path, or inline code anchored inside rootDir when given) and
+ *  compile it to C. Unified semantics: always through compileTsc — the full
+ *  compiler pipeline resolves imports/aliases the raw path would skip; one
+ *  code path = one error contract for all three entry points (#311 M2).
+ *  Throws TscCompilationError only for real diagnostics (isTscErrorBag,
+ *  formatted `[E...] message; ...`); anything else rethrows as-is (#311).
+ *  Returns the temp inline file (if any) for the caller's finally-cleanup. */
 function compileToC(codeOrPath: string, opts: RunOptions | undefined, codegenOpts: any, tmpDir: string): { c: string; inlineFile: string | null } {
   // Path form (trailing ".tsc"): compile the fixture in place so imports
   // resolve against the fixture's own directory — parity with compile(path).
@@ -280,12 +281,16 @@ function compileToC(codeOrPath: string, opts: RunOptions | undefined, codegenOpt
     }
     return { c: compileTsc(srcFile, codegenOpts).c, inlineFile }
   } catch (e: any) {
+    // TscCompilationError means REAL compiler diagnostics (isTscErrorBag) —
+    // parse/semantics/codegen error bags with E-codes. Anything else (internal
+    // pipeline crash, missing fixture file, FS error) rethrows AS-IS: a
+    // wrapped crash would satisfy { kind: "error" } etalons and turn
+    // engine/compiler bugs into silent greens (#311, audit H2).
     if (e?.isTscErrorBag) {
       const msgs = e.errors.map((er: any) => er.code ? `[${er.code}] ${er.message || ''}` : (er.message || String(er)))
       throw new TscCompilationError(msgs.join('; '))
     }
-    const code = e?.code ? `[${e.code}] ` : ''
-    throw new TscCompilationError(code + (e instanceof Error ? e.message : String(e)))
+    throw e
   }
 }
 
@@ -366,35 +371,18 @@ export function build(codeOrPath: string, opts?: RunOptions): void {
 }
 
 export function compile(codeOrPath: string, opts?: RunOptions): string {
-  // Same target/capability resolution as run(): opts spread into codegen opts,
-  // then the platform profile caps merged with direct overrides — so
-  // compile(code, { target: "avr" }) produces real AVR-shaped C, not desktop.
+  // Same target/capability resolution and the SAME tsc-phase code path as
+  // run()/build() (compileToC): identical error contract — TscCompilationError
+  // for diagnostics, raw rethrow for everything else (#311 M2 symmetry).
   const codegenOpts: any = resolveCodegenOpts(opts)
-  // Explicit .tsc path (resolved from the calling test file, or rootDir when
-  // given). Only the suffix identifies a path — '/'/'\\' checks false-positive
-  // on division and escapes inside code strings.
-  if (codeOrPath.endsWith(".tsc")) {
-    return compileTsc(resolve(opts?.rootDir ?? callerDir(), codeOrPath), codegenOpts).c
-  }
-  // Inline code with rootDir: temp source inside rootDir, so relative imports
-  // resolve against it (same anchor semantics as run's inline form)
-  if (opts?.rootDir) {
-    const anchored = join(opts.rootDir, `.tsclang-tmp-${process.pid}-${Date.now()}.tsc`)
-    try {
-      writeFileSync(anchored, codeOrPath, "utf8")
-      return compileTsc(anchored, codegenOpts).c
-    } finally {
-      try { rmSync(anchored, { force: true }) } catch {}
-    }
-  }
-  // Inline code: always through compileTsc — same pipeline as run(), so
-  // imports/aliases resolve regardless of what the code text contains
   const tmpDir = mkdtempSync(join(tmpdir(), "tsclang-compile-"))
+  let inlineFile: string | null = null
   try {
-    const tmpFile = join(tmpDir, "test.tsc")
-    writeFileSync(tmpFile, codeOrPath, "utf8")
-    return compileTsc(tmpFile, codegenOpts).c
+    const compiled = compileToC(codeOrPath, opts, codegenOpts, tmpDir)
+    inlineFile = compiled.inlineFile
+    return compiled.c
   } finally {
+    if (inlineFile) { try { rmSync(inlineFile, { force: true }) } catch {} }
     try { rmSync(tmpDir, { recursive: true, force: true }) } catch {}
   }
 }

@@ -18,7 +18,7 @@ describe("settings() — reserved axes validated against shared dictionaries", (
 
   test("missing defaultNumber is an error — the implicit [i32] silently overrides the platform profile (H3)", () => {
     let err = ""
-    try { settings({}) } catch (e) { err = e instanceof Error ? e.message : String(e) }
+    try { settings({} as any) } catch (e) { err = e instanceof Error ? e.message : String(e) }
     expect(err).toContain("defaultNumber")
     expect(err).toContain("i32")
   })
