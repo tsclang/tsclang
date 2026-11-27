@@ -3,9 +3,16 @@
 > Статус: предложен, 2026-11-26. Это план рефакторинга и remediation, а не
 > санкция на полный запуск матрицы или удаление legacy-кейса.
 >
-> Управляющие документы: `CONTRACT.md` v1.3 и `add.plan.md` редакции 3.
+> Управляющие документы: `CONTRACT.md` v1.7 и `add.plan.md` редакции 8.
 > Трекинг: #207 и отдельные issues для самостоятельных compiler/spec findings.
 >
+> Редакция 3, 2026-11-27 (арбитраж аудита #313): остаточные упоминания стадий
+> S1–S6, `--stage`/`--through`, `stageOf` и рукописного `run.ts` удалены по всему
+> плану (аудит M3) — единственный режим исполнения полный manifest одним
+> unfiltered прогоном раннера, отладка точки — `-t`-фильтр; шаг 4.2 заменён на
+> ось литералов-кандидатов (аудит H11); шаг 1 частично исполнен (#313 — док-синк
+> add.plan/CONTRACT/README/03-null); ADD-F011 уже зарегистрирован (add.plan §7);
+> учтены находки H6 (null-домен), M9 (формула §6 add.plan), M10.
 > Редакция 2, 2026-11-27: приведён под актуальные `CONTRACT.md` v1.6 /
 > `add.plan.md` ред. 7. Стадийная механика шагов 8/13/14 (`--stage`/`--through`,
 > `TSC_GROUPS`, рукописный `cases-engine/02-syntax/run.ts`) упразднена контрактом
@@ -25,14 +32,15 @@
 
 1. Синхронизация `CONTRACT.md`, `add.plan.md` и `README.md`.
 2. Исполняемый TS-арбитр и закрытие противоречий спеки, необходимых для эталона `+`.
-3. Декларативный слой `sets/settings/contract`, groups/stages, dry-run manifest,
+3. Декларативный слой `sets/settings/contract`, groups/tags, dry-run manifest,
    structured C-snapshots и package exports.
-4. Канонический operand-matrix, включая typed `Number.*` limits и correlated source
-   variants для genuinely configuration-dependent literals.
+4. Канонический operand-matrix, включая typed `Number.*` limits и ось
+   литералов-кандидатов для configuration-dependent границ (шаг 4.2).
 5. Независимый expected universe, двусторонний completeness diff и mutation tests.
 6. Чистые `add.cases.ts`, `add.etalon.ts`, `add.test.ts` и self-tests.
 7. Детерминированные workers/shards, toolchain status и compile-fallback.
-8. Стадийное исполнение S1–S5, затем один финальный unfiltered прогон, включающий S6.
+8. Полное исполнение одним unfiltered прогоном раннера с малыми finding-циклами
+   (add.plan §5/§9); отладка отдельной точки — `-t`-фильтр.
 9. Малые TDD-фиксы компилятора/спеки по воспроизведённым findings.
 
 ### Не входит без отдельной санкции
@@ -69,11 +77,11 @@
 | A06 | Optional потерян между прозой и canonical axis | `T \| null`, `T?`, present/null/undefined описаны каноническими IDs |
 | A07 | Спека противоречит себе о NaN | F-B finding закрыт; одинаковая семантика в спеке, эталоне и тестах |
 | A08 | Generator сам подтверждает собственную полноту | Независимый universe, двусторонний diff, mutation и shard-union tests |
-| A09 | API v1.3 не выделены в prerequisite | API/exports/groups/stages/snapshots реализованы и протестированы до S1 |
-| A10 | Границы и source correlation описаны неполно | Valid limits используют typed `Number.*`; out-of-range literals имеют декларативные correlated variants; эталон независимо вычисляет значения по profile |
+| A09 | API v1.3 не выделены в prerequisite | API/exports/groups/tags/snapshots реализованы и протестированы до исполнения матрицы |
+| A10 | Границы и source correlation описаны неполно | Valid limits используют typed `Number.*`; out-of-range literals — ось литералов-кандидатов с классификацией эталона по профилю; эталон независимо вычисляет значения по profile |
 | A11 | `executionKey` не содержит resolved capability profile | Разные profiles не смешиваются в execution/cache identity |
 | A12 | Дедуп исполнений может потерять cases/assertions | `executionKey → caseId[] + layers + assertions`; отдельные case/execution counters |
-| A13 | Fallback зависит от среды, S6 допускает двойной прогон | Стабильный manifest; один logical case с compile-fallback status; финал включает S6 одним прогоном |
+| A13 | Fallback зависит от среды, S6 допускает двойной прогон | Стабильный manifest; один logical case с compile-fallback status; финал — один полный unfiltered прогон (стадий нет) |
 | A14 | Факт компилятора местами назван источником эталона | Факт — только проверяемый объект и доказательство finding |
 | A15 | README требует дословного C-match вопреки observation rules | `[R]` сверяет stdout; C — только предметным structured/full snapshot |
 | A16 | README содержит отозванные 43–44 тыс. | Только dry-run задаёт числовой объём |
@@ -92,7 +100,7 @@ canonical domain constants
         │                         ├──► source + sourceHash
         │                         ├──► independent etalon
         │                         ├──► caseId / executionKey / profileHash
-        │                         └──► layers + assertions + stage
+        │                         └──► layers + assertions + tags
         │
         └──► engine runner ─► compile/run/observation ─► fact
 
@@ -116,8 +124,8 @@ fact никогда не импортируется генератором эт�
 1. Использовать #207 как epic; завести/выделить дочерние задачи для:
    - declarative contract API;
    - manifest/completeness/identity;
-   - groups/stages/snapshots;
-   - operand-matrix и source variants;
+   - groups/tags/snapshots;
+   - operand-matrix и ось литералов-кандидатов;
    - исполнения `add`.
 2. Записать в issue текущие версии документов и версию TypeScript из lockfile.
 3. Запустить только узкие baseline-проверки:
@@ -153,7 +161,8 @@ pnpm tsx packages/tests/test/runner.ts 02-syntax/arithmetic/add
    - same hash + different source — collision error.
 4. Ввести термины `caseCount` и `executionCount`; убрать двусмысленное «общее число
    случаев» там, где подсчитываются физические исполнения.
-5. Записать, что финальный DoD — один unfiltered прогон, включающий S6.
+5. Записать, что финальный DoD — один полный unfiltered прогон раннера
+   (стадийных селекторов нет — CONTRACT §6.1).
 6. В README удалить 43–44 тыс. и уточнить миграционные ассерты: `[R]` не требует
    byte-exact C, если предмет проверки — только stdout.
 7. Обновить ссылки между документами и этим планом.
@@ -181,7 +190,8 @@ pnpm tsx packages/tests/test/runner.ts 02-syntax/arithmetic/add
    временных исходников. Версия TS попадает в результат.
 2. Проверить все заявленные mixed categories в обоих порядках, включая numeric/string
    enum, null, object, array, tuple, any/unknown и optional.
-3. Добавить ADD-F011 на конфликт:
+3. Конфликт NaN оформлен finding'ом ADD-F011 (уже зарегистрирован в add.plan §7;
+   аудит 2026-11-26 закрыт документально):
    - `03-types/03-null.md`: NaN отсутствует;
    - `03-types/03-numbers.md`: NaN — first-class value.
 4. Разрешить ADD-F001…ADD-F011 по П2/П3/спеке. Каждое решение получает точный
@@ -251,8 +261,8 @@ snapshot { aspect, storage: direct | intermediate }
 id, leftType, rightType, leftForm, rightForm,
 leftValue, rightValue, guardContext,
 defaultNumber, strictSet, target, resolvedProfile,
-observation, sourceVariantId,
-source, sourceHash, layers[], assertions[], etalon, stage
+observation, literalCandidateId,
+source, sourceHash, layers[], assertions[], etalon, tags[]
 ```
 
 10. Обновить формулы объёма всеми осями; ручной числовой итог по-прежнему запрещён.
@@ -270,7 +280,7 @@ source, sourceHash, layers[], assertions[], etalon, stage
 
 ---
 
-### Шаг 4 — Реализовать canonical limits и correlated source variants
+### Шаг 4 — Реализовать canonical limits и ось литералов-кандидатов
 
 Этот шаг уточняет, а не отменяет A10.
 
@@ -291,45 +301,46 @@ source, sourceHash, layers[], assertions[], etalon, stage
 Эталон отдельно вычисляет значение через bigint/scaled bigint/Math.fround по
 `type + defaultNumber + resolvedProfile`.
 
-#### 4.2. Out-of-range initializer literals
+#### 4.2. Out-of-range initializer literals — ось литералов-кандидатов
 
 `MAX+1`/`MIN−1` как **ошибка литерала** нельзя подменить выражением
 `Number.MAX_USIZE + 1`: это уже другой semantic path. Для `usize/isize/number` текст
 такого literal действительно зависит от target/defaultNumber.
 
-Вводится декларативный массив source variants:
+Решение (ред. 3, аудит H11) — **ось литералов-кандидатов** в names вместо
+correlated source variants: движок и `render` не меняются, классификацию делает
+эталон.
 
-```text
-SourceVariant {
-  id,
-  match: { target?, defaultNumber?, type? },
-  names: { ...resolved literal strings... }
-}
-```
-
-Семантика:
-
-1. `sets` до вызова `render` выбирает ровно один applicable variant и добавляет его
-   resolved values в names.
-2. `render(n)` по-прежнему получает только names и не читает settings.
-3. Зависимость source от конфигурации существует только как явные, reviewable данные,
-   а не произвольный императивный код.
-4. Missing, duplicate или ambiguous variant — ошибка до регистрации теста.
-5. `sourceVariantId` входит в case ID и manifest.
-6. Etalon не импортирует числа из source variants: он независимо получает границы из
-   profile/spec model. Это предотвращает одинаковую ошибку source и ожидания.
+1. Для каждого типа ось значений operand-matrix включает всех граничных
+   **кандидатов**: валидные границы и соседние out-of-range литералы всех
+   применимых профилей (для `usize`: `65535`, `65536`, `4294967295`,
+   `4294967296`, …).
+2. `render(n)` получает литерал как обычное имя оси — текст программы не зависит
+   от target/defaultNumber; отдельная variant-механика не нужна.
+3. Эталон классифицирует кандидата по `type + defaultNumber + resolvedProfile`:
+   `65536` для `usize` — compile error на AVR (16-bit) и валидное значение на
+   desktop/wasm32; вердикт входит в etalon, а не в генератор source.
+4. `literalCandidateId` входит в case ID и manifest.
+5. Эталон не выводит границы из текста литерала: границы он берёт из
+   profile/spec model независимо. Это предотвращает одинаковую ошибку source и
+   ожидания.
+6. Дескрипторы значений явные (аудит H9): `lowest` / `minPositive` / `max` /
+   `belowMin` / `aboveMax` — обобщённого «MIN» для float нет (`FLT_MIN` —
+   наименьшее положительное, а не −`FLT_MAX`).
 
 **TDD**
 
-- Падающие tests: desktop/AVR/wasm требуют разные out-of-range `usize` literals.
+- Падающие tests: один и тот же кандидат-литерал `usize` даёт compile error на
+  AVR-профиле и success на desktop-профиле (классифицирует эталон).
 - Valid `Number.USIZE_MAX` даёт один source на всех targets.
-- Нет variant / два matching variants → ошибка.
+- Кандидат без классификации в эталоне — ошибка self-test'а.
 - `render` физически не получает settings object.
-- Намеренно неверный literal в variant ловится независимым эталоном/self-test.
-- Fixed-width types не порождают лишних target variants.
+- Fixed-width types не порождают лишних кандидатов.
+- Независимый эталон ловит намеренно неверную классификацию кандидата.
 
-**Выход:** target-independent valid boundaries + полный домен invalid literals без
-ослабления L3 и без передачи settings в `render`.
+**Выход:** target-independent source + полный домен invalid literals без
+ослабления L3, без передачи settings в `render` и без дополнительной
+variant-механики в движке.
 
 **Закрывает:** A10 и связанную с ним часть A09.
 
@@ -339,12 +350,12 @@ SourceVariant {
 
 **Действия**
 
-1. Добавить typed `sets`, `settings`, `contract` и source-variant resolution.
+1. Добавить typed `sets`, `settings`, `contract` (source-variant resolution не
+   нужна — границы решает ось литералов-кандидатов, шаг 4.2).
 2. Сохранить разделение зон на уровне типов:
    - names — авторские source values;
    - settings — только reserved execution keys;
-   - contract — render/etalon/stage;
-   - variants — только явные декларативные данные.
+   - contract — render/etalon.
 3. Валидировать targets, strict rules и defaultNumber против compiler/shared
    dictionaries до регистрации.
 4. Добавить `@tsclang/test-engine/matrix` export и канонические constants.
@@ -358,7 +369,7 @@ SourceVariant {
 - unknown target/rule/defaultNumber — ошибка;
 - порядок регистрации не меняет IDs;
 - `./matrix` import работает из потребителя пакета;
-- correlated variants проходят правила шага 4.
+- литералы-кандидаты шага 4.2 доступны как данные оси.
 
 **Проверки**
 
@@ -401,7 +412,7 @@ executionKey → { caseIds[], layers[], assertions[] }
 
 6. Повтор sourceHash разрешён. Для одинакового hash сравнивается полный source.
 7. JSONL канонически сортируется; summary содержит generator/version/hash и полные
-   распределения по осям/слоям/stages.
+   распределения по осям/слоям/tags.
 
 **Сначала падающие tests**
 
@@ -431,7 +442,7 @@ executionKey → { caseIds[], layers[], assertions[] }
    - unexpected cases;
    - malformed IDs;
    - axis distribution mismatches;
-   - missing assertions/layers/stages.
+   - missing assertions/layers/tags.
 4. Отдельно сверить `caseCount`, `executionCount` и execution grouping.
 5. Проверить, что union всех shards равен full universe, пересечения шардов либо
    отсутствуют, либо явно разрешены и не меняют итоговые assertions.
@@ -442,7 +453,7 @@ executionKey → { caseIds[], layers[], assertions[] }
 - продублировать `caseId`;
 - изменить binding/guard/observation в ID;
 - потерять assertion при общем executionKey;
-- удалить source variant;
+- удалить кандидата оси литералов;
 - удалить/пересечь shard;
 - подменить summary count.
 
@@ -454,37 +465,40 @@ executionKey → { caseIds[], layers[], assertions[] }
 
 ---
 
-### Шаг 8 — Реализовать groups/stages, CLI и structured snapshots
+### Шаг 8 — Реализовать groups/tags и structured snapshots
+
+CLI-раннер уже существует и обязателен (#309 шаг 1: единственная дверь
+`pnpm test:engine <путь> [-t имя]`, guard'ы пустых зелёных); этот шаг —
+доменные groups/tags и structured snapshots поверх него.
 
 **Действия**
 
-1. В ядро engine добавить только универсальные groups/tags, filtering и summary
-   «вне фильтра»; ядро не знает о S1–S6.
-2. В доменном слое реализовать `stageOf` и накопительные filters.
-3. Добавить `--stage SN`, `--through SN`, `TSC_GROUPS`; фильтрация выполняется до
-   регистрации, not-selected не засчитывается как pass/skip.
-4. Добавить structured C-snapshot API поверх существующего `toMatchC`:
+1. В ядро engine добавить только универсальные groups/tags и summary «вне
+   фильтра»; ядро не знает о доменных слоях и стадиях (их нет — CONTRACT §6.1).
+2. Отбор подмножества для отладки — существующий `-t`-фильтр раннера по имени
+   теста; стадийных селекторов (`--stage`/`--through`/`TSC_GROUPS`) в ядре нет
+   и не появляется.
+3. Добавить structured C-snapshot API поверх существующего `toMatchC`:
    - normalized declaration type;
    - operation/promotion form;
    - checked wrapper;
    - wrap casts;
    - full C только для предметных codegen cases.
-5. Каждый aspect входит в observation ID и snapshot key. Отсутствующая запись под CI
+4. Каждый aspect входит в observation ID и snapshot key. Отсутствующая запись под CI
    остаётся failure; обновление требует review diff.
-6. Зафиксировать один финальный unfiltered run, включающий S6.
+5. Зафиксировать один финальный полный unfiltered прогон раннера.
 
 **Сначала падающие tests**
 
-- stage filter выбирает ровно expected subset;
-- through накапливает предыдущие stages;
-- полный dry-run не меняется от stage filter;
-- not-selected не увеличивает pass/skip;
+- groups/tags попадают в summary и фильтруются `-t`;
+- `-t` без совпадений — ошибка (guard пустых зелёных, уже в раннере);
+- полный dry-run не меняется от `-t`-фильтра (manifest всегда полный);
 - snapshots различают aspects при одинаковом имени теста;
 - full-C snapshot не создаётся неявно для обычной матрицы.
 
 **Выход:** все команды README реально поддерживаются и покрыты self-tests.
 
-**Закрывает:** stages/snapshots-часть A09 и S6-часть A13.
+**Закрывает:** groups/snapshots-часть A09 и финальный прогон из A13.
 
 ---
 
@@ -525,8 +539,8 @@ executionKey → { caseIds[], layers[], assertions[] }
 **Действия**
 
 1. `add.cases.ts` только декларирует случаи через contract API.
-2. `add.etalon.ts` не импортирует compiler output, source variants numeric results или
-   expected universe. Он реализует правила языка независимо.
+2. `add.etalon.ts` не импортирует compiler output, числовые результаты из source
+   или expected universe. Он реализует правила языка независимо.
 3. Integer — bigint, decimal — scaled bigint, f32 — Math.fround, f64 — только в
    пределах double semantics; 64-bit exact values не проходят через JS number.
 4. Эталон возвращает discriminated union: success/value, TSC error/code+fragment,
@@ -566,7 +580,7 @@ pnpm typecheck
 
 **Действия**
 
-1. Построить полный JSONL без стадийного фильтра.
+1. Построить полный JSONL (стадийных фильтров нет — прогон всегда полный).
 2. Прогнать independent universe diff и все mutation tests.
 3. Проверить воспроизводимость повторным dry-run.
 4. Проверить shard union/intersection и canonical counters.
@@ -574,7 +588,7 @@ pnpm typecheck
 6. Провести review распределений: неожиданный ноль по оси/слою — blocker, даже если
    общий count выглядит правдоподобно.
 
-**Gate: запрещено переходить к S1, если**
+**Gate: запрещено переходить к исполнению матрицы, если**
 
 - есть missing/unexpected semantic keys;
 - есть duplicate case IDs;
@@ -614,56 +628,53 @@ pnpm typecheck
 
 ---
 
-### Шаг 13 — Исполнить S1–S5 с малыми finding-циклами
+### Шаг 13 — Исполнить полную матрицу с малыми finding-циклами
 
-Последовательность:
+Единственная дверь запуска — раннер (CONTRACT §6.1):
 
 ```bash
-pnpm tsx packages/tests/test/cases-engine/02-syntax/run.ts arithmetic --stage S1
-pnpm tsx packages/tests/test/cases-engine/02-syntax/run.ts arithmetic --through S2
-pnpm tsx packages/tests/test/cases-engine/02-syntax/run.ts arithmetic --through S3
-pnpm tsx packages/tests/test/cases-engine/02-syntax/run.ts arithmetic --through S4
-pnpm tsx packages/tests/test/cases-engine/02-syntax/run.ts arithmetic --through S5
+pnpm test:engine packages/tests/test/cases-engine/02-syntax/arithmetic
 ```
 
-Для каждой стадии:
+Полный первый прогон выдаёт findings-бэклог целиком. Для каждого finding-цикла:
 
 1. Зафиксировать factual diff против etalon.
 2. Классифицировать F-A/F-B/F-C/infrastructure.
 3. Для compiler bug — отдельный minimal TDD issue/commit.
 4. Для спеки — решение и spec update в том же коммите.
-5. Повторить текущую стадию и предыдущие через `--through`.
-6. Не переходить дальше с незакрытым blocker и не помечать новый баг preemptive-xfail.
+5. Перепрогнать сьют после фикса; отладка отдельной точки — `-t`-фильтр раннера
+   по подстроке имени (ID кодирует все оси), это не сокращает manifest.
+6. Не двигаться дальше с незакрытым blocker и не помечать новый баг preemptive-xfail.
 
 **Дополнительные проверки**
 
 - После compiler changes — релевантные focused legacy/spec suites отдельными фазами.
 - Не запускать полный legacy runner без аргументов.
-- Счётчики executed/failed/skipped/infrastructure сверять с выбранным manifest slice.
+- Счётчики executed/failed/skipped/infrastructure сверять с manifest.
 
-**Выход:** S1–S5 зелёные на обязательных CI-линейках, findings закрыты.
+**Выход:** полная матрица зелёная на обязательных CI-линейках, findings закрыты.
 
 ---
 
-### Шаг 14 — Один финальный прогон S1–S6 и DoD
+### Шаг 14 — Один финальный полный прогон и DoD
 
-После закрытия findings и зелёных S1–S5:
+После закрытия findings:
 
 ```bash
-pnpm tsx packages/tests/test/cases-engine/02-syntax/run.ts arithmetic
+pnpm test:engine packages/tests/test/cases-engine/02-syntax/arithmetic
 ```
 
-Этот единственный unfiltered прогон исполняет полный manifest, включая S6, на одном
+Этот единственный unfiltered прогон исполняет полный manifest на одном
 compiler build/commit. Отдельный «финал без snapshots» и последующий snapshot-only
-финал не засчитываются как DoD. Точечный `--stage S6` допустим только для отладки
-finding, не заменяет финальный прогон.
+финал не засчитываются как DoD. Точечный отладочный прогон `-t` допустим только
+для расследования finding, не заменяет финальный прогон.
 
 **Проверить**
 
 - full manifest = dry-run = independent universe;
 - case/execution/assertion counts совпадают;
 - все tier-1 CI lines зелёные без required-toolchain skips;
-- S6 snapshots относятся к тому же commit;
+- snapshots относятся к тому же commit;
 - нет silent pass-through skips;
 - все findings закрыты и spec синхронизирована;
 - `CONTEXT.md` обновлён актуальной архитектурой и фактическими счётчиками.
@@ -701,7 +712,7 @@ pnpm tsx packages/tests/test/runner.ts 02-syntax/arithmetic/add
 | Execution grouping | Lost assertion, profile collision, non-canonical strict order |
 | Universe | Missing case, unexpected case, bad axis distribution |
 | Shards | Gap, overlap, dropped worker result |
-| Stages | Wrong subset, non-cumulative through, not-selected counted as skip |
+| Фильтры | `-t` без совпадений — ошибка; отфильтрованный прогон не считается покрытием |
 | Snapshots | Aspect collision, missing CI snapshot, accidental full-C snapshot |
 | Toolchain | Environment-dependent manifest, silent local pass, CI missing toolchain |
 | Etalon | Precision loss, NaN semantics, guarded overflow, string enum both orders |
@@ -716,8 +727,8 @@ positive self-tests не закрывает A08.
 - [ ] Все A01–A16 имеют ссылку на закрывающий коммит и тест.
 - [ ] A10 закрыт полностью: typed valid limits, documented inference и correlated
       out-of-range literals; никакая часть L3 не удалена.
-- [ ] `render` не получает settings; configuration-dependent source возможен только
-      через явные reviewable variants.
+- [ ] `render` не получает settings; configuration-dependent вердикты возможны
+      только через явную reviewable ось литералов-кандидатов (шаг 4.2).
 - [ ] Ни один expected не происходит из фактического compiler output.
 - [ ] Полный продукт значений, guard contexts и structured observations виден в manifest.
 - [ ] Optional `T | null` и `T?` присутствуют как отдельные syntax cases.
@@ -727,7 +738,7 @@ positive self-tests не закрывает A08.
 - [ ] Повтор sourceHash не считается ошибкой; duplicate caseId и потеря assertions — ошибки.
 - [ ] Resolved profiles разделены в execution/cache identity.
 - [ ] Все заявленные README API/CLI реально существуют и покрыты self-tests.
-- [ ] S1–S5 пройдены стадийно; финальный S1–S6 выполнен одним unfiltered прогоном.
+- [ ] Полная матрица исполнена; финал — один полный unfiltered прогон раннера.
 - [ ] Обязательные tier-1 CI-линейки не содержат skips/infrastructure failures.
 - [ ] Compiler/spec findings исправлены малыми TDD-коммитами, без обходов.
 - [ ] `CONTEXT.md`, README, CONTRACT и `add.plan.md` отражают реализованное состояние.
@@ -749,7 +760,7 @@ positive self-tests не закрывает A08.
 | A10 | 2, 3, 4, 5, 10, 11 | Number.* valid limits + independent profile etalon + correlated invalid literals |
 | A11 | 6, 12 | Profile collision and cache isolation tests |
 | A12 | 1, 6, 7, 10 | executionKey grouping preserves every case/assertion; separate counters |
-| A13 | 1, 8, 9, 12–14 | Environment-stable manifest + one final unfiltered S1–S6 run |
+| A13 | 1, 8, 9, 12–14 | Environment-stable manifest + one final full unfiltered run |
 | A14 | 1, 10 | Contract wording + no compiler-output import in etalon |
 | A15 | 1, 8, 14 | README rules match actual stdout/structured/full snapshot behavior |
 | A16 | 1, 11, 14 | No manual estimate; exact dry-run/final counters only |
@@ -760,16 +771,16 @@ positive self-tests не закрывает A08.
 2. Semantic arbitration: отдельные коммиты для независимых F-B/F-C решений.
 3. Canonical domains + observations + guards + optional.
 4. Number.* spec/inference fixes — отдельные TDD-коммиты.
-5. Source variants + contract API + exports.
+5. Ось литералов-кандидатов + contract API + exports.
 6. Identity/manifest/execution grouping.
 7. Independent universe + mutation tests.
-8. Groups/stages/CLI + structured snapshots.
+8. Groups/tags + structured snapshots (CLI-раннер — уже #309).
 9. Deterministic toolchain fallback.
 10. Add generator + independent etalon + self-tests.
 11. Dry-run counts и coverage gate.
 12. Workers/shards/CI.
-13. Малые compiler/spec fixes по S1–S5 findings.
-14. Final full S1–S6 + CONTEXT/README update.
+13. Малые compiler/spec fixes по findings полного прогона.
+14. Final full run + CONTEXT/README update.
 15. Optional L0 removal после отдельной санкции.
 
 Если шаг требует большого refactor раскрытия, он останавливается до зелёного

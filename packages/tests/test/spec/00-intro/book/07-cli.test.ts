@@ -7,7 +7,7 @@
 //   - `tsclang search` empty query / no match (00.7.14)
 //   - `tsclang publish` positive path (00.7.15)
 //   - build never overwrites an existing CMakeLists.txt (00.4.4:41)
-// Run: pnpm tsx packages/tests/test/spec/00-intro/book/run.ts (pnpm build first).
+// Run: pnpm test:engine packages/tests/test/spec/00-intro/book (pnpm build first).
 
 import { spawn } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"

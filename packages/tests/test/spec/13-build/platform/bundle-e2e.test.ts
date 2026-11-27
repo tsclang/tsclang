@@ -3,7 +3,7 @@
 // isolated toolchains (not PATH). Gated: network + ~1.5 GB of downloads are
 // not part of a normal test run.
 //
-//   TSC_E2E_BUNDLES=desktop   pnpm tsx packages/tests/test/spec/13-build/platform/run.ts
+//   TSC_E2E_BUNDLES=desktop   pnpm test:engine packages/tests/test/spec/13-build/platform
 //   TSC_E2E_BUNDLES=avr
 //   TSC_E2E_BUNDLES=wasm
 //   TSC_E2E_BUNDLES=android   (full host matrix since 0.1.1; 0.2.0 also

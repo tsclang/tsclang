@@ -2,7 +2,7 @@
 // The dictionary records what the BOOK (00.2.2 help output / 00.2.4 quick start /
 // 00.7-cli-overview reference) claims about the CLI; these tests probe the actual
 // binary against it.
-// Run: pnpm tsx packages/tests/test/spec/13-build/cli/run.ts (pnpm build first).
+// Run: pnpm test:engine packages/tests/test/spec/13-build/cli (pnpm build first).
 
 import { spawn, spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
