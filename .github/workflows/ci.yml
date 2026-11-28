@@ -129,6 +129,8 @@ jobs:
           pnpm test:engine packages/tests/test/spec/02-syntax/02-formatting
       - name: 03-types suite
         run: pnpm test:engine packages/tests/test/spec/03-types
+      - name: 04-ownership suite
+        run: pnpm test:engine packages/tests/test/spec/04-ownership
       - name: 13-build suites
         run: |
           pnpm test:engine packages/tests/test/spec/13-build/cli

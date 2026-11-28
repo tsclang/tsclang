@@ -23,12 +23,15 @@ describe('02-syntax/02-variables — var-kinds', () => {
     })
 
     test('let — можно передавать как Mut<T>', () => {
+      // Mut over a borrowable value (class); standalone primitives are E128 (#292)
       const result = run(`
-        function takeMut(_m: Mut<i32>): i32 { return 0 }
-        let x: i32 = 5
-        console.log(takeMut(x))
+        class Box { v: i32 = 1 }
+        function bump(b: Mut<Box>): void { b.v = b.v + 1 }
+        let b = new Box()
+        bump(b)
+        console.log(b.v)
       `)
-      expect(result).toBe('0')
+      expect(result).toBe('2')
     })
   })
 
@@ -51,10 +54,13 @@ describe('02-syntax/02-variables — var-kinds', () => {
     })
 
     test('const — нельзя передать как Mut<T> (compile error)', () => {
+      // Mut<Box> keeps E128 out of the picture: the throw is the const-borrow
+      // rule itself ([E013] cannot borrow a const binding as mutable, #292/#310)
       expect(() => run(`
-        function takeMut(_m: Mut<i32>): i32 { return 0 }
-        const x: i32 = 5
-        takeMut(x)
+        class Box { v: i32 = 1 }
+        function takeMut(_b: Mut<Box>): void {}
+        const b = new Box()
+        takeMut(b)
       `)).toThrow()
     })
   })

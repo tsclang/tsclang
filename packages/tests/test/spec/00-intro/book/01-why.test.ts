@@ -72,17 +72,9 @@ console.log(read(b))
 console.log(b.v)`)).toBe("7\n7")
   })
 
-  test("00.1.4 таблица концепций: Mut<T> — тип компилируется как generic-обёртка", () => {
-    // NOTE (#257 observation): `x = x + 1` inside `inc(x: Mut<i32>)` does NOT
-    // mutate the caller's variable (run prints 1, not 2) — Mut semantics for
-    // primitives is weaker than Rust's &mut T. The book table only claims the
-    // type exists; borrow semantics lives in 04-ownership.
-    expect(compile(`
-function inc(x: Mut<i32>): void { x = x + 1 }
-let v: i32 = 1
-inc(v)
-console.log(v)`)).toBeTruthy()
-  })
+  // NOTE (#310): the Mut<T> compile test moved to spec/04-ownership/
+  // 04-primitives.test.ts — the book table has no Ref/Mut code samples, and
+  // standalone-primitive borrows are E128 (#292) anyway.
 
   test("00.1.4 таблица концепций: Arc<T> — ARC-ссылка на класс", () => {
     expect(run(`
