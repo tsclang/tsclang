@@ -423,7 +423,14 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
     if (stmt.kind === 'VarDecl') {
       const { name, init } = stmt;
       const sctx = ctx._selfCtx;
-      if (sctx?.inlined.has(name)) return;
+      if (sctx?.inlined.has(name)) {
+        // Inlined const emits no C, but the symbol must still be defined:
+        // later inference (ctx.lookup, e.g. printf format selection) needs it.
+        const ct = stmt.typeAnn ? ctx.resolveType(stmt.typeAnn)
+                 : (init ? ctx.inferType(init) : null);
+        if (ct) ctx.define(name, { ctype: ct, varKind: stmt.varKind ?? 'const' });
+        return;
+      }
       if (sctx?.promoted.has(name)) {
         if (init) {
           const ct = stmt.typeAnn ? ctx.resolveType(stmt.typeAnn)

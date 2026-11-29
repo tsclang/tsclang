@@ -1,0 +1,6 @@
+async function work(): Promise<i32> { return 1 }
+async function main(): Promise<void> {
+    const flag = true
+    await work()
+    console.log(flag)
+}

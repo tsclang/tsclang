@@ -20,7 +20,6 @@ export function _awaitItemCallName(expr: Expression | undefined): string | null 
   return callee.kind === 'Ident' ? callee.name : null;
 }
 
-type InitNode = { kind: string; litType?: string; value: string | boolean };
 export function _initAsync(ctx: CodeGenContext) {
 
 
@@ -48,19 +47,15 @@ export function _asyncRetType(ctx: CodeGenContext, rt: TypeAnn | null) {
 
 export function _isInlinableConst(ctx: CodeGenContext, init: Expression | null | undefined) {
     if (!init) return false;
-    const n = init as unknown as InitNode;
-    if (n.kind === 'Literal') return n.litType === 'number' || n.litType === 'boolean';
-    return n.kind === 'Num' || n.kind === 'Bool';
+    if (init.kind === 'Literal') return init.litType === 'number' || init.litType === 'bool';
+    return false;
 }
 
 export function _constLiteralC(ctx: CodeGenContext, init: Expression) {
-    const n = init as unknown as InitNode;
-    if (n.kind === 'Literal') {
-      if (n.litType === 'number') return String(n.value);
-      if (n.litType === 'boolean') return n.value === 'true' || n.value === true ? 'true' : 'false';
+    if (init.kind === 'Literal') {
+        if (init.litType === 'number') return String(init.value);
+        if (init.litType === 'bool') return init.value === 'true' ? 'true' : 'false';
     }
-    if (n.kind === 'Num') return String(n.value);
-    if (n.kind === 'Bool') return n.value ? 'true' : 'false';
     return null;
 }
 
