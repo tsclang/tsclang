@@ -62,42 +62,14 @@ console.log(b)
 console.log(c)`)).toBe("10\n255\n3.14")
   })
 
-  // 00.1.4:58-65 — new-concepts table: Ref<T> / Mut<T> / Arc<T> / Weak<T> / readonly
-  test("00.1.4 таблица концепций: Ref<T> — immutable borrow, объект жив после вызова", () => {
-    expect(run(`
-class Box { v: i32 = 7 }
-function read(b: Ref<Box>): i32 { return b.v }
-let b = new Box()
-console.log(read(b))
-console.log(b.v)`)).toBe("7\n7")
-  })
-
-  // NOTE (#310): the Mut<T> compile test moved to spec/04-ownership/
-  // 04-primitives.test.ts — the book table has no Ref/Mut code samples, and
-  // standalone-primitive borrows are E128 (#292) anyway.
-
-  test("00.1.4 таблица концепций: Arc<T> — ARC-ссылка на класс", () => {
-    expect(run(`
-class Box { v: i32 = 1 }
-let b: Arc<Box> = new Box()
-console.log(b.v)`)).toBe("1")
-  })
-
-  test("00.1.4 таблица концепций: Weak<T> — слабая ссылка из Arc", () => {
-    expect(run(`
-class Box { v: i32 = 1 }
-let a: Arc<Box> = new Box()
-let w: Weak<Box> = a
-console.log(w != null)`)).toBe("true")
-  })
-
-  test("00.1.4 таблица концепций: readonly-поле читается через new P().x → 1", () => {
-    // `new P().x` on the RHS works via a C99 compound literal (fixed in #257);
-    // field defaults are applied inside the brace initializer.
-    expect(run(`
-class P { readonly x: i32 = 1 }
-console.log(new P().x)`)).toBe("1")
-  })
+  // NOTE (#310, book audit 2026-11-29): the new-concepts table (00.1.4:58-64)
+  // carries no code samples, and the book suite tests book code only — so the
+  // table tests (Ref/Arc/Weak/readonly, and Mut before them) were removed.
+  // The language stays covered by corpus cases (04-ownership/arc/*,
+  // 07-classes) and spec/04-ownership/04-primitives.test.ts (E128 deny-set).
+  // The two guards below (mut-parameter, Shared<T>) are deliberate
+  // regression locks for rows removed from the book (#257) — not table
+  // coverage.
 
   test("mut-параметр — НЕ поддерживается: явная ошибка (канонично Mut<T>)", () => {
     // The book table used to have a "Mutable parameter" row claiming a
