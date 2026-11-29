@@ -1,6 +1,7 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { Expression, Call, TypeAnn, Arrow, Member, TypeRef, Ident, MethodSig, Param, Argument } from '@tsclang/ast';
 import { inferLiteralCType, PRIMITIVE_MAP } from '../../types.js';
+import { _guardResultValue } from './helpers.js';
 
 interface RtField { name?: string; label?: string; typeAnn?: TypeAnn; ctype?: string; _ctype?: string; }
 interface RtMethod { name: string; returnType?: TypeAnn | null; }
@@ -28,6 +29,9 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
         return sym?.ctype ?? 'int32_t';
       }
       case 'Binary': {
+        // #318: Result<T,E> is a box, not a value — reject it as an operand
+        _guardResultValue(ctx, node.left, ctx.inferType(node.left));
+        _guardResultValue(ctx, node.right, ctx.inferType(node.right));
         if (node.op === '**') return 'double';
         if (['+','-','*','/','%'].includes(node.op)) {
           const lt = ctx.inferType(node.left);
@@ -93,6 +97,25 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
         }
         // String.fromCharCode → String
         if (node.object.kind === 'Ident' && node.object.name === 'String' && node.prop === 'fromCharCode') return 'String';
+        // Result member access (#318, manual unpack): a throws-call result
+        // variable is a Result<T, E> box — .ok is bool, .value is T, .error
+        // is E. Any other property is a type error: the compiler must not
+        // silently fall back to int32 and emit a broken member access.
+        if (node.object.kind === 'Ident') {
+          const _resObjSym = ctx.lookup(node.object.name);
+          if (_resObjSym?.ctype?.startsWith('Result_')) {
+            if (node.prop === 'ok') return 'bool';
+            if (node.prop === 'value') return _resObjSym._resultValueType ?? 'int32_t';
+            if (node.prop === 'error') {
+              const _errTs = _resObjSym._resultErrTypes as string[] | undefined;
+              if (_errTs && _errTs.length > 1) return `_ErrUnion_${_resObjSym._resultErrKey}`;
+              return _errTs?.[0] ?? 'TscError';
+            }
+            const _valTs = ctx.ctypeToTsName(_resObjSym._resultValueType ?? 'int32_t');
+            const _errL = ((_resObjSym._resultErrTypes as string[] | undefined) ?? ['Error']).join(' | ');
+            throw ctx.errorCode('E415', node, { detail: `TypeError: property '${node.prop}' does not exist on Result<${_valTs}, ${_errL}>: use '?', '!', try/catch, or check '.ok' first` });
+          }
+        }
         if (node.prop === 'length')   return 'size_t';
         if (node.prop === 'capacity') return 'size_t';
         if (node.prop === 'size') {
@@ -303,6 +326,8 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
       }
       case 'Ternary': return ctx.inferType(node.yes);
       case 'Unary': {
+        // #318: Result<T,E> is a box, not a value — reject !/-/+/~/deref on it
+        _guardResultValue(ctx, node.expr, ctx.inferType(node.expr));
         if (node.op === '!') return 'bool';
         if (node.op === '-' || node.op === '+' || node.op === '~') return ctx.inferType(node.expr);
         if (node.op === '*') {
@@ -327,7 +352,16 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
       }
       case 'Assign': return ctx.inferType(node.left);
       case 'NonNull':
-      case 'Propagate': return ctx.inferType(node.expr);
+      case 'Propagate': {
+        // `f()!` / `f()?` unwrap the Result box: the expression's type is T,
+        // not Result<T, E> (mirrors the unwrap emission in dispatch.ts)
+        const inner = node.expr;
+        if (inner?.kind === 'Call' && inner.callee?.kind === 'Ident') {
+          const cs = ctx.lookup(inner.callee.name);
+          if (cs?._isThrowsFunc) return cs._resultValueType ?? 'int32_t';
+        }
+        return ctx.inferType(node.expr);
+      }
       case 'Await': {
         const innerType = ctx.inferType(node.expr);
         if (innerType?.startsWith('Promise_')) return innerType.slice(8);
@@ -359,6 +393,9 @@ export function _effectiveType(ctx: CodeGenContext, node: Expression | null | un
         return dn === 'f32' ? 'float' : 'double';
       }
       case 'Binary': {
+        // #318: Result<T,E> is a box, not a value — reject it as an operand
+        _guardResultValue(ctx, node.left, ctx.inferType(node.left));
+        _guardResultValue(ctx, node.right, ctx.inferType(node.right));
         if (node.op === '**') return 'double';
         if (node.op === '>>>') return 'int32_t';
         const numOps = ['+','-','*','/','%','&','|','^','<<','>>'];
@@ -378,6 +415,8 @@ export function _effectiveType(ctx: CodeGenContext, node: Expression | null | un
         return lt;
       }
       case 'Unary': {
+        // #318: Result<T,E> is a box, not a value — reject !/-/+/~ on it
+        _guardResultValue(ctx, node.expr, ctx._effectiveType(node.expr));
         if (node.op === '-' || node.op === '+' || node.op === '~') return ctx._effectiveType(node.expr);
         return ctx.inferType(node);
       }

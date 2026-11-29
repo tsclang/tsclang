@@ -1,0 +1,8 @@
+class Err { message: string; }
+function read(): string throws Err {
+    return "hello";
+}
+const result = read();
+if (result.ok) {
+    console.log(result.value);
+}

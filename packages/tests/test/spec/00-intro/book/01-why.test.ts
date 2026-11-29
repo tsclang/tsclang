@@ -288,14 +288,15 @@ try {
 }`)).toBe("ioerror")
   })
 
-  test("00.1.7/00.3.4 throws без try: компилятор НЕ требует try (книга 00.3.4 обещает ошибку)", () => {
-    // 00.3.4:41-47 claims `let content = readFile("test.txt")` is a compile
-    // error ("нужен try или ?"). Reality: it compiles; an actually-thrown
-    // error surfaces as a runtime abort (exit 1). Finding reported in #257.
+  test("00.1.7/00.3.4 throws bare call в console: ошибка компиляции E415 (книга 00.3.4 верна после #318)", () => {
+    // 00.3.4 promises a compile error for an unhandled throws call. Since
+    // #318 error-handling rules are uniform: a bare throws-call in console
+    // args is E415 — the old console-only implicit unwrap is gone. A plain
+    // assignment still compiles (manual Result handling, `.ok`/`.value`).
     expect(() => run(`
 class IOError {}
 function rf(p: string): string throws IOError { throw new IOError() }
-console.log(rf("x"))`)).toThrow()
+console.log(rf("x"))`)).toThrow(Error, "[E415]")
   })
 
   // 00.1.7:115-119 — ES modules: named exports only
@@ -359,7 +360,7 @@ function validate(cfg: Ref<Config>): string throws Error {
 
 let cfg = new Config("localhost", 8080);
 
-console.log(validate(cfg));
+console.log(validate(cfg)!);
 console.log(cfg.port);`)).toBe("localhost:8080\n8080")
   })
 })

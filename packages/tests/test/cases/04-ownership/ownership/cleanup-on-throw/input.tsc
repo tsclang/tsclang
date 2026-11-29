@@ -9,4 +9,4 @@ function process(flag: boolean): i32 throws MyError {
     return items.length as i32;
 }
 
-console.log(process(false));
+console.log(process(false)!);

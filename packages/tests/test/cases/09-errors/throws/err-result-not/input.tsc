@@ -1,0 +1,6 @@
+class Err { message: string; }
+function read(): string throws Err {
+    return "hello";
+}
+const result = read();
+const b = !result;

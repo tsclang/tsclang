@@ -1317,6 +1317,9 @@ TSClang has strict error handling rules:
   - Cannot use '?' on non-throwing functions
   - Cannot throw or return inside a finally block
   - Functions that throw must declare \`throws\`
+  - A Result value must be unpacked before use: check '.ok' / '.value' /
+    '.error' — any other property or a bare value use is an error
+  - console.* does not implicitly unwrap throws-call results
 
 Fix: follow the error handling rule described in the message.
 `,

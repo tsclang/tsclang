@@ -9,4 +9,4 @@ function process(x: i32): i32 throws Err {
     }
     return items.length;
 }
-console.log(process(1));
+console.log(process(1)!);

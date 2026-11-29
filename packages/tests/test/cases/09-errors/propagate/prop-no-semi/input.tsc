@@ -11,4 +11,4 @@ function process(count: i32): i32 throws Err {
     }
     return result
 }
-console.log(process(3));
+console.log(process(3)!);

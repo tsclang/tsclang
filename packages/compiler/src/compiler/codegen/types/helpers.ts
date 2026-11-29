@@ -69,6 +69,28 @@ export function ctypeToTsName(ctx: CodeGenContext, ctype: string) {
     return m[ctype] ?? ctype;
 }
 
+// #318: a Result<T, E> box is not a usable value. Every value-use — console
+// args, binary/unary operands, template parts, truthiness — must be rejected
+// with the same E415 instead of emitting broken C (struct arithmetic, a
+// tsc_Result_*_to_string call that does not exist, struct in printf varargs).
+export function _throwResultAsValue(
+    ctx: CodeGenContext,
+    node: Expression,
+    sym: unknown,
+): never {
+    const s = sym as { _resultValueType?: string; _resultErrTypes?: string[] } | null | undefined;
+    const valTs = ctx.ctypeToTsName(s?._resultValueType ?? 'int32_t');
+    const errL = ((s?._resultErrTypes as string[] | undefined) ?? ['Error']).join(' | ');
+    throw ctx.errorCode('E415', node, { detail: `TypeError: cannot use Result<${valTs}, ${errL}> as a value: use '?', '!', try/catch, or check '.ok' first` });
+}
+
+export function _guardResultValue(ctx: CodeGenContext, node: Expression, ctype?: string | null): void {
+    if (!ctype?.startsWith('Result_')) return;
+    // A bare throws-call keeps its own canonical E415 (it names the call)
+    ctx._checkNoBareThrows(node);
+    _throwResultAsValue(ctx, node, node.kind === 'Ident' ? ctx.lookup(node.name) : null);
+}
+
 export function _numericTypeInfo(ctx: CodeGenContext, ct: string) {
     const m: Record<string, NumInfo> = {
       'int8_t':   { bits: 8,  signed: true,  kind: 'int' },

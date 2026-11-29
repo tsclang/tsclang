@@ -2,6 +2,7 @@ import type { CodeGenContext } from '../../codegen.js';
 // dispatch.ts
 import type { Expression, ObjLitProp } from '@tsclang/ast';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
+import { _guardResultValue } from '../types/helpers.js';
 export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] = [], depth: number = 0): string {
     if (!node) return '0';
     ctx._currentNode = node;
@@ -985,6 +986,8 @@ export function _truthyToC(ctx: CodeGenContext, node: Expression, lines: string[
     // Check for !expr where expr is always truthy (class/Array/Map/Set) — W002
     if (node.kind === 'Unary' && node.op === '!') {
       const innerType = ctx.inferType(node.expr);
+      // #318: `if (!result)` — Result is a box, not a truthy value
+      _guardResultValue(ctx, node.expr, innerType);
       if (ctx.classes.has(innerType) || innerType.startsWith('Array_') || innerType.startsWith('TscMap_') || innerType.startsWith('Map_') || innerType.startsWith('TscSet_') || innerType.startsWith('Set_')) {
         ctx.warnCode('W002', node);
         // `!struct` is not valid C — the operand is provably truthy, fold to 0
@@ -992,6 +995,8 @@ export function _truthyToC(ctx: CodeGenContext, node: Expression, lines: string[
       }
     }
     const type = ctx.inferType(node);
+    // #318: `if (result)` — Result is a box, not a truthy value
+    _guardResultValue(ctx, node, type);
     if (!type || type === 'bool' || type === 'void *') {
       return ctx.exprToC(node, lines, depth);
     }

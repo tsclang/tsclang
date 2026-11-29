@@ -1833,10 +1833,18 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           ? ctx.resolveType(typeAnn.typeArgs?.[0] ?? {})
           : undefined;
         const _isPtrByCtype = !_refInnerType && ctype?.endsWith(' *');
+        // Throws-call assigned to a variable (manual Result handling, #318):
+        // keep the value/error types on the symbol so member access on the
+        // Result typechecks (.ok/.value/.error) instead of falling back to int32
+        const _resCallSym = init?.kind === 'Call' && init.callee?.kind === 'Ident'
+          ? ctx.lookup(init.callee.name)
+          : null;
+        const _resSym = _resCallSym?._isThrowsFunc ? _resCallSym : null;
         ctx.define(name, { ctype, varKind, constValue, initNode: init,
                             ...(isStringRef ? { isStringRef: true } : {}),
                             ...(_refInnerType ? { isPointer: true, derefType: _refInnerType } : {}),
-                            ...(_isPtrByCtype ? { isPointer: true } : {}) });
+                            ...(_isPtrByCtype ? { isPointer: true } : {}),
+                            ...(_resSym ? { _resultType: _resSym._resultType, _resultIsVoid: _resSym._resultIsVoid, _resultValueType: _resSym._resultValueType, _resultErrKey: _resSym._resultErrKey, _resultErrTypes: _resSym._resultErrTypes } : {}) });
         // Register cleanup for class variables with string fields
         if (init && ctx.classes.has(ctype)) {
           const stringFields = ctx._getStringFields(ctype);

@@ -1,0 +1,6 @@
+class Err { message: string; }
+function readn(): i32 throws Err {
+    return 42;
+}
+const result = readn();
+const s = result * 2;

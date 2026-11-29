@@ -138,6 +138,8 @@ function process(path: string): Response throws IOError | NetworkError {
 
 `expr?` — если функция вернула ошибку, немедленно вернуть её из текущей функции. Текущая функция обязана иметь совместимый `throws`:
 
+> **Тип выражения `expr?` — `T`, не `Result<T, E>`.** Оператор распаковывает box: результат сразу используется как значение (`readFile(path)?.length` — `.length` на `string`, не на Result).
+
 ```typescript
 function process(path: string): string throws IOError | NetworkError {
     const content = readFile(path)?;   // propagate IOError
@@ -167,6 +169,8 @@ function main(): void {
 > Синтаксис `!` переиспользован для эргономики (привычный glyph) и краткости.
 
 `expr!` — если функция вернула ошибку, вызвать `abort()` (runtime panic). Не требует `throws` у текущей функции:
+
+> **Тип выражения `expr!` — `T`, не `Result<T, E>`.** Как и `?`, оператор распаковывает box; результат сразу используется как значение.
 
 ```typescript
 function main(): void {
@@ -202,7 +206,47 @@ const x = risky()? + 1;         // propagate (if enclosing function throws)
 
 > **Почему assignment allowed:** `let x = risky()` без `!`/`?` намеренно разрешено — программист может хотеть manual Result handling (проверить `.ok`, извлечь `.error` и т.д.). Проверка срабатывает только когда Result используется в expression (где Result-struct дал бы некорректный C).
 
-> **Coverage:** Проверка рекурсивно обходит все nested expressions: binary, member, index, array/object literals, template, call args, ternary, unary, cast, range, new, typeof, drop, yield, await, match. Дополнительно проверяются statement-boundary позиции: условия `if`/`while`/`do-while`/`for`, `switch` discriminant, `throw` value, `return` value (с auto-propagate guard для throws-функций). См. `_checkNoBareThrows` в `codegen.ts`.
+### Manual Result handling (assignment)
+
+Присваивание результата throws-вызова переменной без `?`/`!` даёт переменной тип **`Result<T, E>`** — boxed-результат, а не `T`. Поля Result типизированы и проверяются компилятором:
+
+| Поле | Тип | Описание |
+|------|-----|----------|
+| `.ok` | `boolean` | `true` — успех (активно `.value`), `false` — ошибка (активно `.error`) |
+| `.value` | `T` | возвращаемое значение; доступно после проверки `.ok` |
+| `.error` | `E` | ошибка; для мульти-`throws` — union всех error-типов |
+
+```typescript
+function read(): string throws Err { ... }
+
+const result = read();          // result: Result<string, Err> — не string!
+if (result.ok) {                // .ok: boolean
+    console.log(result.value);  // .value: string
+} else {
+    handle(result.error);       // .error: Err
+}
+```
+
+**Result — не value.** Любое использование Result как значения — ошибка компилятора (E415): арифметика, конкатенация, шаблонная строка, truthiness, унарные операторы, печать:
+
+```typescript
+const result = read();
+const s = result + "!";         // ❌ E415: cannot use Result<string, Err> as a value
+const n = result * 2;           // ❌ E415
+const t = `v=${result}`;        // ❌ E415
+if (result) { ... }             // ❌ E415
+const b = !result;              // ❌ E415
+console.log(result);            // ❌ E415
+console.log(result.length);     // ❌ E415: property 'length' does not exist on Result<string, Err>
+```
+
+Без этой проверки компилятор молча генерировал бы некорректный C: struct в арифметике, struct в `printf` varargs, вызов несуществующей `tsc_Result_*_to_string`.
+
+> **console.* без исключений.** Аргументы `console.log` и других `console.*` подчиняются общим правилам: `console.log(read())` — E415 (bare call), `console.log(result)` — E415 (Result как значение). Неявного unwrap в console не существует — это была недокументированная лазейка, убранная в #318.
+
+> **`.value` без проверки `.ok`** — контракт программиста: чтение неактивного поля union в C — undefined behavior. Компилятор не требует предварительной проверки `.ok` (data-flow анализ вне scope); возможный будущий linter warning.
+
+> **Coverage:** Проверка рекурсивно обходит все nested expressions: binary, member, index, array/object literals, template, call args, ternary, unary, cast, range, new, typeof, drop, yield, await, match. Дополнительно проверяются statement-boundary позиции: условия `if`/`while`/`do-while`/`for`, `switch` discriminant, `throw` value, `return` value (с auto-propagate guard для throws-функций). См. `_checkNoBareThrows` в `codegen.ts` и `_guardResultValue` в `types/helpers.ts` (использование Result-переменной как значения).
 
 ### Throws на методах
 

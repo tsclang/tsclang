@@ -318,24 +318,24 @@
 
 | Раздел | Тестов | Что покрывает |
 |--------|--------|---------------|
-| `02-syntax` | 135 | Арифметика, присваивание, битовые, сравнения, логика, переменные, formatting, идентификаторы (юникод + манглинг), spread, truthy |
+| `02-syntax` | 161 | Арифметика, присваивание, битовые, сравнения, логика, переменные, formatting, идентификаторы (юникод + манглинг), spread, truthy |
 | `03-types` | 561 | Числа, decimal fixed-point, enum, type aliases, tuples, utility types, null/optional, unknown, as-operator, widening, char, usize, Date |
-| `04-ownership` | 117 | Ownership, Arc, Weak, Clone, @static let, destructuring |
-| `05-control-flow` | 53 | if/else, while, do-while, switch, ternary, for-of, match, labeled break/continue, match-as-expression |
-| `06-functions` | 66 | Функции, стрелочные, function expressions, default params, rest params, closures, overloads, extensions |
-| `07-classes` | 45 | Классы, методы, наследование, instanceof, интерфейсы, field modifiers |
-| `08-collections` | 236 | Массивы, Map, Set, строки, string methods, objects, slices |
-| `09-errors` | 47 | throws, try/catch/finally, propagate (?), unwrap (!), bare-throws detection, cleanup, math try/catch |
-| `10-async` | 83 | async/await, Promise, generators, AbortSignal, AsyncMutex, timers, state machines |
-| `11-concurrency` | 44 | Threads, Atomic, AtomicArray, channels, select, ISR, Volatile, Readonly |
+| `04-ownership` | 133 | Ownership, Arc, Weak, Clone, @static let, destructuring |
+| `05-control-flow` | 57 | if/else, while, do-while, switch, ternary, for-of, match, labeled break/continue, match-as-expression |
+| `06-functions` | 139 | Функции, стрелочные, function expressions, default params, rest params, closures, overloads, extensions |
+| `07-classes` | 49 | Классы, методы, наследование, instanceof, интерфейсы, field modifiers |
+| `08-collections` | 257 | Массивы, Map, Set, строки, string methods, objects, slices |
+| `09-errors` | 56 | throws, try/catch/finally, propagate (?), unwrap (!), bare-throws detection, manual Result handling (.ok/.value/.error), Result-as-value = E415, cleanup, math try/catch |
+| `10-async` | 85 | async/await, Promise, generators, AbortSignal, AsyncMutex, timers, state machines |
+| `11-concurrency` | 45 | Threads, Atomic, AtomicArray, channels, select, ISR, Volatile, Readonly |
 | `12-modules` | 28 | import/export, entry point, declaration merging |
-| `13-build` | 174 | CLI, build, strict mode, CMake, platform profile, C interop, @platform, @pool, @struct, declare platform |
-| `14-stdlib` | 303 | console, Math, Date, JSON, Buffer, Map, Set, std/* (string, net, ws, fs, hal, reactive, regex, temporal, url, random, embedded) |
+| `13-build` | 204 | CLI, build, strict mode, CMake, platform profile, C interop, @platform, @pool, @struct, declare platform |
+| `14-stdlib` | 304 | console, Math, Date, JSON, Buffer, Map, Set, std/* (string, net, ws, fs, hal, reactive, regex, temporal, url, random, embedded) |
 | `15-decorators` | 22 | decorator function, factories, before/after, order, async methods |
-| `16-tooling` | 45 | LSP, linter, formatter, optimizer, sourcemap, wasm, capabilities, retro platforms |
+| `16-tooling` | 46 | LSP, linter, formatter, optimizer, sourcemap, wasm, capabilities, retro platforms |
 | `book` | 6 | Примеры из документации |
 
-**Всего: 1965 кейсов** (по прогону раннера; CLI-секции считают мультиварианты). Прогон 2026-11-03: полный корпус — все 16 секций + book ✓ (fix: bigint mixing, +5 кейсов). 2026-11-04: `@struct` разрешён на всех платформах (#236) — +desktop-ok, +err-with-methods-desktop, −err-non-embedded.
+**Всего: 2153 кейсов** (по прогону раннера; CLI-секции считают мультиварианты; +4 skipped). Прогон 2026-11-30: полный корпус — все 16 секций + book ✓ (#318: Result typecheck — +9 кейсов 09-errors; 11 кейсов переведены с console auto-unwrap на явный `!`). Прогон 2026-11-03: полный корпус ✓ (fix: bigint mixing, +5 кейсов). 2026-11-04: `@struct` разрешён на всех платформах (#236).
 
 ## Roadmap
 

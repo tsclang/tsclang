@@ -9,4 +9,4 @@ function main(): i32 throws Error {
     const b = create(2);
     return a.id + b.id;
 }
-console.log(main());
+console.log(main()!);

@@ -1,0 +1,2 @@
+TypeError: cannot use Result<i32, Err> as a value: use '?', '!', try/catch, or check '.ok' first
+error[E415]

@@ -1,0 +1,5 @@
+class Err { message: string; }
+function read(): string throws Err {
+    return "hello";
+}
+console.log(read());

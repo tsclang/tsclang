@@ -41,8 +41,8 @@ Result_i32_TscError makeSum(void) {
 
 int main(void) {
     TSC_INIT();
-    Result_i32_TscError _unwrap_2 = makeSum();
-    if (!_unwrap_2.ok) { tsc_panic("E409", _unwrap_2.error.message); }
-    printf("%d\n", _unwrap_2.value);
+    Result_i32_TscError _res_2 = makeSum();
+    if (!_res_2.ok) { tsc_panic("E409", _res_2.error.message); }
+    printf("%d\n", _res_2.value);
     return 0;
 }

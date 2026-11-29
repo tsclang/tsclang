@@ -6,4 +6,4 @@ function makeSum(): i32 throws Error {
     b.id = 2;
     return a.id + b.id;
 }
-console.log(makeSum());
+console.log(makeSum()!);

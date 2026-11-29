@@ -2,6 +2,7 @@ import type { CodeGenContext } from '../../codegen.js';
 import type { TemplateLit, Arrow, FuncExpr, Expression, Param, TypeAnn, Block, SymbolInfo } from '@tsclang/ast';
 import type { ActiveEnv } from './nested-fns.js';
 import { escapeCString } from '../expr/literals.js';
+import { _guardResultValue } from '../types/helpers.js';
 
 interface TemplatePart { kind: string; value?: string; src?: string; }
 interface CompiledStrPart { kind: 'str'; value: string; }
@@ -45,6 +46,8 @@ export function _templateToC(ctx: CodeGenContext, node: TemplateLit, lines: stri
       const exprNode = ((ast.body[0] as unknown as { expr?: Expression })?.expr ?? ast.body[0]) as Expression;
       ctx._checkNoBareThrows(exprNode);
       let t = ctx.inferType(exprNode);
+      // #318: Result<T,E> is a box, not a value — `${result}` is a type error
+      _guardResultValue(ctx, exprNode, t);
       let c = ctx.exprToC(exprNode, lines, depth);
       // TscBlob in template → tsc_blob_to_string
       if (t === 'TscBlob' || (exprNode.kind === 'Ident' && ctx.lookup(exprNode.name)?._isTscBlob)) {

@@ -1,5 +1,6 @@
 import type { Argument, Expression, Literal } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
+import { _guardResultValue } from '../types/helpers.js';
 export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[], lines: string[], depth: number) {
     if (method === 'time') {
       const label = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : 'STR_LIT("default")';
@@ -36,19 +37,12 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
         continue;
       }
 
-      // Unwrap throws function calls: store Result, check ok, use .value
-      let unwrapRes: string | null = null;
-      if (expr.kind === 'Call' && expr.callee?.kind === 'Ident') {
-        const calleeSym = ctx.lookup(expr.callee.name);
-        if (calleeSym?._isThrowsFunc && ctype?.startsWith('Result_')) {
-          const I = ' '.repeat(ctx.indent * depth);
-          unwrapRes = `_unwrap_${ctx.tempCount++}`;
-          const callC = ctx.exprToC(expr, lines, depth);
-          lines.push(`${I}${calleeSym._resultType} ${unwrapRes} = ${callC};`);
-          lines.push(`${I}if (!${unwrapRes}.ok) { tsc_panic("E409", ${ctx._panicMsgExpr(unwrapRes, calleeSym._resultErrTypes)}); }`);
-          ctype = calleeSym._resultValueType ?? 'int32_t';
-        }
-      }
+      // Error handling rules apply uniformly in console.* args (#318): a bare
+      // throws-call is E415 (same message as any other expression position),
+      // and a Result variable cannot be printed — unpack it first. There is
+      // no implicit unwrap: that was an undocumented console-only exception.
+      ctx._checkNoBareThrows(expr);
+      _guardResultValue(ctx, expr, ctype);
 
       if (expr.kind === 'Binary' && expr.op === '+' && ctx.isStringExpr(expr)) {
         const flattenConcat = (n: Expression): Expression[] => {
@@ -85,7 +79,7 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
         continue;
       }
 
-      const cexpr = unwrapRes ? `${unwrapRes}.value` : ctx.exprToC(expr, lines, depth);
+      const cexpr = ctx.exprToC(expr, lines, depth);
 
       if (expr.kind === 'Binary' && ['&','|','^','<<','>>','>>>'].includes(expr.op)) {
         const hasTypedVar = (n: Expression | null): boolean => {

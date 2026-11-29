@@ -136,11 +136,11 @@ Known bugs are marked `test(name, fn, { xfail: '#NNN' })` — counted as `xfaile
 |---------|-------|-------|
 | 02-syntax | 161 | Arithmetic, variables, formatting |
 | 03-types | 561 | Numbers, enums, tuples, null |
-| 04-ownership | 119 | Ownership, Arc, Weak, Clone, env pool |
-| 06-functions | 142 | Functions, closures, overloads, ARC env, nested fn, #298 env-иерархия |
-| 08-collections | 237 | Arrays, Map, Set, strings |
-| 09-errors | 47 | throws, try/catch, bare-throws |
-| 14-stdlib | 303 | console, Math, Date, JSON, std/* |
+| 04-ownership | 133 | Ownership, Arc, Weak, Clone, env pool |
+| 06-functions | 139 | Functions, closures, overloads, ARC env, nested fn, #298 env-иерархия |
+| 08-collections | 257 | Arrays, Map, Set, strings |
+| 09-errors | 56 | throws, try/catch, bare-throws, manual Result (#318) |
+| 14-stdlib | 304 | console, Math, Date, JSON, std/* |
 
 ### Deferred / NOT YET
 
@@ -153,7 +153,7 @@ Known bugs are marked `test(name, fn, { xfail: '#NNN' })` — counted as `xfaile
 
 - **Branch:** `develop` on `https://github.com/tsclang/tsclang.git`
 - **Open:** #23, #30–#31 (IR), #32 (bindgen), #33 (QNX), #47–#50 (self-hosting), #72–#82 (epics), #178 (AsyncMutex), #205 (spec audit — deferred to separate session), #207 (test-engine v2 P1: C-snapshot/platform-matrix/parallelism), #228 (recursive async → heap state machines, E307 interim), #232 (i64-min unary minus edge), #233 (unknown decorators silently ignored — incl. spec-documented @signal), #234 (inline `new` as Ref<T> arg → invalid C `&{0}`), #235 (@struct `new T(args)` silently drops args → `{0}`), #237 (mixed-type `==`/`===` e.g. `1 == "1"` → invalid C `int == String`), #258 (mut-модификатор параметров: 00.1.4 заявляет «как в TS», парсер даёт чистую ошибку — решить: правка книги или сахар для Mut<T>), #260 (эпик «платформы как пакеты»; ядро готово 2026-11-11, остаток = #277), #277 (spectrum-пакет: z88dk/fuse, полноценный runtime_spectrum.h, API screen/beeper/keyboard, пакет @tsclang/spectrum; ядро-опция runtimeHeader сделана, 55359253)
-- **Closed:** #66, #67 (throws on methods), #69 (saturatingCast), #101 (no-lossy-cast + safe alternatives), #111 (Number.*), #132–#137 (test engine), #149 (monorepo consolidation), #150–#152 (Phase 2 typing), #153–#165 (Phase 2.4 functional passes — Variant E), #166–#172 (pre-existing test failures + Phase 2.4 Step 0), #173 (named fn .map() type inference), #174 (string concat 2-op leak + Return cleanup flush), #175 (escaping closure ref/mut compile error), #176 (recursive + mutual type alias forward declaration), #177 (run.ts warning print + expected.no-warning), #179 (warnings), #180 (decimal types), #206 (test-engine repair), #208 (semantic checks E121–E124), #220 (bigint n-suffix literals, fed0d08a), #223 (value matrix v2 + suites, b4da8132/10ca689b/d73b024e), #224 (isize %d truncation, da31f22b), #225 (usize range check, cd45699c), #226 (truthy !array invalid C, dd2a8348), #227 (closure inferCall ret type, 3970fde3), #229 (isize range check, 9c5049ca), #230 (unicode identifiers + mangling, 36542fb4), #231 (bigint mixing, see above), #236 (@struct on all platforms, 5b584ae4), #257 (покрытие книги 00-intro тестами: сьют 105p/5xf + 4 фикса компилятора — field defaults, compound literal на `new X().v`, фантомный `mut`-параметр, ленив-инстанциация Map). Bonus fix without issue: `number`-target literal checks in semantics (cc63e4ce). Эпик #260 «платформы как пакеты», фазы 0–4 (2026-11-10..11): #261 (манифест platform-секции + publish-фильтр .h/.cmake), #262 (.d.tsc-видимость пакетов), #263 (генератор имён, docker-модель), #264 (приоритет tsc_packages над built-in + дедуп loadProfile в runner), #265 (диспетчер группы platform), #266 (search/list), #267 (install + lock-владение), #268 (remove), #269 (corpus e2e), #270 (скачиватель тулчейнов), #271 (потребление изолированных тулчейнов), #272 (env TSC_C_FILE/TSC_TOOLS/TSC_PLATFORM), #273 (doctor Platforms), #274 (визард первого запуска, 7d7f93ef), #275 (@tsclang/desktop + реестр in-repo + краш-тест, d84eb67a), #276 (@tsclang/avr + @tsclang/wasm + needs-tools маркер, 94f71277)
+- **Closed:** #66, #67 (throws on methods), #69 (saturatingCast), #101 (no-lossy-cast + safe alternatives), #111 (Number.*), #132–#137 (test engine), #149 (monorepo consolidation), #150–#152 (Phase 2 typing), #153–#165 (Phase 2.4 functional passes — Variant E), #166–#172 (pre-existing test failures + Phase 2.4 Step 0), #173 (named fn .map() type inference), #174 (string concat 2-op leak + Return cleanup flush), #175 (escaping closure ref/mut compile error), #176 (recursive + mutual type alias forward declaration), #177 (run.ts warning print + expected.no-warning), #179 (warnings), #180 (decimal types), #206 (test-engine repair), #208 (semantic checks E121–E124), #220 (bigint n-suffix literals, fed0d08a), #223 (value matrix v2 + suites, b4da8132/10ca689b/d73b024e), #224 (isize %d truncation, da31f22b), #225 (usize range check, cd45699c), #226 (truthy !array invalid C, dd2a8348), #227 (closure inferCall ret type, 3970fde3), #229 (isize range check, 9c5049ca), #230 (unicode identifiers + mangling, 36542fb4), #231 (bigint mixing, see above), #236 (@struct on all platforms, 5b584ae4), #257 (покрытие книги 00-intro тестами: сьют 105p/5xf + 4 фикса компилятора — field defaults, compound literal на `new X().v`, фантомный `mut`-параметр, ленив-инстанциация Map). Bonus fix without issue: `number`-target literal checks in semantics (cc63e4ce). Эпик #260 «платформы как пакеты», фазы 0–4 (2026-11-10..11): #261 (манифест platform-секции + publish-фильтр .h/.cmake), #262 (.d.tsc-видимость пакетов), #263 (генератор имён, docker-модель), #264 (приоритет tsc_packages над built-in + дедуп loadProfile в runner), #265 (диспетчер группы platform), #266 (search/list), #267 (install + lock-владение), #268 (remove), #269 (corpus e2e), #270 (скачиватель тулчейнов), #271 (потребление изолированных тулчейнов), #272 (env TSC_C_FILE/TSC_TOOLS/TSC_PLATFORM), #273 (doctor Platforms), #274 (визард первого запуска, 7d7f93ef), #275 (@tsclang/desktop + реестр in-repo + краш-тест, d84eb67a), #276 (@tsclang/avr + @tsclang/wasm + needs-tools маркер, 94f71277), #318 (Result typecheck: manual Result handling, Result-as-value = E415, console без implicit unwrap — см. §13)
 
 ---
 
@@ -250,6 +250,19 @@ Module map (all under `packages/cli/src/cli/` unless noted): `args.ts`, `help.ts
 ## 13. Throws on Methods
 
 Methods declare `throws` like functions. `emitMethod` builds `throwsCtx`. `_methodNames` stores `_isThrowsFunc`. Bare-throws detection works for `obj.method()`. Spec: `09-errors/09-errors.md`.
+
+### Result typecheck (#318)
+
+`let r = risky()` (без `?`/`!`) — переменная имеет C-тип `Result_T_E` и метаданные `_resultType/_resultValueType/_resultErrKey/_resultErrTypes` на символе (vardecl пробрасывает их от функции). Правила:
+
+- Member access на Result: `.ok`→bool, `.value`→T, `.error`→E; чужое поле — E415 (`infer.ts`, ветка Member до `length`-fallback)
+- Result как значение (binary/unary/template/truthy/console) — E415 через `_guardResultValue` (`types/helpers.ts`); guards стоят в `inferType`+`_effectiveType` (Binary/Unary), `_truthyToC`, `_templateToC`, `consoleCall`. Без них компилятор молча генерил битый C (struct в арифметике, `tsc_Result_*_to_string` которой нет, struct в printf varargs)
+- `f()!`/`f()?` имеют тип T, не Result — ветка NonNull/Propagate в `infer.ts`
+- `console.*` НЕ делает implicit unwrap (была недокументированная лазейка, убрана); bare call в console-аргументе = E415 как везде
+- Guard сначала вызывает `ctx._checkNoBareThrows(node)` — bare-call сохраняет canonical-сообщение «Call to throws function ... requires error handling», а не Result-as-value
+- Открытый вопрос: `.value` без проверки `.ok` — UB (неактивный union member), возможный будущий linter warning
+
+Spec: `09-errors/09-errors.md` → «Manual Result handling (assignment)».
 
 ---
 
