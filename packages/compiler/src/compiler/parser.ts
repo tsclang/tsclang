@@ -435,7 +435,7 @@ export function parse(tokens: Token[], filename: string = '<input>', src: string
 
     if (decorators.length > 0) {
       eatSemi();
-      return { kind: 'ExprStmt', expr: { kind: 'Literal', litType: 'int', value: '0' } };
+      return { kind: 'ExprStmt', expr: { kind: 'Literal', litType: 'number', value: '0' } };
     }
 
     // Labeled statement: IDENT: stmt

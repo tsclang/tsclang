@@ -513,7 +513,7 @@ export type Expression =
 
 export interface Literal extends BaseNode {
   kind: 'Literal';
-  litType: 'number' | 'string' | 'boolean' | 'bool' | 'null' | 'int' | 'char' | 'bigint';
+  litType: 'number' | 'string' | 'bool' | 'null' | 'char' | 'bigint';
   value: string;
 }
 

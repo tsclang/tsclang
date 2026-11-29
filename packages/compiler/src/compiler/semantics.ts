@@ -866,7 +866,7 @@ class SemanticChecker {
     let lit = init;
     if (init.kind === 'Unary' && init.op === '-') {
       const inner = init.expr;
-      if (inner && inner.kind === 'Literal' && (inner.litType === 'number' || inner.litType === 'int' || inner.litType === 'bigint')) lit = inner;
+      if (inner && inner.kind === 'Literal' && (inner.litType === 'number' || inner.litType === 'bigint')) lit = inner;
       else return;
     }
     if (lit.kind !== 'Literal') return;
@@ -881,7 +881,7 @@ class SemanticChecker {
           const target0 = target === 'number' ? (this.defaultNumber ?? 'f64') : target;
           return target0 === 'i64' || target0 === 'u64' ? undefined : err('bigint');
         }
-      case 'number': case 'int': {
+      case 'number': {
         if (target === 'boolean' || target === 'string') return err('number');
         if (target === 'char') {
           if (isFloatLiteralText(lit.value)) return err('float');
@@ -896,7 +896,7 @@ class SemanticChecker {
         }
         return;
       }
-      case 'bool': case 'boolean':
+      case 'bool':
         return target === 'boolean' ? undefined : err('boolean');
       case 'string': {
         if (target === 'string') return;
