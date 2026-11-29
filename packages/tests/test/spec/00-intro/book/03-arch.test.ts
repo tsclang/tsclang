@@ -67,12 +67,14 @@ describe("00-intro/book — 00.3 arch (00.3.1–00.3.7)", () => {
     expect(decl.init.value).toBe("42")
   })
 
-  // 00.3.3:24 — litType set: number, string, bool, null, char, bigint.
-  // Reality note (#257): the boolean literal's litType is "bool", not
-  // "boolean" as the book's AST example spells it.
+  // 00.3.3:24 — litType set: number, string, bool, null, char, bigint
+  // (fixed per #317, 2026-11-30; the book said "boolean" and listed a
+  // nonexistent "int" — all integer/hex/bin literals are "number").
   test("00.3.3 litType-набор литералов", () => {
     const litOf = (src: string) => (parse(lex(src)).ast.body[0] as any).init
     expect(litOf("let a = 42").litType).toBe("number")
+    expect(litOf("let h = 0xFF").litType).toBe("number")
+    expect(litOf("let o = 0b101").litType).toBe("number")
     expect(litOf('let s = "x"').litType).toBe("string")
     expect(litOf("let b = true").litType).toBe("bool")
     expect(litOf("let n = null").litType).toBe("null")
