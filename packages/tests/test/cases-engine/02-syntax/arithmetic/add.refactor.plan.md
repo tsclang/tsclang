@@ -324,9 +324,10 @@ correlated source variants: движок и `render` не меняются, кл
 5. Эталон не выводит границы из текста литерала: границы он берёт из
    profile/spec model независимо. Это предотвращает одинаковую ошибку source и
    ожидания.
-6. Дескрипторы значений явные (аудит H9): `lowest` / `minPositive` / `max` /
-   `belowMin` / `aboveMax` — обобщённого «MIN» для float нет (`FLT_MIN` —
-   наименьшее положительное, а не −`FLT_MAX`).
+6. Дескрипторы значений явные (аудит H9, rename #321): `MIN` / `MIN_POSITIVE` /
+   `MAX` / `MIN_BELOW` / `MAX_ABOVE` — единое семейство для всех типов; `MIN`
+   у float = −`FLT_MAX` (Rust `f32::MIN`), положительный минимум — только
+   `MIN_POSITIVE` (ловушки C `FLT_MIN` нет).
 
 **TDD**
 

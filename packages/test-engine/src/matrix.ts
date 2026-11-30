@@ -16,12 +16,11 @@ export interface TypeCases {
   /** Honest bounds as source literals (n-suffix where a JS number would
    *  lose precision). Documentation anchors — the literals themselves live
    *  in `valid`/`outOfRange`; `min`/`max` are for describe() titles.
-   *  Floats never set `min` (H9): IEEE `min` is the smallest POSITIVE
-   *  normal — they use the triple below instead, `lowest` covering the
-   *  negative end (-FLT_MAX / -DBL_MAX). */
+   *  `min` is the LOWEST bound for every type, floats included (Rust-style
+   *  f32::MIN = -FLT_MAX); the smallest positive normal is the float-only
+   *  `minPositive` — never a bare `min` (C's FLT_MIN trap). */
   min?: string
   max?: string
-  lowest?: string
   minPositive?: string
   /** In-range literals: [source, expected console.log output]. */
   valid: [string, string][]
@@ -129,11 +128,12 @@ export const matrix: Record<string, TypeCases> = {
   f32: {
     type: "f32",
     // IEEE-754 single bounds (H9), as shortest round-trip decimal source
-    // literals: max = FLT_MAX, lowest = -FLT_MAX, minPositive = FLT_MIN —
-    // the smallest NORMAL; subnormals go lower and stay legal. outOfRange
-    // stays empty on purpose (H11): an overflow literal like 3.5e38 is a
-    // valid TS double — its classification is the etalon's call, not E101.
-    lowest: "-3.4028234663852886e38",
+    // literals: min = -FLT_MAX (the lowest finite float, Rust-style
+    // f32::MIN), minPositive = FLT_MIN — the smallest NORMAL; subnormals
+    // go lower and stay legal. outOfRange stays empty on purpose (H11):
+    // an overflow literal like 3.5e38 is a valid TS double — its
+    // classification is the etalon's call, not E101.
+    min: "-3.4028234663852886e38",
     minPositive: "1.1754943508222875e-38",
     max: "3.4028234663852886e38",
     valid: [["1.5", "1.5"], ["Infinity", "Infinity"], ["-Infinity", "-Infinity"], ["NaN", "NaN"]],
@@ -143,9 +143,9 @@ export const matrix: Record<string, TypeCases> = {
   },
   f64: {
     type: "f64",
-    // IEEE-754 double bounds (H9): max = DBL_MAX, lowest = -DBL_MAX,
-    // minPositive = DBL_MIN — the smallest positive normal
-    lowest: "-1.7976931348623157e308",
+    // IEEE-754 double bounds (H9): min = -DBL_MAX (the lowest finite
+    // double), minPositive = DBL_MIN — the smallest positive normal
+    min: "-1.7976931348623157e308",
     minPositive: "2.2250738585072014e-308",
     max: "1.7976931348623157e308",
     valid: [["1.5", "1.5"], ["Infinity", "Infinity"], ["-Infinity", "-Infinity"], ["NaN", "NaN"]],

@@ -68,7 +68,7 @@ function outOfRangePair(ty: string, m: Record<string, TypeCases>): { below?: str
     const v = unN(lit)
     if (min !== undefined && cmpDecimal(v, unN(min)) < 0) res.below = lit
     else if (max !== undefined && cmpDecimal(v, unN(max)) > 0) res.above = lit
-    else throw new Error(`matrix[${ty}].outOfRange: literal "${lit}" is not outside [${min ?? "?"}, ${max ?? "?"}] — cannot classify as belowMin/aboveMax`)
+    else throw new Error(`matrix[${ty}].outOfRange: literal "${lit}" is not outside [${min ?? "?"}, ${max ?? "?"}] — cannot classify as MIN_BELOW/MAX_ABOVE`)
   }
   return res
 }
@@ -78,8 +78,8 @@ function rangeTypeOperands(ty: string, signed: boolean, m: Record<string, TypeCa
   if (signed) vals.push(plain("-1"))
   vals.push(bound("MIN", ty, m), bound("MAX", ty, m))
   const { below, above } = outOfRangePair(ty, m)
-  if (below !== undefined) vals.push({ id: "BELOW_MIN", source: below, repr: unN(below) })
-  if (above !== undefined) vals.push({ id: "ABOVE_MAX", source: above, repr: unN(above) })
+  if (below !== undefined) vals.push({ id: "MIN_BELOW", source: below, repr: unN(below) })
+  if (above !== undefined) vals.push({ id: "MAX_ABOVE", source: above, repr: unN(above) })
   return [...vals, ...extra]
 }
 
@@ -103,9 +103,12 @@ export function buildOperandMatrix(m: Record<string, TypeCases>): Record<string,
     out[ty] = rangeTypeOperands(ty, true, m, [{ id: "SMALL", source: step, repr: step }])
   }
   for (const ty of FLOAT) {
-    // Honest IEEE bounds (H9) straight from matrix.ts — shortest round-trip
-    // decimals, so the literal is its own repr
-    const lowest = m[ty].lowest as string
+    // IEEE bounds (H9) straight from matrix.ts — shortest round-trip
+    // decimals, so the literal is its own repr. MIN is the lowest finite
+    // bound (Rust-style f32::MIN = -FLT_MAX) — the same name as every
+    // other type; MIN_POSITIVE is the explicit tiny-normal name, so the
+    // C FLT_MIN trap (smallest positive posing as "min") cannot happen.
+    const min = m[ty].min as string
     const minPositive = m[ty].minPositive as string
     const max = m[ty].max as string
     const cand = FLOAT_CANDIDATES[ty]
@@ -113,12 +116,12 @@ export function buildOperandMatrix(m: Record<string, TypeCases>): Record<string,
       plain("3"), plain("4"), plain("0"), plain("1"), plain("-1"),
       special("NaN", "NaN"), special("Infinity", "Infinity"),
       special("-Infinity", "-Infinity"), special("-0", "-0"),
-      { id: "LOWEST", source: lowest, repr: lowest },
+      { id: "MIN", source: min, repr: min },
       { id: "MIN_POSITIVE", source: minPositive, repr: minPositive },
       { id: "MAX", source: max, repr: max },
     ]
-    if (cand.below !== undefined) vals.push({ id: "BELOW_LOWEST", source: cand.below, repr: cand.below })
-    if (cand.above !== undefined) vals.push({ id: "ABOVE_MAX", source: cand.above, repr: cand.above })
+    if (cand.below !== undefined) vals.push({ id: "MIN_BELOW", source: cand.below, repr: cand.below })
+    if (cand.above !== undefined) vals.push({ id: "MAX_ABOVE", source: cand.above, repr: cand.above })
     vals.push({ id: "SUBNORMAL", source: cand.sub, repr: cand.sub })
     out[ty] = vals
   }
@@ -133,8 +136,8 @@ export function buildOperandMatrix(m: Record<string, TypeCases>): Record<string,
     { id: "A", source: "'A'", repr: "65" },
     { id: "Z", source: "'Z'", repr: "90" },
     { id: "MAX", source: "255", repr: "255" },
-    { id: "BELOW_MIN", source: "-1", repr: "-1" },
-    { id: "ABOVE_MAX", source: "256", repr: "256" },
+    { id: "MIN_BELOW", source: "-1", repr: "-1" },
+    { id: "MAX_ABOVE", source: "256", repr: "256" },
   ]
   return out
 }
