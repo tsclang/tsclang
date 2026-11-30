@@ -65,12 +65,33 @@ export const platformMatrix = {
  *  execution path must resolve the same backend, so a non-desktop target can
  *  never be silently executed by the desktop default compiler. desktop maps to
  *  the default compiler; targets without a registered backend are null — a
- *  deterministic "no toolchain", never a fallback. */
+ *  deterministic "no toolchain", never a fallback.
+ *
+ * Memoized per target: resolving "desktop" spawns vswhere/which (~65ms on
+ * Windows), and the dry-run manifest calls this lookup once per POINT —
+ * unmemoized, a 10⁵-point carrier costs ~2h instead of seconds (#312). A
+ * machine with no C toolchain resolves to null instead of throwing, so the
+ * manifest stays machine-independent ("backend=none" is an honest identity);
+ * the registry is filled at import time and never mutated, so the answer
+ * cannot change within a process. */
+const targetBackendCache = new Map<string, CompilerBackend | null>()
+
 export function backendForTarget(target: string): CompilerBackend | null {
-  if (target === "desktop") return getBackend(getDefaultCompiler()) ?? null
-  const backendName = TARGET_BACKENDS.find(e => e.target === target)?.backend
-  if (!backendName) return null
-  return getBackend(backendName) ?? null
+  const cached = targetBackendCache.get(target)
+  if (cached !== undefined) return cached
+  let backend: CompilerBackend | null = null
+  try {
+    if (target === "desktop") {
+      backend = getBackend(getDefaultCompiler()) ?? null
+    } else {
+      const backendName = TARGET_BACKENDS.find(e => e.target === target)?.backend
+      backend = !backendName ? null : getBackend(backendName) ?? null
+    }
+  } catch {
+    backend = null // "No C compiler found" here means: no backend to offer
+  }
+  targetBackendCache.set(target, backend)
+  return backend
 }
 
 /** Toolchain probes are expensive (a spawning avr-gcc check costs ~400ms over

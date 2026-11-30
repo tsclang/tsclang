@@ -87,10 +87,19 @@ discovery и `-t` без совпадений — ошибки, а не «0 pass
 существует и не появится. Шаг 1 плана пилота (#309) выполнен: CLI-раннер
 `pnpm test:engine` (CONTRACT §6.1 — единственная дверь, guard'ы пустых зелёных),
 settings-слой (CONTRACT §3.10) — `sets`/`settings`/`contract` с валидацией по
-словарям, экспорт `/matrix`, `operandMatrix`, `run(path)`/`rootDir`.
+словарям, экспорт `/matrix` (`operandMatrix` — канонические дескрипторы границ,
+CONTRACT §3.3), `/manifest` (`generateManifest`), `/completeness`
+(`checkManifest`), `run(path)`/`rootDir`.
 `printSummary` удалён из экспорта движка; семь рукописных `run.ts` (шесть
 spec-сьютов `test/spec/**/run.ts` + самотесты движка) удалены — spec-сьюты
 запускаются раннером по пути каталога, самотесты движка — `pnpm test:engine:lib`.
+
+Dry-run manifest (CONTRACT §6.2, #312): `--manifest[=path]` у CLI-раннера /
+env `TSC_TEST_MANIFEST`, программно — `generateManifest`; полнота проверяется
+независимо — `checkManifest(path, expected?)` (CI передаёт декларации осей).
+Синтетический carrier 10⁵ точек — DoD «регистрируется за секунды» — живёт в
+самотестах движка (`manifest-carrier.test.ts`); вариант 10⁶ — env
+`TSC_CARRIER_MILLION=1`.
 
 ## Правила ассертов по типам кейсов
 
@@ -161,7 +170,8 @@ failure, не skip. Легаси-паттерн с ранним `return` (cast-p
 ## Границы и инварианты
 
 Граничные значения — слой L3 контракта (полный: типы × defaultNumber × strict),
-литералы берём из `matrix.ts` (min/max/valid) — не из головы. Дополнительные
+литералы берём из `matrix.ts` (min/max/valid), операндные дескрипторы границ —
+из `operandMatrix` (CONTRACT §3.3) — не из головы. Дополнительные
 инварианты сверх перебора — слой L8, только как дополнение. Дедуп с matrix-сьютом
 `02-variables` — на этапе плана возможности (CONTRACT §8.8): сьют уже покрывает
 литеральные границы типов, миграционный слой не дублирует его вручную.
