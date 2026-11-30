@@ -479,7 +479,17 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
         }
         return `${l} %= ${tmp}`;
       }
-      // +=, -= fall through to raw integer ops (correct for same-scale decimals)
+      // +=, -=: defined two's-complement wrap on the underlying scaled int,
+      // the same contract as binary + and - (a bare `a += b` would be
+      // signed-overflow UB for d32/d64)
+      if (node.op === '+=' || node.op === '-=') {
+        const DEC_UNSIGNED: Record<string, string> = {
+          'd8_t': 'uint8_t', 'd16_t': 'uint16_t', 'd32_t': 'uint32_t', 'd64_t': 'uint64_t',
+        };
+        const uType = DEC_UNSIGNED[dLeftBase];
+        const baseOp = node.op[0];
+        return `${l} = (${dLeftBase})((${uType})${l} ${baseOp} (${uType})${r})`;
+      }
     }
 
     if (node.op === '+=' || node.op === '-=' || node.op === '*=') {

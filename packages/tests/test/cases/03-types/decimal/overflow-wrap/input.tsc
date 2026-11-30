@@ -1,0 +1,13 @@
+// Decimal overflow: defined two's-complement wrap on the underlying scaled integer
+const a: d8 = 1.27;
+const b: d8 = a + (0.01 as d8);
+console.log(b);
+const c: d16 = 327.67;
+const d: d16 = c + (0.01 as d16);
+console.log(d);
+const e: d32 = 214748.3647;
+const f: d32 = e + (0.0001 as d32);
+console.log(f);
+const g: d64 = 92233720368.54775807;
+const h: d64 = g + (0.00000001 as d64);
+console.log(h);

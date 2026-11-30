@@ -487,7 +487,14 @@ export function binaryToC(ctx: CodeGenContext, node: Binary, lines: string[], de
           }
           return `${l} % ${tmp}`;
         }
-        return `${l} ${op} ${r}`;
+        // + and -: the same defined-wrap contract as signed integers — the op
+        // runs on the underlying scaled int wrapped through its unsigned
+        // counterpart (a bare `a + b` would be signed-overflow UB for d32/d64)
+        const DEC_UNSIGNED: Record<string, string> = {
+          'd8_t': 'uint8_t', 'd16_t': 'uint16_t', 'd32_t': 'uint32_t', 'd64_t': 'uint64_t',
+        };
+        const u = DEC_UNSIGNED[dlt!];
+        return `(${dlt})((${u})${l} ${op} (${u})${r})`;
       }
     }
     // Decimal comparison check: reject mixed decimal types (different scales = wrong results)

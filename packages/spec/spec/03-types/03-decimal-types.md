@@ -70,6 +70,8 @@ Decimal-типы **не требуют FPU** — это чистая целоч�
 3. Округляется (round-half-away-from-zero)
 4. Сохраняется как integer
 
+Конверсия точная — строка → BigInt, без double-промежуточности: граница `d64` (`92233720368.54775807`, raw `INT64_MAX`) представима ровно, тогда как double-арифметика округлила бы её до 2⁶³ и отвергла как overflow.
+
 ```typescript
 let a: d32 = 1.5;       // 15000
 let b: d32 = 3;         // 30000 (integer literal → scaled)
@@ -121,6 +123,32 @@ let quot = a / b;       // tsc_div_d32(15000, 5000) = 30000 (3.0)
 **Numeric literals — исключение:** `d32 += 1.5` — разрешено. Numeric literal масштабируется под `_expectedType` (decimal), поэтому widening check пропускается.
 
 **Compound assignment:** `+=`, `-=` работают напрямую. `*=`, `/=` используют runtime helpers: `a = tsc_mul_d32(a, b)`.
+
+### Overflow
+
+Переполнение decimal наследует **контракт signed integer** — defined two's-complement wrap на scaled integer, никаких UB.
+
+| Операция | Поведение при переполнении |
+|----------|----------------------------|
+| `+`, `-` (binary и compound) | **Defined wrap** через unsigned cast — тот же паттерн, что у `i8..i64`: `(d32_t)((uint32_t)a + (uint32_t)b)` |
+| `*`, `/` | Runtime helper с wider-промежутком; результат вне диапазона типа сужается two's-complement wrap'ом (implementation-defined в C, wrap на gcc/clang) |
+| `%` | Точный остаток scaled integers; деление на ноль — runtime abort |
+
+```typescript
+const a: d8 = 1.27;
+const b: d8 = a + (0.01 as d8);   // raw: 127 + 1 -> int8 wrap -> -128
+console.log(b);                    // -1.28
+const c: d8 = 1.2;
+const d: d8 = c * (1.2 as d8);    // raw: 120*120 = 14400 -> /100 = 144 -> wrap
+console.log(d);                    // -1.12
+```
+
+```c
+const d8_t b = (d8_t)((uint8_t)a + (uint8_t)(d8_t)(0.01 * 100.0));
+const d8_t d = tsc_mul_d8(c, (d8_t)(1.2 * 100.0));
+```
+
+**`safe-math` не применяется к decimal-арифметике** (как и к float): переполнение — defined wrap, panic не нужен. Явный контроль границ — `Math.saturatingCast<T>` / `Math.checkedCast<T>`.
 
 ### Casts (`as`)
 

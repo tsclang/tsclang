@@ -156,7 +156,9 @@ any/unknown, boolean и string; нейминг значений оси — CONTR
 
 - Default signed `+`: defined wrap через unsigned cast; unsigned: native C-wrap.
 - Float: IEEE-754; NaN, Infinity и signed zero требуют собственных эталонов.
-- Decimal overflow: правило спеки отсутствует/неясно → finding до закрытия L3.
+- Decimal overflow: закрыто #322 — defined two's-complement wrap на scaled integer
+  (спека `03-decimal-types.md` §Overflow; кодеген — тот же unsigned-cast паттерн, что у
+  signed; safe-math decimal не проверяет, как float).
 - `safe-math`: unguarded integer `+` → E203; guarded `try/catch`/`throws MathError` →
   checked operation, отдельно успех и overflow. Все три контура — ось Guard (§3),
   а не выбор удобного.
@@ -518,7 +520,7 @@ Summary также обязано показать покрытие каждог
 | ADD-F003 | L2 numeric enum × number | success по П2 (TS strict допускает) | TSClang проверяется прогоном | F-A/F-C по факту | открыто |
 | ADD-F004 | L2 string × null/object/array | success; null → fold `""` (П3-D1), object/array — формат по спеке | TSClang и полнота спеки проверяются | F-A/F-C по факту | открыто |
 | ADD-F005 | L1/L4 decimal × float | правило должно быть явным | Спека не даёт однозначного ответа | F-C или F-B после арбитража | открыто |
-| ADD-F006 | L3 decimal overflow | явное wrap/checked/error правило | Правило не зафиксировано | F-C | открыто |
+| ADD-F006 | L3 decimal overflow | явное wrap/checked/error правило | Правило не зафиксировано | F-C | закрыто #322: defined raw wrap |
 | ADD-F007 | L1 var × numeric pairs | отношение к let/const должно быть явным | Спека arithmetic различает let/const, но не даёт полного var-правила | F-C | открыто |
 | ADD-F008 | L4 i64 × f32, оба порядка | правило П3 должно осознанно допускать/запрещать потерю точности | Текущая спека даёт float-приоритет | Проверить П3; возможен F-B + новые тесты | открыто |
 | ADD-F009 | L1/L6 safe-math × float/integer literals | float-семантика и literal-правила не должны смешиваться | Проверяются guarded/unguarded прогоны | F-A/F-B по факту | открыто |

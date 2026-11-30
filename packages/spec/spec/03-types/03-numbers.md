@@ -230,6 +230,7 @@ TSClang определяет поведение integer overflow явно — н
 |----------|------|------------------------|
 | `+`, `-`, `*` | signed (`i8`..`i64`) | **Defined wrap** через unsigned cast: `(int32_t)((uint32_t)a + (uint32_t)b)`. Two's complement, предсказуемо на всех платформах |
 | `+`, `-`, `*` | unsigned (`u8`..`u64`) | Native C wrap (defined by C standard) |
+| `+`, `-`, `*` | decimal (`d8`..`d64`) | **Defined wrap** на scaled integer — тот же unsigned-cast контракт, что у signed ([Decimal Overflow](03-decimal-types.md#overflow)) |
 | `/`, `%` | любые integer | **Runtime abort** при делении на ноль или `INT_MIN / -1` (trap на x86) |
 | `+`, `-`, `*`, `/`, `%` | `f32`, `f64` | IEEE 754: overflow → `±Infinity` (после поглощения до порога округления), underflow → субнормали → `±0`; не заворачивается — без panic |
 
