@@ -137,7 +137,7 @@ class MathError extends Error {
 }
 ```
 
-**Float исключение:** `+`, `-`, `*`, `/`, `%` для `f32`/`f64` не проверяются — IEEE 754 определяет результат overflow (`Infinity`, wrap-around), panic/throw не происходит.
+**Float исключение:** `+`, `-`, `*`, `/`, `%` для `f32`/`f64` не проверяются — IEEE 754 определяет результат overflow (`±Infinity`), panic/throw не происходит.
 
 **Compound assignment:** `+=`, `-=`, `*=`, `/=`, `%=` — тоже требуют guarded context для integer типов.
 
