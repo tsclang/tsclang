@@ -711,7 +711,7 @@ export interface MatchRange extends BaseNode {
 export interface MatchLit extends BaseNode {
   kind: 'MatchLit';
   value: string;
-  litType: 'number' | 'string' | 'boolean';
+  litType: 'number' | 'string' | 'bool';
 }
 
 export interface MatchObjLitDiscriminator {

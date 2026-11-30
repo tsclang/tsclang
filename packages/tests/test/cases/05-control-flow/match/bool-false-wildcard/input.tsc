@@ -1,0 +1,6 @@
+const flag = false;
+const label = match (flag) {
+    false => "off",
+    _     => "on",
+};
+console.log(label);

@@ -15,6 +15,12 @@ const label = match (x) {
     _       => "large",
 };
 
+// bool
+const s = match (flag) {
+    true => "yes",
+    _    => "no",
+};
+
 // null
 const msg = match (user) {
     null => "not found",

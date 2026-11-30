@@ -1612,6 +1612,11 @@ export function parse(tokens: Token[], filename: string = '<input>', src: string
         pos++;
         return { kind: 'MatchLit', value: t.value, litType: 'string' };
       }
+      // Bool literal
+      if (t.type === TK.BOOL) {
+        pos++;
+        return { kind: 'MatchLit', value: t.value, litType: 'bool' };
+      }
       // Object literal pattern: { key: "lit", field1, field2 }
       if (t.type === TK.LBRACE) {
         eat(TK.LBRACE);

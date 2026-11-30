@@ -369,6 +369,7 @@ export function _matchPatternCond(ctx: CodeGenContext, pattern: MatchPattern, di
       case 'MatchNull': return `!${discC}.has_value`;
       case 'MatchLit': {
         if (pattern.litType === 'string') return `tsc_string_eq(${discC}, STR_LIT("${escapeCString(pattern.value)}"))`;
+        if (pattern.litType === 'bool') return pattern.value === 'true' ? discC : `!${discC}`;
         return `${discC} == ${pattern.value}`;
       }
       case 'MatchRange': return `${discC} >= ${pattern.lo} && ${discC} < ${pattern.hi}`;
