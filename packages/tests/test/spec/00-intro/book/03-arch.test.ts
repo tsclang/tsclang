@@ -40,9 +40,9 @@ describe("00-intro/book — 00.3 arch (00.3.1–00.3.7)", () => {
     expect(() => lex('"hello')).toThrow(Error, "Unterminated string")
   })
 
-  // 00.3.2:46 — 0xZZ. Reality note (#257): the lexer itself splits it into
-  // NUMBER(0x) + IDENT(ZZ) without an error; the pipeline still rejects the
-  // program later (semantic pass), so the thesis holds end-to-end.
+  // 00.3.2:46 — 0xZZ: the lexer splits it into NUMBER(0x) + IDENT(ZZ) and
+  // the semantic pass rejects the program. The book wording was fixed
+  // (2026-11-30) to say exactly this — it used to call it a lexer error.
   test("00.3.2 некорректное число 0xZZ — программа отвергается (лексер делит, семантика ловит)", () => {
     const toks = lex("0xZZ")
     expect(toks.slice(0, 2).map((t) => t.value).join(" ")).toBe("0x ZZ")

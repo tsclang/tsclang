@@ -67,33 +67,10 @@ console.log(c)`)).toBe("10\n255\n3.14")
   // table tests (Ref/Arc/Weak/readonly, and Mut before them) were removed.
   // The language stays covered by corpus cases (04-ownership/arc/*,
   // 07-classes) and spec/04-ownership/04-primitives.test.ts (E128 deny-set).
-  // The two guards below (mut-parameter, Shared<T>) are deliberate
-  // regression locks for rows removed from the book (#257) — not table
-  // coverage.
-
-  test("mut-параметр — НЕ поддерживается: явная ошибка (канонично Mut<T>)", () => {
-    // The book table used to have a "Mutable parameter" row claiming a
-    // `mut x: T` modifier — it never existed: `mut` parsed as a parameter
-    // NAME and produced invalid C (`void *mut`). The row was removed from
-    // the book (2026-11-15, #257): local rebinding needs no keyword (params
-    // are let-like), and borrowing the caller's memory is the "Mutable
-    // borrow" row (`Mut<T>`). This test stays as a regression guard for the
-    // explicit parser rejection (same pattern as the Shared<T> test below).
-    expect(() => run(`
-function f(mut x: i32): void { x = x + 1 }
-console.log(f(1))`)).toThrow(Error, '"mut" parameter modifier is not supported')
-  })
-
-  test("00.1.4:62 таблица называет ARC-тип Arc<T> — Shared<T> не существует", () => {
-    // 00.1.4 originally named the ARC type `Shared<T>`; the language renamed
-    // it to `Arc<T>` in f7a04761 (June 2026). The book table now says Arc<T>
-    // (user edit, 2026-11-09), so the old spelling must be a clean unknown-
-    // type error — no silent alias back to Arc.
-    expect(() => run(`
-class Box { v: i32 = 1 }
-let b: Shared<Box> = new Box()
-console.log(b.v)`)).toThrow(Error, "[E121] unknown type name 'Shared'")
-  })
+  // Book-audit follow-up (2026-11-30): the two regression guards that used
+  // to live here (mut-parameter rejection, Shared<T> unknown type) moved to
+  // the corpus — 06-functions/functions/mut-param-reject already existed,
+  // Shared<T> got 04-ownership/arc/shared-reject.
 
   // 00.1.5:18-24 — Map example; 00.1.5:28-32 — String example
   test("00.1.5 Map<string, i32>: set/get → 42", () => {

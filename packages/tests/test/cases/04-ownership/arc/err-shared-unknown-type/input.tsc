@@ -1,0 +1,3 @@
+class Box { v: i32 = 1 }
+let b: Shared<Box> = new Box()
+console.log(b.v)
