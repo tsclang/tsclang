@@ -15,9 +15,14 @@ export interface TypeCases {
   type: string
   /** Honest bounds as source literals (n-suffix where a JS number would
    *  lose precision). Documentation anchors — the literals themselves live
-   *  in `valid`/`outOfRange`; `min`/`max` are for describe() titles. */
+   *  in `valid`/`outOfRange`; `min`/`max` are for describe() titles.
+   *  Floats never set `min` (H9): IEEE `min` is the smallest POSITIVE
+   *  normal — they use the triple below instead, `lowest` covering the
+   *  negative end (-FLT_MAX / -DBL_MAX). */
   min?: string
   max?: string
+  lowest?: string
+  minPositive?: string
   /** In-range literals: [source, expected console.log output]. */
   valid: [string, string][]
   /** Out-of-range literals — each must fail with error[E101]. */
@@ -123,7 +128,14 @@ export const matrix: Record<string, TypeCases> = {
   },
   f32: {
     type: "f32",
-    // Float bounds print in %e form — only deterministic values here
+    // IEEE-754 single bounds (H9), as shortest round-trip decimal source
+    // literals: max = FLT_MAX, lowest = -FLT_MAX, minPositive = FLT_MIN —
+    // the smallest NORMAL; subnormals go lower and stay legal. outOfRange
+    // stays empty on purpose (H11): an overflow literal like 3.5e38 is a
+    // valid TS double — its classification is the etalon's call, not E101.
+    lowest: "-3.4028234663852886e38",
+    minPositive: "1.1754943508222875e-38",
+    max: "3.4028234663852886e38",
     valid: [["1.5", "1.5"], ["Infinity", "Infinity"], ["-Infinity", "-Infinity"], ["NaN", "NaN"]],
     outOfRange: [],
     invalidValues: WRONG_TYPE,
@@ -131,6 +143,11 @@ export const matrix: Record<string, TypeCases> = {
   },
   f64: {
     type: "f64",
+    // IEEE-754 double bounds (H9): max = DBL_MAX, lowest = -DBL_MAX,
+    // minPositive = DBL_MIN — the smallest positive normal
+    lowest: "-1.7976931348623157e308",
+    minPositive: "2.2250738585072014e-308",
+    max: "1.7976931348623157e308",
     valid: [["1.5", "1.5"], ["Infinity", "Infinity"], ["-Infinity", "-Infinity"], ["NaN", "NaN"]],
     outOfRange: [],
     invalidValues: WRONG_TYPE,

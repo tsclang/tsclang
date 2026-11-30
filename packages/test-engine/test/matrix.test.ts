@@ -45,14 +45,25 @@ describe("matrix (value matrix v2)", () => {
     }
   })
 
-  test("min/max present exactly on bounded types", () => {
+  test("bounds anchors: min/max on range types, IEEE triple on floats (H9)", () => {
     const bounded = new Set([...NUMERIC_WITH_RANGE, "d64"])
-    const unbounded = ["f32", "f64", "number", "boolean", "string", "char"]
+    const unbounded = ["number", "boolean", "string", "char"]
     for (const key of bounded) {
       if (!matrix[key].min || !matrix[key].max) throw new Error(`${key}: expected min/max anchors`)
     }
+    // Floats are NOT unbounded: they carry the IEEE triple instead of min —
+    // `min` would read as the most-negative value, but IEEE `min` is the
+    // smallest POSITIVE normal (H9); `lowest` covers the negative end
+    for (const key of ["f32", "f64"] as const) {
+      const tc = matrix[key]
+      if (tc.min !== undefined) throw new Error(`${key}: floats never set min — use lowest/minPositive (H9)`)
+      if (!tc.max || !tc.lowest || !tc.minPositive) throw new Error(`${key}: expected lowest/minPositive/max anchors`)
+    }
     for (const key of unbounded) {
-      if (matrix[key].min !== undefined || matrix[key].max !== undefined) throw new Error(`${key}: unexpected min/max anchors`)
+      if (matrix[key].min !== undefined || matrix[key].max !== undefined
+        || matrix[key].lowest !== undefined || matrix[key].minPositive !== undefined) {
+        throw new Error(`${key}: unexpected bounds anchors`)
+      }
     }
   })
 
@@ -60,6 +71,33 @@ describe("matrix (value matrix v2)", () => {
     expect(matrix.i64.max).toBe("9223372036854775807n")
     expect(matrix.i64.min).toBe("-9223372036854775808n")
     expect(matrix.u64.max).toBe("18446744073709551615n")
+  })
+
+  test("float bounds are shortest round-trip decimals, lowest = -max (H9)", () => {
+    for (const key of ["f32", "f64"] as const) {
+      const tc = matrix[key]
+      // lowest is the exact negation of max — same finite magnitude
+      expect(tc.lowest).toBe(`-${tc.max}`)
+      // Shortest round-trip: the JS canonical spelling re-parses to the same
+      // value — the literal is deterministic and value-exact. JS spells the
+      // exponent "e+38"; source literals drop the "+" — normalize it away
+      for (const s of [tc.max as string, tc.minPositive as string]) {
+        expect(Number(s).toString().replace("e+", "e")).toBe(s)
+      }
+      // minPositive is the smallest NORMAL (FLT_MIN/DBL_MIN), not the
+      // smallest subnormal — strictly between 0 and 1e-30
+      const mp = Number(tc.minPositive)
+      if (!(mp > 0 && mp < 1e-30)) throw new Error(`${key}: minPositive "${tc.minPositive}" is not a tiny positive normal`)
+    }
+    expect(matrix.f32.max).toBe("3.4028234663852886e38")
+    expect(matrix.f32.minPositive).toBe("1.1754943508222875e-38")
+    expect(matrix.f64.max).toBe("1.7976931348623157e308")
+    expect(matrix.f64.minPositive).toBe("2.2250738585072014e-308")
+  })
+
+  test("float outOfRange stays empty — overflow literals are valid TS doubles, not E101 (H11)", () => {
+    expect(String(matrix.f32.outOfRange.length)).toBe("0")
+    expect(String(matrix.f64.outOfRange.length)).toBe("0")
   })
 
   test("invalidValues codes are E1xx/E2xx when given", () => {

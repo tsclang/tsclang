@@ -34,11 +34,63 @@ const bound = (id: "MIN" | "MAX", ty: string, m: Record<string, TypeCases>): Ope
   return { id, source: src, repr: unN(src) }
 }
 
+/** Compare two plain decimal literals as exact values — never through JS
+ *  numbers (64-bit integers and 19-digit decimals lose precision). Handles
+ *  an optional leading sign and an optional fractional part. */
+function cmpDecimal(a: string, b: string): number {
+  const parse = (s: string) => {
+    const neg = s.startsWith("-")
+    const body = neg ? s.slice(1) : s
+    const dot = body.indexOf(".")
+    const int = dot === -1 ? body : body.slice(0, dot)
+    const frac = dot === -1 ? "" : body.slice(dot + 1)
+    return { neg, int: int.replace(/^0+(?=\d)/, ""), frac }
+  }
+  const A = parse(a), B = parse(b)
+  if (A.neg !== B.neg) return A.neg ? -1 : 1
+  const flip = A.neg ? -1 : 1
+  if (A.int.length !== B.int.length) return flip * (A.int.length < B.int.length ? -1 : 1)
+  if (A.int !== B.int) return flip * (A.int < B.int ? -1 : 1)
+  const width = Math.max(A.frac.length, B.frac.length)
+  const af = A.frac.padEnd(width, "0"), bf = B.frac.padEnd(width, "0")
+  if (af !== bf) return flip * (af < bf ? -1 : 1)
+  return 0
+}
+
+/** Classify matrix.outOfRange literals into the below-min / above-max pair
+ *  (H11) by exact decimal comparison against the declared bounds. A side
+ *  with no declared literal (d32 has no below-min, d64 has none at all)
+ *  simply yields no descriptor — nothing is invented here. */
+function outOfRangePair(ty: string, m: Record<string, TypeCases>): { below?: string; above?: string } {
+  const res: { below?: string; above?: string } = {}
+  const min = m[ty].min, max = m[ty].max
+  for (const lit of m[ty].outOfRange) {
+    const v = unN(lit)
+    if (min !== undefined && cmpDecimal(v, unN(min)) < 0) res.below = lit
+    else if (max !== undefined && cmpDecimal(v, unN(max)) > 0) res.above = lit
+    else throw new Error(`matrix[${ty}].outOfRange: literal "${lit}" is not outside [${min ?? "?"}, ${max ?? "?"}] — cannot classify as belowMin/aboveMax`)
+  }
+  return res
+}
+
 function rangeTypeOperands(ty: string, signed: boolean, m: Record<string, TypeCases>, extra: OperandValue[] = []): OperandValue[] {
   const vals = [plain("3"), plain("4"), plain("0"), plain("1")]
   if (signed) vals.push(plain("-1"))
   vals.push(bound("MIN", ty, m), bound("MAX", ty, m))
+  const { below, above } = outOfRangePair(ty, m)
+  if (below !== undefined) vals.push({ id: "BELOW_MIN", source: below, repr: unN(below) })
+  if (above !== undefined) vals.push({ id: "ABOVE_MAX", source: above, repr: unN(above) })
   return [...vals, ...extra]
+}
+
+// Beyond-bound float candidates (H11): each stays a valid finite DOUBLE
+// literal (P2 — TS accepts it), while over/underflowing the narrower float
+// storage. Overflow/subnormal classification is the suite etalon's call.
+// f64 declares no below/above pair: NO finite double lies beyond ±DBL_MAX —
+// that slot is ±Infinity, already an IEEE special of the axis.
+const FLOAT_CANDIDATES: Record<string, { below?: string; above?: string; sub: string }> = {
+  f32: { below: "-3.5e38", above: "3.5e38", sub: "1e-40" },
+  f64: { sub: "1e-310" },
 }
 
 export function buildOperandMatrix(m: Record<string, TypeCases>): Record<string, readonly OperandValue[]> {
@@ -51,19 +103,38 @@ export function buildOperandMatrix(m: Record<string, TypeCases>): Record<string,
     out[ty] = rangeTypeOperands(ty, true, m, [{ id: "SMALL", source: step, repr: step }])
   }
   for (const ty of FLOAT) {
-    out[ty] = [
+    // Honest IEEE bounds (H9) straight from matrix.ts — shortest round-trip
+    // decimals, so the literal is its own repr
+    const lowest = m[ty].lowest as string
+    const minPositive = m[ty].minPositive as string
+    const max = m[ty].max as string
+    const cand = FLOAT_CANDIDATES[ty]
+    const vals = [
       plain("3"), plain("4"), plain("0"), plain("1"), plain("-1"),
       special("NaN", "NaN"), special("Infinity", "Infinity"),
       special("-Infinity", "-Infinity"), special("-0", "-0"),
+      { id: "LOWEST", source: lowest, repr: lowest },
+      { id: "MIN_POSITIVE", source: minPositive, repr: minPositive },
+      { id: "MAX", source: max, repr: max },
     ]
+    if (cand.below !== undefined) vals.push({ id: "BELOW_LOWEST", source: cand.below, repr: cand.below })
+    if (cand.above !== undefined) vals.push({ id: "ABOVE_MAX", source: cand.above, repr: cand.above })
+    vals.push({ id: "SUBNORMAL", source: cand.sub, repr: cand.sub })
+    out[ty] = vals
   }
   // `number` has no bounds by design — deterministic values only
   out.number = [plain("3"), plain("4"), plain("0"), plain("1"), plain("-1")]
-  // char is u8-backed: integer literals 0..255 plus character forms
+  // char is u8-backed: integer literals 0..255 plus character forms. Its
+  // edges (256 → E124 per matrix.char.invalidValues, -1 likewise an
+  // out-of-range number) join as descriptors; classification stays with
+  // the suite etalon.
   out.char = [
     plain("3"), plain("4"), plain("0"), plain("1"),
     { id: "A", source: "'A'", repr: "65" },
     { id: "Z", source: "'Z'", repr: "90" },
+    { id: "MAX", source: "255", repr: "255" },
+    { id: "BELOW_MIN", source: "-1", repr: "-1" },
+    { id: "ABOVE_MAX", source: "256", repr: "256" },
   ]
   return out
 }
