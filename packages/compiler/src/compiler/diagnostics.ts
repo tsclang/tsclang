@@ -1820,6 +1820,32 @@ unintended — that is why it is only a warning, and the strict rule
 `,
   },
 
+  W014: {
+    code: 'W014',
+    severity: 'warning',
+    title: 'unchecked Result field access',
+    message: `'.{prop}' of Result variable '{name}' is read without any '.ok' check in this function`,
+    help: [`check '.ok' before reading '.value'/'.error': the inactive union field is undefined behavior in C`],
+    body: `
+A Result<T, E> box is a tagged union: '.value' is valid only when '.ok' is
+true, '.error' only when it is false. Reading the inactive field of the C
+union is undefined behavior. A full data-flow proof is out of scope, so the
+compiler warns when a function reads '.value'/'.error' of a Result variable
+and never reads '.ok' anywhere in the same function body.
+
+  const r = risky();
+  console.log(r.value);    // warning[W014]: '.ok' never checked
+
+  const r2 = risky();
+  const ok = r2.ok;        // any read of '.ok' counts, indirect too
+  if (ok) console.log(r2.value);
+
+Heuristic (level 1): presence of an '.ok' read, not its position — even a
+check placed after the read suppresses the warning. False negatives are
+possible; false positives are not.
+`,
+  },
+
   // W013 (snapshot-capture divergence) retired with shared-cell closures
   // (#295 v2c): arrows now capture same-block primitives/strings through a
   // shared cell — TS-true semantics, nothing left to warn about.

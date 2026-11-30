@@ -244,7 +244,7 @@ console.log(result.length);     // ❌ E415: property 'length' does not exist on
 
 > **console.* без исключений.** Аргументы `console.log` и других `console.*` подчиняются общим правилам: `console.log(read())` — E415 (bare call), `console.log(result)` — E415 (Result как значение). Неявного unwrap в console не существует — это была недокументированная лазейка, убранная в #318.
 
-> **`.value` без проверки `.ok`** — контракт программиста: чтение неактивного поля union в C — undefined behavior. Компилятор не требует предварительной проверки `.ok` (data-flow анализ вне scope); возможный будущий linter warning.
+> **`.value` без проверки `.ok`** — контракт программиста: чтение неактивного поля union в C — undefined behavior. Компилятор не требует предварительной проверки `.ok` (полный data-flow анализ вне scope), но предупреждает **W014**: чтение `.value`/`.error` переменной Result, у которой ни одного чтения `.ok` нет во всём теле той же функции. Эвристика присутствия, не порядка: любой доступ к `.ok` — прямой, в переменную, в раннем выходе — подавляет предупреждение; проверка после чтения неотличима от проверки до. Возможны ложные пропуски, ложных срабатываний нет.
 
 > **Coverage:** Проверка рекурсивно обходит все nested expressions: binary, member, index, array/object literals, template, call args, ternary, unary, cast, range, new, typeof, drop, yield, await, match. Дополнительно проверяются statement-boundary позиции: условия `if`/`while`/`do-while`/`for`, `switch` discriminant, `throw` value, `return` value (с auto-propagate guard для throws-функций). См. `_checkNoBareThrows` в `codegen.ts` и `_guardResultValue` в `types/helpers.ts` (использование Result-переменной как значения).
 

@@ -105,6 +105,14 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
 
       case 'Member': {
         ctx._checkNoBareThrows(node.object);
+        // W014 (#320): unchecked '.value'/'.error' on a Result box — the
+        // inactive union field read. Warned once per variable per function
+        // when no '.ok' read was collected for it.
+        if (node.object.kind === 'Ident' && (node.prop === 'value' || node.prop === 'error')) {
+          if (ctx.lookup(node.object.name)?.ctype?.startsWith('Result_')) {
+            ctx._warnResultUnwrap(node, node.object.name, node.prop);
+          }
+        }
         // Namespace import: X.Foo → resolve Foo from namespace
         if (node.object.kind === 'Ident') {
           const nsSym = ctx.lookup(node.object.name);

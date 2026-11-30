@@ -489,6 +489,12 @@ export function visitFuncDecl(ctx: CodeGenContext, node: FuncDecl, isTopLevel = 
 export function emitFuncBody(ctx: CodeGenContext, funcName: string, body: Block | null, params: Param[], retType: string, className: string | null = null, isMoveMethod = false, isMut = false, throwsCtx: ThrowsCtx | null = null, isNever = false) {
     const saved = { inFunction: ctx.inFunction, funcName: ctx.currentFuncName, retType: ctx.currentFuncReturnType, throwsCtx: ctx._throwsCtx, isNever: ctx._currentFuncIsNever,
       inMathTry: ctx._inMathTry, mathCatchLabel: ctx._mathCatchLabel, mathErrVar: ctx._mathErrVar };
+    // W014 (#320): per-function '.ok'-read set + warn dedup, restored on exit
+    // (monomorphization can pull a function mid-emission of another one).
+    const savedOkReads = ctx._fnOkReads;
+    const savedUnwrapWarned = ctx._resultUnwrapWarned;
+    ctx._fnOkReads = body ? ctx._collectOkReads(body) : new Set<string>();
+    ctx._resultUnwrapWarned = new Set<string>();
     ctx.inFunction = true;
     ctx.currentFuncName = funcName;
     ctx.currentFuncReturnType = retType;
@@ -682,6 +688,8 @@ export function emitFuncBody(ctx: CodeGenContext, funcName: string, body: Block 
     ctx._inMathTry = saved.inMathTry;
     ctx._mathCatchLabel = saved.mathCatchLabel;
     ctx._mathErrVar = saved.mathErrVar;
+    ctx._fnOkReads = savedOkReads;
+    ctx._resultUnwrapWarned = savedUnwrapWarned;
     ctx._funcMathThrow = null;
     return lines;
 }

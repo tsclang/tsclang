@@ -466,6 +466,13 @@ class Context {
   _emittedUnknownStruct!: boolean;
   _inDeclare!: boolean;
 
+  // W014 (#320): names whose '.ok' is read somewhere in the current function
+  // body (null = collection not active, e.g. outside emitFuncBody and the
+  // top-level ambient set); _resultUnwrapWarned dedups to one warning per
+  // name per function.
+  _fnOkReads!: Set<string> | null;
+  _resultUnwrapWarned!: Set<string> | null;
+
   // Warnings & errors
   _warnings!: TscError[];
   _errors!: TscError[];
@@ -780,6 +787,8 @@ class Context {
     this._narrowedUnknownVars = new Map();
     this._emittedUnknownStruct = false;
     this._inDeclare = false;
+    this._fnOkReads = null;
+    this._resultUnwrapWarned = null;
 
     // Collected warnings (printed after compilation, don't abort)
     this._warnings = [];
@@ -952,6 +961,43 @@ class Context {
   _isWasmBare() { return this._targetName === WASM_TARGET; }
   lookup(name: string) {
     return this._scopeMgr.lookup(name);
+  }
+
+  // W014 (#320): collect names whose '.ok' is read anywhere inside a
+  // function body / statement list. Kind-agnostic deep walk over all object
+  // fields (same pattern as the visitProgram pre-scans) — no node kind can
+  // be missed. Suppression-only direction: a hit can only silence the
+  // warning, never cause one, so including nested function interiors is
+  // safe (no false positives).
+  _collectOkReads(root: unknown): Set<string> {
+    const out = new Set<string>();
+    const walk = (n: unknown): void => {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) { for (const x of n) walk(x); return; }
+      const nd = n as Record<string, unknown>;
+      if (nd.kind === 'Member' && nd.prop === 'ok' &&
+          (nd.object as Record<string, unknown> | undefined)?.kind === 'Ident') {
+        const nm = (nd.object as { name?: unknown }).name;
+        if (typeof nm === 'string') out.add(nm);
+      }
+      for (const key of Object.keys(nd)) {
+        if (key === 'parent') continue;
+        const child = nd[key];
+        if (child && typeof child === 'object') walk(child);
+      }
+    };
+    walk(root);
+    return out;
+  }
+
+  // W014 (#320): '.value'/'.error' of a Result box is read while no '.ok'
+  // read was collected for that variable in the enclosing function.
+  _warnResultUnwrap(node: Expression, name: string, prop: string) {
+    if (!this._fnOkReads || this._fnOkReads.has(name)) return;
+    if (!this._resultUnwrapWarned) this._resultUnwrapWarned = new Set();
+    if (this._resultUnwrapWarned.has(name)) return;
+    this._resultUnwrapWarned.add(name);
+    this.warnCode('W014', node, { name, prop });
   }
 
   _checkNoBareThrows(expr: Expression | null | undefined) {

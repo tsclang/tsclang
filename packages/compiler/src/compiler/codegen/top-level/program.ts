@@ -703,6 +703,13 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
     }
 
     // Phase B: Process functions, imports, and everything else.
+    // W014 (#320): ambient '.ok'-read set for top-level statements (they
+    // don't pass through emitFuncBody). Program-wide on purpose: a hit can
+    // only suppress a warning, so this stays false-positive-free; each
+    // function body gets its own set in emitFuncBody.
+    ctx._fnOkReads = ctx._collectOkReads(ast.body);
+    ctx._resultUnwrapWarned = new Set<string>();
+
     // Hoisting support (#295 v2a): forward references pull pending functions
     // on demand (ctx.tryPullPendingFunc); the main loop skips what a pull
     // already emitted. (_pendingFuncs is built before Phase A.0.)
