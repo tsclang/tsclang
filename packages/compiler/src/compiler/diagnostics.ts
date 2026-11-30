@@ -1383,6 +1383,19 @@ The message provides the specific details.
 `,
   },
 
+  E420: {
+    code: 'E420',
+    severity: 'error',
+    title: 'unknown decorator (strict)',
+    message: `unknown decorator '@{name}' — ignored`,
+    help: [`built-in decorators are flat names: @static, @readonly, @platform, @struct, @pool, @heap, @packed, @align, @isr, @stack`, `define a custom one with 'decorator function', or remove the strict rule no-unknown-decorator`],
+    body: `
+The strict rule \`no-unknown-decorator\` escalates warning[W015] to a hard
+error: the decorator name is neither built-in nor defined by a
+'decorator function', so it would be silently ignored.
+`,
+  },
+
   // ── E4xx: Runtime panics ─────────────────────────────────────────────────
   E401: {
     code: 'E401',
@@ -1843,6 +1856,26 @@ and never reads '.ok' anywhere in the same function body.
 Heuristic (level 1): presence of an '.ok' read, not its position — even a
 check placed after the read suppresses the warning. False negatives are
 possible; false positives are not.
+`,
+  },
+
+  W015: {
+    code: 'W015',
+    severity: 'warning',
+    title: 'unknown decorator',
+    message: `unknown decorator '@{name}' — ignored`,
+    help: [`built-in decorators are flat names: @static, @readonly, @platform, @struct, @pool, @heap, @packed, @align, @isr, @stack`, `define a custom one with 'decorator function'`, `enable the no-unknown-decorator strict rule to make it a hard error`],
+    body: `
+The decorator name is neither a built-in nor a 'decorator function' defined
+in this file, so it has no effect — the declaration compiles without it.
+A typo like '@sttic' or a not-yet-implemented decorator ('@signal',
+'@inline') is invisible otherwise, hence the warning.
+
+  @signal                 // warning[W015] — not implemented yet (#233)
+  class Emitter { v: i32 = 1 }
+
+Built-in decorators are flat names; a dotted '@a.b' is always unknown.
+The strict rule \`no-unknown-decorator\` turns this into error[E420].
 `,
   },
 

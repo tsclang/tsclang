@@ -371,6 +371,45 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
       }
     }
 
+    // Pre-scan: warn on decorators that are neither built-in nor user-defined
+    // (#233). Unknown names used to be silently ignored — the declaration
+    // compiled without them. W015; the strict rule no-unknown-decorator
+    // escalates to E420. Dotted names ('@a.b') are always unknown: every
+    // built-in is flat, and 'decorator function' names cannot contain a dot.
+    {
+      const BUILTIN_DECORATORS = new Set(['static', 'readonly', 'platform', 'struct', 'pool', 'heap', 'packed', 'align', 'isr', 'stack']);
+      const checkDecs = (decs: Decorator[] | undefined, host: unknown) => {
+        for (const d of decs ?? []) {
+          if (BUILTIN_DECORATORS.has(d.name) || ctx._decoratorFns.has(d.name)) continue;
+          if (ctx._strictRules?.has('no-unknown-decorator')) {
+            ctx.errorCode('E420', host, { name: d.name });
+          } else {
+            ctx.warnCode('W015', host, { name: d.name });
+          }
+        }
+      };
+      try {
+        for (const node of ast.body) {
+          const n = node.kind === 'Export' ? node.decl : node;
+          if (n?.kind === 'ClassDecl') {
+            checkDecs(n.decorators, n);
+            for (const m of (n.members ?? [])) checkDecs(m.decorators, m);
+          }
+          if (n?.kind === 'FuncDecl') checkDecs(n.decorators, n);
+        }
+      } catch (e) {
+        // Pre-scan throws outside Phase B — bag it the same way so the
+        // rendered output keeps the `error[E420]:` header (runner contract)
+        if ((e as Record<string, unknown>)?.isTscError) {
+          const bag = new Error('compilation failed') as Error & { isTscErrorBag: boolean; errors: unknown[] };
+          bag.isTscErrorBag = true;
+          bag.errors = [e];
+          throw bag;
+        }
+        throw e;
+      }
+    }
+
     // Pre-scan: detect HashMap capacity violations (capacity overflow takes priority over platform error)
     ctx._hmCapViolations = new Map(); // varName → { count, cap }
     {

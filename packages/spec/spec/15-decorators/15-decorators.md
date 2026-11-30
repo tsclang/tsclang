@@ -77,6 +77,40 @@ decorator function methodOnly(cls: ClassDesc, key: string, desc: MethodDesc): Me
 function foo() { }
 ```
 
+### Неизвестные имена и декоратор не на объявлении
+
+Декоратор перед **не-объявлением** (выражением, statement'ом) — синтаксическая
+ошибка парсера: `SyntaxError: decorator '@x' must precede a declaration`.
+Декорировать можно class, function, let/const/var и export-объявления.
+
+Имя декоратора, которое не является ни **встроенным** (`@static`, `@readonly`,
+`@platform`, `@struct`, `@pool`, `@heap`, `@packed`, `@align`, `@isr`,
+`@stack`), ни объявленным в файле (`decorator function` или любой callable,
+применённый через `@`) — **warning[W015]: unknown decorator — ignored**.
+Объявление компилируется без него. Молчаливое игнорирование (#233) скрывало
+опечатки (`@sttic`) и ещё не реализованные декораторы (`@signal`, `@inline`) —
+теперь компилятор сообщает об этом явно. Dotted-имя (`@a.b`) — всегда
+unknown: все встроенные декораторы плоские, имена `decorator function` точек
+не содержат.
+
+Strict-правило `no-unknown-decorator` (см. [13-strict-mode.md](../13-build/13-strict-mode.md))
+эскалирует W015 в **error[E420]**.
+
+```ts
+@signal          // warning[W015] — не реализован, класс скомпилируется без него
+class Emitter { v: i32 = 1 }
+
+@log             // ok — decorator function объявлен в файле
+function f(): void { ... }
+
+@marker          // SyntaxError: decorator '@marker' must precede a declaration
+console.log(1)
+```
+
+Тесты: `15-decorators/errors/err-decorator-not-on-decl`,
+`15-decorators/decorators/warn-unknown-decorator`,
+`15-decorators/decorators/strict-unknown-decorator` (#233).
+
 ---
 
 ## Определение декоратора

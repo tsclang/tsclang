@@ -1,0 +1,4 @@
+@signal
+class Emitter { v: i32 = 1 }
+const e = new Emitter()
+console.log(e.v)

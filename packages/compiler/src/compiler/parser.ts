@@ -434,6 +434,14 @@ export function parse(tokens: Token[], filename: string = '<input>', src: string
     if (t.type === TK.LBRACE) return parseBlock();
 
     if (decorators.length > 0) {
+      // #233: a decorator must annotate a declaration. This used to be
+      // silently swallowed into a dummy ExprStmt — now it is a parse error,
+      // while an unknown-but-placed decorator is only warning[W015] (codegen).
+      errors.push(new TscError(`SyntaxError: decorator '${decorators.map((d) => '@' + d.name).join(' ')}' must precede a declaration`, {
+        kind: 'error', filename, line: t.line, col: t.col, endCol: t.endCol, src, label: null, spans: [],
+        help: ['a decorator can only annotate a class, function, let/const/var, or export declaration'],
+        notes: [], code: null,
+      }));
       eatSemi();
       return { kind: 'ExprStmt', expr: { kind: 'Literal', litType: 'number', value: '0' } };
     }

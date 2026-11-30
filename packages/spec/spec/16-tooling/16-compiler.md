@@ -660,7 +660,7 @@ error[E127]: cannot compare string and null with '==': string can never be null 
 - **Без жаргона:** не «lifetime constraint violated», а «borrow still used here»
 - **Указывать строку** когда fix в другом месте: `= hint: move line 13 before line 9`
 
-### Каталог warnings (W001-W012)
+### Каталог warnings (W001-W015)
 
 | Код | Триггер | Файл |
 |-----|---------|------|
@@ -676,6 +676,8 @@ error[E127]: cannot compare string and null with '==': string can never be null 
 | W010 | `AsyncMutex.lock()` в async функции (блокирующий вызов) | `concurrency.ts` |
 | W011 | `i64`/`u64`/`f64`/`f32` на 8-bit платформе (дорого) | `vardecl.ts` |
 | W012 | смешанный `==`/`!=` скалярных категорий — неявная коерсия по JS Abstract Equality | `operators.ts` |
+| W014 | чтение `.value`/`.error` Result без единого `.ok` в функции — [09-errors.md](../09-errors/09-errors.md) | `codegen.ts`, `func.ts` |
+| W015 | unknown decorator — имя не встроенное и не объявленное, игнорируется; strict `no-unknown-decorator` → E420 | `program.ts` |
 
 **W013 — retired (#295, стадия v2c).** Предупреждение «snapshot capture diverges from TS» (#294) удалено: arrow-замыкания с implicit capture теперь делят ячейку с enclosing-блоком (shared cell, см. [06-closures.md](../06-functions/06-closures.md) D2) — наблюдаемое расхождение, которое W013 охранял, в этих позициях исчезло. Оставшиеся snapshot-позиции (верхний уровень программы, захват из внешних блоков, захват внутри тела замыкания) — документированные границы спеки, не диагностируемые. Код W013 зарезервирован (не переиспользуется); API `warnings` в `compile.ts` сохранено для будущих диагностикум. Тесты `warn-*` удалены из корпуса; `collectReactiveArrows` (`func-ref-vars.ts`) сохранён — его использует reactive-codegen.
 

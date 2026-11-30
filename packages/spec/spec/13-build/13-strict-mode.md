@@ -8,7 +8,7 @@
 
 ```json
 {
-  "strict": ["no-any", "no-unsafe", "no-native", "safe-math", "no-lossy-cast", "no-dynamic-alloc", "switch-default", "no-abort", "no-closures", "no-interfaces", "no-threads", "no-sort", "no-mixed-eq"]
+  "strict": ["no-any", "no-unsafe", "no-native", "safe-math", "no-lossy-cast", "no-dynamic-alloc", "switch-default", "no-abort", "no-closures", "no-interfaces", "no-threads", "no-sort", "no-mixed-eq", "no-unknown-decorator"]
 }
 ```
 
@@ -463,6 +463,22 @@ console.log(n.toString() == s)
 
 **Обоснование:** неявная коерсия в сравнении — частый источник логических ошибок (`true == "true"` → `false` в JS, потому что ToNumber("true") = NaN). Safety-код обязан выражать намерение явно.
 
+#### `no-unknown-decorator` — запрет неизвестных декораторов
+
+Декоратор с именем, которое не является ни встроенным (`@static`, `@readonly`, `@platform`, `@struct`, `@pool`, `@heap`, `@packed`, `@align`, `@isr`, `@stack`), ни объявленным в файле (`decorator function` / callable, применённый через `@`), игнорируется компилятором. Без правила — warning `W015` (объявление компилируется без декоратора); под правилом — ошибка `E420`. Декоратор перед не-объявлением — синтаксическая ошибка независимо от strict mode.
+
+```typescript
+// ⚠️ без правила: warning W015, класс скомпилируется без декоратора; под no-unknown-decorator: ❌ error E420
+@signal
+class Emitter { v: i32 = 1 }
+
+// ✅ встроенный или объявленный декоратор — ok в любом режиме
+@struct
+class Point { x: i32 = 0 }
+```
+
+**Обоснование:** неизвестный декоратор не имеет эффекта — опечатка (`@sttic`) или нереализованная фича (`@signal`) молча меняет семантику программы. Safety-код не должен компилироваться с молчаливо отброшенными аннотациями (#233).
+
 ### SIL Presets
 
 IEC 61508 определяет 4 уровня SIL (Safety Integrity Level):
@@ -553,3 +569,4 @@ Strict rules проверяются **после** platform capability checks. �
 | `no-threads` | `spawn {}`, `Thread.spawn` | `(no-threads)` |
 | `no-sort` | `Array.sort()` с comparator | `(no-sort)` |
 | `no-mixed-eq` | Смешанные `==`/`!=` между категориями (число/boolean/строка) без явного приведения | `E125` (иначе W012) |
+| `no-unknown-decorator` | Декоратор, не являющийся встроенным или объявленным в файле | `E420` (иначе W015) |

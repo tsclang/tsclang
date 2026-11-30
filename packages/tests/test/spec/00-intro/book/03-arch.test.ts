@@ -49,11 +49,13 @@ describe("00-intro/book — 00.3 arch (00.3.1–00.3.7)", () => {
     expect(() => compile("let x: i32 = 0xZZ")).toThrow()
   })
 
-  // 00.3.2:45 — illegal `@` outside a decorator. Reality (#233): unknown
-  // decorators are silently ignored — `@ x` compiles. The book claims an error.
-  test("00.3.2 @ вне декоратора — ошибка (книга) / молча игнорируется (#233)", () => {
-    expect(() => compile("@ x\nconsole.log(1)")).toThrow()
-  }, { xfail: "#233" })
+  // 00.3.2:45 — illegal `@` outside a decorator is an error (fixed per #233:
+  // used to be silently swallowed into a dummy statement). A decorator on a
+  // non-declaration now fails the parse; unknown-but-placed decorators are
+  // warning[W015] instead.
+  test("00.3.2 @ вне декоратора — ошибка компиляции (#233 исправлен)", () => {
+    expect(() => compile("@ x\nconsole.log(1)")).toThrow(Error, "must precede a declaration")
+  })
 
   // 00.3.3:15-24 — the AST JSON for a var decl
   test("00.3.3 парсер: let x = 42 → VarDecl + Literal(litType number, value \"42\")", () => {
