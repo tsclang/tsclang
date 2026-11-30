@@ -1,0 +1,5 @@
+const flag = true;
+const label = match (flag) {
+    true => "yes",
+};
+console.log(label);

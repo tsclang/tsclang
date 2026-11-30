@@ -614,16 +614,21 @@ Fix: follow the constraints for each utility as described in the docs.
     code: 'E110',
     severity: 'error',
     title: 'non-exhaustive match',
-    message: `non-exhaustive match on enum '{name}': missing cases {missing}`,
-    help: ['add cases for all missing enum variants', 'add a default case'],
+    message: `non-exhaustive match on '{name}': missing cases {missing}`,
+    help: ['add cases for all missing variants', 'add a default case'],
     body: `
-When matching an enum, all variants must be handled (or a default case
-must be provided).
+When matching a closed domain (enum variants, bool literals), all cases
+must be handled (or a default case must be provided).
 
   enum Color { Red, Green, Blue }
   match (c) {
     case Color.Red: ...
     // error[E110]: missing Green, Blue
+  }
+
+  match (flag) {
+    true => ...
+    // error[E110]: missing 'false'
   }
 
 Fix: add the missing cases, or add a \`default\` branch.

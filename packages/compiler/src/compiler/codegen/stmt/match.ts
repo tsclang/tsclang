@@ -13,6 +13,7 @@ export function _emitMatchCore(ctx: CodeGenContext, discriminant: Expression, ca
 
     const enumDef = ctx.classes.get(discType);
     const isEnum = enumDef?.isEnum && !enumDef?.isConst && !enumDef?.isStringLiteralUnion;
+    const isBool = discType === 'bool';
 
     if (isEnum) {
       const allValues = ((enumDef.members ?? []) as { name: string }[]).map((m) => m.name);
@@ -26,6 +27,25 @@ export function _emitMatchCore(ctx: CodeGenContext, discriminant: Expression, ca
         const missing = allValues.filter((v: string) => !coveredEnumCases.has(v));
         if (missing.length > 0) {
           throw ctx.errorCode('E110', null, { name: discType, missing: missing.map((v: string) => `'${v}'`).join(', ') });
+        }
+      }
+    }
+
+    // Bool exhaustiveness (#319): {true, false} is a closed domain, like an
+    // enum with exactly two variants — full coverage needs no wildcard,
+    // partial coverage is an E110 error. Interiors of `|` (MatchOr) groups
+    // do not count toward coverage, same as for enums.
+    if (isBool) {
+      const coveredBoolCases = new Set<string>();
+      let hasWild = false;
+      for (const c of cases) {
+        if (c.pattern.kind === 'MatchWild') hasWild = true;
+        if (c.pattern.kind === 'MatchLit' && c.pattern.litType === 'bool') coveredBoolCases.add(c.pattern.value);
+      }
+      if (!hasWild) {
+        const missing = ['true', 'false'].filter((v: string) => !coveredBoolCases.has(v));
+        if (missing.length > 0) {
+          throw ctx.errorCode('E110', null, { name: 'bool', missing: missing.map((v: string) => `'${v}'`).join(', ') });
         }
       }
     }
@@ -61,7 +81,10 @@ export function _emitMatchCore(ctx: CodeGenContext, discriminant: Expression, ca
         const prefix = i === 0 ? 'if' : 'else if';
         const needsBindings = c.pattern.kind === 'MatchClass' || c.pattern.kind === 'MatchObjLit';
 
-        if (isLast && (c.pattern.kind === 'MatchWild' || (isEnum && c.pattern.kind === 'MatchEnum'))) {
+        const lastClosesDomain = c.pattern.kind === 'MatchWild' ||
+          (isEnum && c.pattern.kind === 'MatchEnum') ||
+          (isBool && c.pattern.kind === 'MatchLit' && c.pattern.litType === 'bool');
+        if (isLast && lastClosesDomain) {
           const bodyC = ctx.exprToC(c.body, lines, depth);
           p(`else { ${resultVar} = ${bodyC}; }`);
         } else {
