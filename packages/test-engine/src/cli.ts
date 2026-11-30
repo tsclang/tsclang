@@ -14,6 +14,7 @@ import { existsSync, readdirSync, statSync } from "fs"
 import { dirname, join, resolve } from "path"
 import { fileURLToPath, pathToFileURL } from "url"
 import { runSuite, writeReport, formatFailure } from "./engine.js"
+import { generateManifest } from "./manifest.js"
 import type { Summary } from "./engine.js"
 
 /** Default corpus when no path is given: the cases-engine tree. */
@@ -23,12 +24,14 @@ const DEFAULT_CORPUS = resolve(dirname(fileURLToPath(import.meta.url)), "..", ".
  *  modules executed explicitly by self-tests — they must not join a run. */
 const SKIP_DIRS = new Set(["node_modules", "__c-snapshots__", "fixtures", ".git"])
 
-const USAGE = `Usage: pnpm test:engine [path] -t substring... [--json[=path]]
+const USAGE = `Usage: pnpm test:engine [path] -t substring... [--json[=path]] [--manifest[=path]]
   path              test file or directory with *.test.ts (default: packages/tests/test/cases-engine);
                     must come BEFORE -t — every bare word after -t is a filter
   -t, --test SUB... full-name substrings; ONE flag, space-separated values, OR semantics
   --json[=path]     write a JSON report (default: test-report.json)
-Env fallback (used only when the CLI counterpart is absent): TSC_TEST_FILTER, TSC_TEST_JSON`
+  --manifest[=path] dry-run: stream the FULL manifest to JSONL + summary (default: manifest.jsonl);
+                    no execution; cannot be combined with -t (CONTRACT §6.1)
+Env fallback (used only when the CLI counterpart is absent): TSC_TEST_FILTER, TSC_TEST_JSON, TSC_TEST_MANIFEST`
 
 export interface CliInvocation {
   /** Positional path (file or directory), cwd-relative */
@@ -36,6 +39,7 @@ export interface CliInvocation {
   /** -t/--test substrings, OR semantics */
   filters: string[]
   jsonPath?: string
+  manifestPath?: string
 }
 
 export class CliUsageError extends Error {
@@ -62,6 +66,13 @@ export function parseCliArgs(argv: string[]): CliInvocation {
       out.jsonPath = "test-report.json"
     } else if (arg.startsWith("--json=")) {
       out.jsonPath = arg.slice("--json=".length)
+    } else if (arg === "--manifest") {
+      if (out.manifestPath !== undefined) throw new CliUsageError("second --manifest: the flag is given once")
+      out.manifestPath = "manifest.jsonl"
+    } else if (arg.startsWith("--manifest=")) {
+      if (out.manifestPath !== undefined) throw new CliUsageError("second --manifest: the flag is given once")
+      out.manifestPath = arg.slice("--manifest=".length)
+      if (out.manifestPath === "") throw new CliUsageError("--manifest= requires a path (or use the bare --manifest for the default)")
     } else if (arg.startsWith("-")) {
       throw new CliUsageError(`unknown flag: ${arg}`)
     } else if (collecting) {
@@ -75,7 +86,17 @@ export function parseCliArgs(argv: string[]): CliInvocation {
   if (sawTest && out.filters.length === 0) {
     throw new CliUsageError("-t requires at least one value (a full-name substring)")
   }
+  if (out.manifestPath !== undefined && out.filters.length > 0) {
+    throw new CliUsageError("--manifest generates the FULL manifest (CONTRACT §6.1) while -t selects a subset of executed tests — they cannot be combined")
+  }
   return out
+}
+
+/** TSC_TEST_MANIFEST env fallback: unset/empty → none; "1"/"true" → the
+ *  default path; anything else is the output path itself. */
+export function manifestPathFromEnv(value: string | undefined): string | undefined {
+  if (!value) return undefined
+  return value === "1" || value === "true" ? "manifest.jsonl" : value
 }
 
 /** *.test.ts files under a path: a file argument is taken verbatim, a
@@ -130,17 +151,39 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<Main
     ? inv.filters
     : (process.env.TSC_TEST_FILTER ? [process.env.TSC_TEST_FILTER] : [])
   const jsonPath = inv.jsonPath ?? (process.env.TSC_TEST_JSON || undefined)
+  const manifestPath = inv.manifestPath ?? manifestPathFromEnv(process.env.TSC_TEST_MANIFEST)
+  if (manifestPath && filters.length > 0) {
+    return fail("--manifest generates the FULL manifest (CONTRACT §6.1) while -t selects executed tests — they cannot be combined")
+  }
 
   const target = inv.path !== undefined ? resolve(process.cwd(), inv.path) : DEFAULT_CORPUS
   if (!existsSync(target)) return fail(`path does not exist: ${target}`)
   const files = discoverTests(target)
   if (files.length === 0) return fail(`no *.test.ts files found under: ${target}`)
 
+  const importAll = async () => {
+    for (const f of files) await import(`${pathToFileURL(f).href}?run=${++importCounter}`)
+  }
+
+  // Dry-run (#312): registration streams contract() points to the manifest;
+  // nothing executes. Not a staged selector (§6.1) — the manifest is always
+  // the FULL declared matrix of the discovered files.
+  if (manifestPath) {
+    let res
+    try {
+      res = await generateManifest(importAll, { outPath: manifestPath })
+    } catch (e) {
+      return fail(e instanceof Error ? e.message : String(e))
+    }
+    const plain = res.summary.plainTestCount > 0 ? `, ${res.summary.plainTestCount} plain test(s) outside the manifest` : ""
+    console.log(`manifest: ${res.path} — ${res.summary.caseCount} case(s), ${res.summary.executionCount} execution(s), ${res.summary.suiteCount} suite(s)${plain}`)
+    console.log(`summary:  ${res.summaryPath}`)
+    return { code: 0, summary: null }
+  }
+
   let s: Summary
   try {
-    s = await runSuite(async () => {
-      for (const f of files) await import(`${pathToFileURL(f).href}?run=${++importCounter}`)
-    }, { filters: filters.length > 0 ? filters : undefined, forbidOnly: true })
+    s = await runSuite(importAll, { filters: filters.length > 0 ? filters : undefined, forbidOnly: true })
   } catch (e) {
     return fail(e instanceof Error ? e.message : String(e))
   }

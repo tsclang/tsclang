@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/engine.ts",
     "./compilers": "./src/compilers/index.ts",
-    "./matrix": "./src/matrix.ts"
+    "./matrix": "./src/matrix.ts",
+    "./manifest": "./src/manifest.ts"
   },
   "scripts": {
     "test": "tsx src/cli.ts test",

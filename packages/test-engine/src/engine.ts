@@ -6,6 +6,7 @@ import { compileTsc, parsePlatformDecl, capabilityDefines } from "@tsclang/compi
 import { RUNTIME_DIR, PROFILES_DIR } from "@tsclang/shared"
 import { registerAll, getBackend, getDefaultCompiler, normalizeC, toWslPath, listAvailable, msys2Bash, toMsysPath, shQuote, bashLoginArgs, bashExec, androidTargetFlagFor, buildAdbShellArgs, parseAdbRunOut, adbHasDevice, ndkClangTool, libuvDirsForTriple, type CompilerBackend } from "./compilers/index.js"
 import { matrix, filterValidTypes, ALL_NUMBER_TYPES, DEFAULT_NUMBER_TYPES, DEFAULT_TARGETS, STRICT_ALL } from "./matrix.js"
+import type { ManifestWriter } from "./manifest.js"
 
 registerAll()
 
@@ -157,6 +158,9 @@ interface EngineState {
   /** Full name of the test being executed — set by runTest, read by the
    *  file-snapshot mode of toMatchC() to key snapshots. */
   currentTest: string | null
+  /** Active manifest sink (#312 dry-run): registration streams points into it
+   *  instead of the test tree, and nothing ever executes. */
+  manifest?: ManifestWriter
 }
 
 function freshState(): EngineState {
@@ -717,17 +721,28 @@ export interface TestFn {
 
 export const test: TestFn = ((name: string, callback: () => unknown, opts?: TestOpts) => {
   armExitHook()
+  // Dry-run (#312): plain tests have no names/settings axes and cannot join
+  // the manifest — counted loudly (plainTestCount), never silently dropped.
+  if (state.manifest) { state.manifest.plainTest(); return }
   state.currentContext.entries.push({ kind: "test", name, callback, opts })
 }) as TestFn
 
 test.only = (name: string, callback: () => unknown, opts?: TestOpts) => {
   armExitHook()
+  if (state.manifest) { state.manifest.plainTest(); return }
   state.currentContext.entries.push({ kind: "test", name, callback, opts, mode: "only" })
 }
 
 test.skip = (name: string, callback: () => unknown, opts?: TestOpts) => {
   armExitHook()
+  if (state.manifest) { state.manifest.plainTest(); return }
   state.currentContext.entries.push({ kind: "test", name, callback, opts, mode: "skip" })
+}
+
+/** The active manifest sink, when registration runs in dry-run mode (#312).
+ *  contract() consults this to stream points instead of registering tests. */
+export function currentManifest(): ManifestWriter | undefined {
+  return state.manifest
 }
 
 /** Does the tree contain at least one test.only? (Enables only-mode globally.) */
@@ -985,6 +1000,21 @@ export async function runSuite(register: () => void | Promise<void>, opts?: RunS
   }
 }
 
+/** Register a suite's declarations into a manifest sink instead of the test
+ *  tree (#312 dry-run): points stream out at registration, NOTHING executes
+ *  — no compilation, no toolchain probes. The state swap mirrors runSuite(),
+ *  so the global tree stays untouched and repeated dry-runs stay isolated. */
+export async function runDrySuite(register: () => void | Promise<void>, writer: ManifestWriter): Promise<void> {
+  const prev = state
+  state = freshState()
+  state.manifest = writer
+  try {
+    await register()
+  } finally {
+    state = prev
+  }
+}
+
 /** Write the machine-readable JSON report. */
 export function writeReport(summary: Summary, path: string): void {
   writeFileSync(path, JSON.stringify(summary, null, 2) + "\n", "utf8")
@@ -1007,4 +1037,9 @@ export function formatFailure(r: TestResult): string {
 // module so `export *` sees a fully initialized engine either way around
 // (audit B2: the canonical suite import must actually work).
 export * from "./settings.js"
+// The manifest layer (#312) re-exports the same way: generateManifest and
+// the record/summary types are part of the public engine surface, and the
+// cycle stays safe — manifest.ts touches engine bindings only inside
+// function bodies (same pattern as the settings cycle above).
+export * from "./manifest.js"
 

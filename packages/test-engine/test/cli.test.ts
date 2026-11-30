@@ -2,7 +2,9 @@
 // empty-green guards and exit codes. The runner is the single door; nothing
 // positional is ever silently dropped (the ci.yml book-shard lesson).
 import { join } from "path"
-import { parseCliArgs, discoverTests, main } from "../src/cli.ts"
+import { mkdtempSync, rmSync, readFileSync, existsSync } from "fs"
+import { tmpdir } from "os"
+import { parseCliArgs, discoverTests, main, manifestPathFromEnv } from "../src/cli.ts"
 import { describe, test, expect } from "../src/engine.ts"
 import type { Summary } from "../src/engine.ts"
 
@@ -81,6 +83,76 @@ describe("parseCliArgs", () => {
     let err = ""
     try { parseCliArgs(["-t"]) } catch (e) { err = e instanceof Error ? e.message : String(e) }
     expect(err).toContain("-t")
+  })
+})
+
+describe("parseCliArgs — --manifest (the full-manifest dry-run mode, #312)", () => {
+  test("--manifest defaults to manifest.jsonl; --manifest=path overrides", () => {
+    const a = parseCliArgs(["--manifest"])
+    expect(a.manifestPath ?? "").toBe("manifest.jsonl")
+    const b = parseCliArgs(["--manifest=out/Matrix.jsonl"])
+    expect(b.manifestPath ?? "").toBe("out/Matrix.jsonl")
+  })
+
+  test("--manifest composes with a positional path and --json", () => {
+    const a = parseCliArgs(["some/dir", "--manifest", "--json=r.json"])
+    expect(a.path ?? "").toBe("some/dir")
+    expect(a.manifestPath ?? "").toBe("manifest.jsonl")
+    expect(a.jsonPath ?? "").toBe("r.json")
+  })
+
+  test("--manifest with -t is a usage error — the manifest is always FULL (CONTRACT §6.1)", () => {
+    let err = ""
+    try { parseCliArgs(["p", "--manifest", "-t", "x"]) } catch (e) { err = e instanceof Error ? e.message : String(e) }
+    expect(err).toContain("--manifest")
+    expect(err).toContain("-t")
+  })
+
+  test("-t before --manifest is the same usage error", () => {
+    let err = ""
+    try { parseCliArgs(["p", "-t", "x", "--manifest"]) } catch (e) { err = e instanceof Error ? e.message : String(e) }
+    expect(err).toContain("--manifest")
+  })
+
+  test("--manifest= with an empty value is a usage error", () => {
+    let err = ""
+    try { parseCliArgs(["--manifest="]) } catch (e) { err = e instanceof Error ? e.message : String(e) }
+    expect(err).toContain("--manifest")
+  })
+})
+
+describe("manifestPathFromEnv — TSC_TEST_MANIFEST fallback", () => {
+  test("unset/empty → undefined; '1'/'true' → default path; anything else is the path", () => {
+    expect(String(manifestPathFromEnv(undefined))).toBe("undefined")
+    expect(String(manifestPathFromEnv(""))).toBe("undefined")
+    expect(manifestPathFromEnv("1") ?? "").toBe("manifest.jsonl")
+    expect(manifestPathFromEnv("true") ?? "").toBe("manifest.jsonl")
+    expect(manifestPathFromEnv("reports/add.jsonl") ?? "").toBe("reports/add.jsonl")
+  })
+})
+
+describe("main() — --manifest end-to-end (fixtures/manifest-suite)", () => {
+  const FIX_M = join(import.meta.dirname!, "fixtures", "manifest-suite")
+
+  test("dry-run streams the full manifest and exits 0 (nothing executes)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "tsc-cli-manifest-"))
+    try {
+      const out = join(dir, "manifest.jsonl")
+      const r = await main([FIX_M, `--manifest=${out}`])
+      expect(String(r.code)).toBe("0")
+      expect(String(r.summary === null)).toBe("true") // no execution, no Summary
+      const recs = readFileSync(out, "utf8").trim().split("\n").map(l => JSON.parse(l))
+      expect(String(recs.length)).toBe("8") // 2×2 names × 2 strict — the FULL matrix
+      expect(String(existsSync(join(dir, "manifest.summary.json")))).toBe("true")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("--manifest with -t → exit 1 (usage guard)", async () => {
+    const r = await main([FIX_M, "--manifest", "-t", "ct"])
+    expect(String(r.code)).toBe("1")
+    expect(String(r.summary === null)).toBe("true")
   })
 })
 

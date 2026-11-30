@@ -8,7 +8,9 @@
 // Etalon is called exactly ONCE per point, at REGISTRATION (collect-then-run
 // fixes the expected outcome before any execution happens).
 import { NUMBER_TYPES, STRICT_RULES, TARGET_NAMES } from "@tsclang/shared"
-import { describe, test, run, build, expect, TscCompilationError, backendForTarget, backendAvailable } from "./engine.js"
+import { describe, test, run, build, expect, TscCompilationError, backendForTarget, backendAvailable, currentManifest } from "./engine.js"
+import { sha256Of } from "./manifest.js"
+import type { ManifestPointRecord } from "./manifest.js"
 
 /** Suite-specific axes: axis name → values. Suite code owns these. */
 export type NamesDecl = Record<string, readonly string[]>
@@ -174,10 +176,11 @@ function gateOpen(kind: EtalonResult["kind"], target: string): boolean {
   return true
 }
 
-/** Canonical point ID — this string is the C-snapshot key. Names block in
- *  declaration order, settings block in fixed order (strict, target,
- *  defaultNumber). Stable IDs are a hard contract (CONTRACT §3.10). */
-function pointId(names: Record<string, string>, strict: readonly string[], target: string, defaultNumber: string): string {
+/** Canonical point ID — this string is the C-snapshot key and (prefixed with
+ *  the suite title) the manifest caseId. Names block in declaration order,
+ *  settings block in fixed order (strict, target, defaultNumber). Stable IDs
+ *  are a hard contract (CONTRACT §3.10). */
+export function pointId(names: Record<string, string>, strict: readonly string[], target: string, defaultNumber: string): string {
   const namesPart = Object.entries(names).map(([k, v]) => `${k}=${v}`).join(", ")
   const strictPart = strict.length === 0 ? "strict=[]" : `strict=[${strict.join("+")}]`
   return `${namesPart} | ${strictPart}, target=${target}, defaultNumber=${defaultNumber}`
@@ -196,9 +199,50 @@ function namePoints(names: NamesDecl): Record<string, string>[] {
   return points
 }
 
+/** Dry-run half of contract() (#312, audit H4): stream every point to the
+ *  manifest sink instead of registering tests. Same traversal order as the
+ *  registration half; the etalon is still called exactly ONCE per point —
+ *  the §3.10 collect-then-run invariant holds in dry-run too (laziness is
+ *  in the generation, never in the etalon). No gate, no probe: the manifest
+ *  stays a pure function of the declarations, machine-independent. */
+function contractToManifest(suite: SuiteDecl, decl: ContractDecl, sink: { point(rec: ManifestPointRecord): void }): void {
+  const title = decl.title ?? "contract"
+  for (const strict of suite.exec.strict) {
+    for (const target of suite.exec.target) {
+      for (const defaultNumber of suite.exec.defaultNumber) {
+        for (const names of namePoints(suite.names)) {
+          const p: ContractPoint = {
+            names,
+            settings: { strict: [...strict], target, defaultNumber },
+          }
+          // Etalon runs ONCE per point, here at generation — never again
+          const expected = decl.etalon(p)
+          // render sees ONLY the names axes — the zone separation holds
+          const src = decl.render(names)
+          sink.point({
+            suite: title,
+            names,
+            settings: { strict: [...strict], target, defaultNumber },
+            sourceHash: sha256Of(src),
+            // The SAME lookup execution uses (B1); availability is not probed
+            backend: backendForTarget(target)?.name ?? null,
+            etalon: expected,
+          })
+        }
+      }
+    }
+  }
+}
+
 /** Register one test per cartesian point of the suite:
- *  names × strict × target × defaultNumber. */
+ *  names × strict × target × defaultNumber. In dry-run mode (an active
+ *  manifest sink) the points stream to the manifest instead. */
 export function contract(suite: SuiteDecl, decl: ContractDecl): void {
+  const sink = currentManifest()
+  if (sink) {
+    contractToManifest(suite, decl, sink)
+    return
+  }
   describe(decl.title ?? "contract", () => {
     for (const strict of suite.exec.strict) {
       for (const target of suite.exec.target) {
