@@ -1042,4 +1042,8 @@ export * from "./settings.js"
 // cycle stays safe — manifest.ts touches engine bindings only inside
 // function bodies (same pattern as the settings cycle above).
 export * from "./manifest.js"
+// The completeness checker (#312, H10) re-exports the same way. No ESM cycle
+// at all: completeness.ts imports nothing from the engine — it is an
+// independent re-implementation of the identity formats by design.
+export * from "./completeness.js"
 
