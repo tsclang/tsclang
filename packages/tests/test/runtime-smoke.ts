@@ -246,12 +246,66 @@ int main(void) {
 }
 `;
 
+// --- diag.c: runtime diagnostics go through the bound err Writer -----------
+// PLAN-IO.md phase 3 (#326): panic/trace/time formatting must flow through
+// tsc_err_* so a bound Writer captures them (byte-identical stderr text, no
+// printf anywhere in the runtime's own emission paths).
+const diagC = `#include "runtime.h"
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+static char err_store[256];
+static size_t err_stored = 0;
+static size_t capture_write(void *self, const uint8_t *buf, size_t len) {
+    (void)self;
+    if (err_stored + len > sizeof(err_store)) len = sizeof(err_store) - err_stored;
+    memcpy(err_store + err_stored, buf, len);
+    err_stored += len;
+    return len;
+}
+/* tsc_throw/tsc_panic exit(); the atexit hook dumps what they wrote */
+static void dump_err_store(void) { fwrite(err_store, 1, err_stored, stdout); }
+
+int main(void) {
+    TSC_INIT();
+#ifdef _WIN32
+    /* byte-exact expectations: no CRLF translation on Windows */
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    atexit(dump_err_store);
+
+    /* _tsc_fmt_ms3: fixed-3 replacement of fprintf "%.3f" (timing values) */
+    {
+        char b[32];
+        struct { double v; const char *want; } cases[] = {
+            { 0.0, "0.000" }, { 1.0, "1.000" }, { 12.345, "12.345" },
+            { 2.675, "2.675" }, { 0.0005, "0.001" }, { 999999.999, "999999.999" },
+            { 1234567.5, "1234567.500" }, { -3.5, "-3.500" },
+        };
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            size_t n = _tsc_fmt_ms3(b, cases[i].v);
+            if (strcmp(b, cases[i].want) != 0 || n != strlen(cases[i].want)) return 2;
+        }
+    }
+
+    Writer_vtable vt = { capture_write };
+    Writer cap = { NULL, &vt };
+    tsc_console_bind_err(&cap);
+    tsc_console_trace(STR_LIT("boot"));
+    tsc_throw("E411", STR_LIT("boom"));
+    return 0;
+}
+`;
+
 writeFileSync(join(workDir, 'ref.c'), refC);
 writeFileSync(join(workDir, 'fam.c'), famC);
 writeFileSync(join(workDir, 'bind.c'), bindC);
+writeFileSync(join(workDir, 'diag.c'), diagC);
 
 const results = new Map<string, RunResult>();
-for (const name of ['ref', 'fam', 'bind']) {
+for (const name of ['ref', 'fam', 'bind', 'diag']) {
   const r = buildAndRun(name);
   results.set(name, r);
   if (!r.ok) fail(`build ${name} failed at ${r.stage} (${cc})`, r.log);
@@ -281,6 +335,17 @@ if (!bind.stdout.equals(Buffer.from(bindOut, 'utf8'))) {
 if (!bind.stderr.equals(Buffer.from('E!', 'utf8'))) {
   fail('bind stderr mismatch', describeDiff('bind stderr', Buffer.from('E!', 'utf8'), bind.stderr));
 }
+
+// diag: ms3 matrix passed (exit 2 otherwise), panic exits 1, and BOTH the
+// trace and the panic text land in the bound err Writer byte-identically
+const diag = results.get('diag')!;
+if (diag.status === 2) fail('diag: _tsc_fmt_ms3 matrix mismatch');
+if (diag.status !== 1) fail(`diag: tsc_throw exited with ${diag.status} (expected 1)`);
+const diagWant = 'Trace: boot\npanic[E411]: boom\n';
+if (!diag.stdout.equals(Buffer.from(diagWant, 'utf8'))) {
+  fail('diag: bound-Writer capture mismatch', describeDiff('diag stdout', Buffer.from(diagWant, 'utf8'), diag.stdout));
+}
+if (diag.stderr.length !== 0) fail('diag: leaked to real stderr', diag.stderr.toString());
 
 if (process.exitCode) {
   console.error(`\nruntime-smoke: FAIL (${cc})`);

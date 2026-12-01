@@ -1829,10 +1829,15 @@ delayMicroseconds(us: u16): void           // задержка в микросе
 
 ```typescript
 serialBegin(baud: u32): void               // инициализировать UART
-serialWrite(data: Ref<u8[]>): void         // отправить данные
-serialRead(): u8                           // прочитать байт
-serialAvailable(): boolean                    // есть ли данные
+serialWrite(data: string | u8[]): void     // отправить данные (строка или байты)
+serialRead(): u8                           // прочитать байт — блокирующий,
+                                           // вызывать только под serialAvailable()
+serialAvailable(): boolean                    // есть ли данные (неблокирующий)
 ```
+
+`serialWrite` — единственная функция std/avr с перегрузкой по типу аргумента:
+строка компилируется в PROGMEM-safe `tsc_avr_serial_write_str` (строковые
+литералы на AVR живут во flash), массив байтов — в `tsc_avr_serial_write(ptr, len)`.
 
 ### ADC и PWM
 

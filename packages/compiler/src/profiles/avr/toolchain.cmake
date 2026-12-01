@@ -27,10 +27,8 @@ set(CMAKE_C_FLAGS
     CACHE STRING "" FORCE)
 set(CMAKE_EXE_LINKER_FLAGS "-mmcu=${MCU}" CACHE STRING "" FORCE)
 
-# Platform headers take priority over default src/runtime/std/
-# This causes #include "std/hal.h" to resolve to platforms/avr/std/hal.h
-set(TSCLANG_RUNTIME "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime")
-include_directories(BEFORE "${TSCLANG_RUNTIME}/platforms/avr")
+# std/avr.h and std/hal.h select real hardware vs no-op stubs via __AVR__
+# themselves (#326) — no per-toolchain header shadowing needed anymore.
 
 # avr-gcc needs these for try_compile to work
 set(CMAKE_C_COMPILER_WORKS TRUE)

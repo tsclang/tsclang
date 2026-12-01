@@ -618,7 +618,10 @@ static inline TscPerfEntry tsc_performance_measure(String name, String startMark
     return (TscPerfEntry){name, _en - _st, _st};
 }
 
-/* Console UART init РІР‚вЂќ connects stdout to hardware UART on embedded targets */
+/* Console UART init РІР‚вЂќ hardware UART setup on embedded targets. The stdout/
+ * stderr FILE binding stays (PLAN-IO 7.1): it serves *user* calls to printf
+ * and stdio from std/libc. The runtime's own emission goes through the
+ * tsc_out and tsc_err Writer family below (PLAN-IO 7.2, #326). */
 #ifdef TSC_CONSOLE_UART
 #ifndef TSC_CONSOLE_BAUD
 #define TSC_CONSOLE_BAUD 9600
@@ -644,20 +647,6 @@ static inline void _tsc_console_init(void) {
     UCSR0C = (1<<UCSZ01) | (1<<UCSZ00);
     stdout = &_tsc_uartout;
     stderr = &_tsc_uartout;
-}
-static inline void tsc_print_str(String s) {
-    if (s.capacity == 0) {
-        for (size_t i = 0; i < s.length; i++) putchar(pgm_read_byte(s.data + i));
-    } else {
-        for (size_t i = 0; i < s.length; i++) putchar(s.data[i]);
-    }
-}
-static inline void _tsc_fprint_str(FILE *f, String s) {
-    if (s.capacity == 0) {
-        for (size_t i = 0; i < s.length; i++) fputc(pgm_read_byte(s.data + i), f);
-    } else {
-        for (size_t i = 0; i < s.length; i++) fputc(s.data[i], f);
-    }
 }
 #else
 static inline void _tsc_console_init(void) {}
@@ -826,62 +815,8 @@ static inline String tsc_date_to_string(Date d) {
     return _tsc_str_make(buf, (size_t)strlen(buf), (size_t)strlen(buf) + 1);
 }
 
-/* console.time / console.timeEnd РІР‚вЂќ simple map-backed timers */
-#define _TSC_CONSOLE_TIMERS_CAP 16
-typedef struct {
-    String _label;
-    double _start;
-} _TscTimer;
-static _TscTimer _tsc_timers[_TSC_CONSOLE_TIMERS_CAP];
-static int _tsc_timer_count = 0;
-static inline void tsc_console_time(String label) {
-    double ts = tsc_performance_now();
-    for (int _i = 0; _i < _tsc_timer_count; _i++) {
-        if (_tsc_str_eq(_tsc_timers[_i]._label, label))
-            return;
-    }
-    if (_tsc_timer_count < _TSC_CONSOLE_TIMERS_CAP) {
-        _tsc_timers[_tsc_timer_count]._label = label;
-        _tsc_timers[_tsc_timer_count]._start = ts;
-        _tsc_timer_count++;
-    }
-}
-static inline void tsc_console_time_end(String label) {
-    double _end = tsc_performance_now();
-    for (int _i = 0; _i < _tsc_timer_count; _i++) {
-        if (_tsc_str_eq(_tsc_timers[_i]._label, label)) {
-            double _ms = _end - _tsc_timers[_i]._start;
-#ifdef __AVR__
-            _tsc_fprint_str(stderr, label); fprintf(stderr, ": %.3fms\n", _ms);
-#else
-            fprintf(stderr, "%.*s: %.3fms\n", (int)label.length, label.data, _ms);
-#endif
-            _tsc_timers[_i] = _tsc_timers[--_tsc_timer_count];
-            return;
-        }
-    }
-}
-static inline void tsc_console_trace(String msg) {
-#ifdef __AVR__
-    fputs("Trace: ", stderr); _tsc_fprint_str(stderr, msg); fputc(10, stderr);
-#else
-    fprintf(stderr, "Trace: %.*s\n", (int)msg.length, msg.data);
-#endif
-}
-static inline void tsc_console_time_log(String label) {
-    double _now = tsc_performance_now();
-    for (int _i = 0; _i < _tsc_timer_count; _i++) {
-        if (_tsc_str_eq(_tsc_timers[_i]._label, label)) {
-            double _ms = _now - _tsc_timers[_i]._start;
-#ifdef __AVR__
-            _tsc_fprint_str(stderr, label); fprintf(stderr, ": %.3fms\n", _ms);
-#else
-            fprintf(stderr, "%.*s: %.3fms\n", (int)label.length, label.data, _ms);
-#endif
-            return;
-        }
-    }
-}
+/* console.time/timeEnd/trace moved below the tsc_err_* family (#326):
+ * diagnostics emit through the bound err Writer, printf-free. */
 
 /* -------------------------------------------------------------------------
  * TscRandom РІР‚вЂќ xorshift64 PRNG
@@ -1412,35 +1347,9 @@ static inline void tsc_set_clear_string(TscSet_string *_s) { _s->size = 0; }
     __r__; \
 })
 
-/* cc65 does not support _Noreturn; guard for NES target */
-#ifdef TSC_NES
-#define _Noreturn
-#endif
-
-/* tsc_throw — used for 'throw new Error(msg)' in non-throws functions (E411) */
-#include <stdlib.h>
-_Noreturn static inline void tsc_throw(const char *code, String msg) {
-#ifdef __AVR__
-    fputs("panic[", stderr); fputs(code, stderr); fputs("]: ", stderr); _tsc_fprint_str(stderr, msg); fputc(10, stderr);
-#else
-    fprintf(stderr, "panic[%s]: %.*s\n", code, (int)msg.length, msg.data);
-#endif
-    exit(1);
-}
-
-#ifndef _tsc_on_panic
-#define _tsc_on_panic(msg) (fprintf(stderr, "panic%s\n", msg), abort())
-#endif
-
-/* tsc_panic — used for '!' unwrap failure in non-throws context (E409) */
-_Noreturn static inline void tsc_panic(const char *code, String msg) {
-#ifdef __AVR__
-    fputs("panic[", stderr); fputs(code, stderr); fputs("]: ", stderr); _tsc_fprint_str(stderr, msg); fputc(10, stderr);
-#else
-    fprintf(stderr, "panic[%s]: %.*s\n", code, (int)msg.length, msg.data);
-#endif
-    exit(1);
-}
+/* tsc_throw/tsc_panic moved below the tsc_err_* family (#326): panic text
+ * goes to the bound err Writer (byte-identical, printf-free). _Noreturn
+ * guard for cc65 (TSC_NES) travels with them. */
 
 /* tsc_capture_stack РІР‚вЂќ capture call stack as string (stub for desktop) */
 static inline String tsc_capture_stack(void) {
@@ -4094,9 +4003,34 @@ static inline size_t _tsc_fmt_u64(char *buf, uint64_t v) {
     return n;
 }
 static inline size_t _tsc_fmt_i64(char *buf, int64_t v) {
-    uint64_t uv = (v < 0) ? (uint64_t)(-(v + 1)) + 1u : (uint64_t)v;
+    uint64_t uv = (v < 0) ? (uint64_t)(-(v + 1)) + 1 : (uint64_t)v;
     if (v < 0) { buf[0] = '-'; return _tsc_fmt_u64(buf + 1, uv) + 1; }
     return _tsc_fmt_u64(buf, uv);
+}
+
+/* Fixed 3-decimals milliseconds — the printf-free replacement of
+ * fprintf("%.3f") in runtime diagnostics (timers, #326). Timings only:
+ * values >= 1e16 ms saturate to "inf" instead of printf's full expansion,
+ * -0.0 prints as "0.000"; both are unreachable for elapsed time. */
+static inline size_t _tsc_fmt_ms3(char *buf, double v) {
+    if (v != v) { buf[0] = 'n'; buf[1] = 'a'; buf[2] = 'n'; buf[3] = '\0'; return 3; }
+    if (!(v > -1.0e16 && v < 1.0e16)) {
+        size_t n = 0;
+        if (v < 0) { buf[n++] = '-'; v = -v; }
+        buf[n++] = 'i'; buf[n++] = 'n'; buf[n++] = 'f'; buf[n] = '\0';
+        return n;
+    }
+    size_t pos = 0;
+    if (v < 0) { buf[pos++] = '-'; v = -v; }
+    uint64_t mili = (uint64_t)(v * 1000.0 + 0.5);
+    uint64_t whole = mili / 1000u, frac = mili % 1000u;
+    pos += _tsc_fmt_u64(buf + pos, whole);
+    buf[pos++] = '.';
+    buf[pos++] = (char)('0' + (frac / 100) % 10);
+    buf[pos++] = (char)('0' + (frac / 10) % 10);
+    buf[pos++] = (char)('0' + frac % 10);
+    buf[pos] = '\0';
+    return pos;
 }
 
 /* --- default writers + global sinks --- */
@@ -4118,6 +4052,25 @@ static const Writer_vtable _tsc_uart_wvtable = { _tsc_uart_write };
 static const Writer _tsc_uart_writer = { NULL, &_tsc_uart_wvtable };
 static const Writer *tsc_console_out = &_tsc_uart_writer;
 static const Writer *tsc_console_err = &_tsc_uart_writer;
+#define _tsc_console_streams_lazy() ((void)0)
+#elif defined(TSC_CONSOLE_UART) && (defined(__arm__) || defined(__thumb__))
+/* arm + console_uart (#326): the profile is MCU-agnostic (no UART register
+ * map), so the debug-channel transport is semihosting — SYS_WRITE through
+ * BKPT 0xAB, served by QEMU (-semihosting) and debug probes (OpenOCD, J-Link).
+ * On a standalone board the BKPT halts the core: production firmware binds
+ * its own UART Writer via tsc_console_bind. No init needed. */
+static size_t _tsc_semihost_write(void *self, const uint8_t *buf, size_t len) {
+    (void)self;
+    struct { const char *p; unsigned long len; } blk = { (const char *)buf, (unsigned long)len };
+    register unsigned long r0 __asm__("r0") = 0x05; /* SYS_WRITE */
+    register unsigned long r1 __asm__("r1") = (unsigned long)&blk;
+    __asm__ volatile ("bkpt 0xAB" : "+r"(r0) : "r"(r1) : "memory");
+    return len;
+}
+static const Writer_vtable _tsc_semihost_wvtable = { _tsc_semihost_write };
+static const Writer _tsc_semihost_writer = { NULL, &_tsc_semihost_wvtable };
+static const Writer *tsc_console_out = &_tsc_semihost_writer;
+static const Writer *tsc_console_err = &_tsc_semihost_writer;
 #define _tsc_console_streams_lazy() ((void)0)
 #else
 static size_t _tsc_file_write(void *self, const uint8_t *buf, size_t len) {
@@ -4190,7 +4143,7 @@ static inline void tsc_err_dec(int64_t raw, int32_t scale, int32_t decimals) {
 /* --- runtime String values (literals on AVR live in PROGMEM) --- */
 #ifdef __AVR__
 static inline void _tsc_write_string(const Writer *w, String s) {
-    /* Mirrors tsc_print_str: capacity == 0 -> data in PROGMEM.
+    /* AVR String literal: capacity == 0 -> data in PROGMEM.
      * Chunked so a custom Writer gets reasonable write sizes. */
     uint8_t chunk[16];
     size_t n = 0;
@@ -4212,8 +4165,98 @@ static inline void tsc_err_string(String s) { _tsc_console_streams_lazy(); _tsc_
 #if defined(TSC_CONSOLE_UART) && defined(__AVR__)
 static inline void tsc_console_bind(const Writer *w) { tsc_console_out = (w != NULL) ? w : &_tsc_uart_writer; }
 static inline void tsc_console_bind_err(const Writer *w) { tsc_console_err = (w != NULL) ? w : &_tsc_uart_writer; }
+#elif defined(TSC_CONSOLE_UART) && (defined(__arm__) || defined(__thumb__))
+static inline void tsc_console_bind(const Writer *w) { tsc_console_out = (w != NULL) ? w : &_tsc_semihost_writer; }
+static inline void tsc_console_bind_err(const Writer *w) { tsc_console_err = (w != NULL) ? w : &_tsc_semihost_writer; }
 #else
 /* NULL re-triggers lazy default init */
 static inline void tsc_console_bind(const Writer *w) { tsc_console_out = w; }
 static inline void tsc_console_bind_err(const Writer *w) { tsc_console_err = w; }
 #endif
+
+/* --- console diagnostics: timers, trace, panic paths (#326) --- */
+/* All runtime-internal stderr emission flows through the tsc_err_* family,
+ * so a bound err Writer captures it byte-identically and no printf variant
+ * is linked in unless user code calls printf directly. */
+#define _TSC_CONSOLE_TIMERS_CAP 16
+typedef struct {
+    String _label;
+    double _start;
+} _TscTimer;
+static _TscTimer _tsc_timers[_TSC_CONSOLE_TIMERS_CAP];
+static int _tsc_timer_count = 0;
+static inline void tsc_console_time(String label) {
+    double ts = tsc_performance_now();
+    for (int _i = 0; _i < _tsc_timer_count; _i++) {
+        if (_tsc_str_eq(_tsc_timers[_i]._label, label))
+            return;
+    }
+    if (_tsc_timer_count < _TSC_CONSOLE_TIMERS_CAP) {
+        _tsc_timers[_tsc_timer_count]._label = label;
+        _tsc_timers[_tsc_timer_count]._start = ts;
+        _tsc_timer_count++;
+    }
+}
+/* "<label>: <ms-with-3-decimals>ms\n" — _tsc_fmt_ms3 replaces "%.3f" */
+static inline void _tsc_console_report_ms(String label, double _ms) {
+    char b[32];
+    tsc_err_string(label);
+    tsc_err_str(": ");
+    tsc_err_mem((const uint8_t *)b, _tsc_fmt_ms3(b, _ms));
+    tsc_err_str("ms\n");
+}
+static inline void tsc_console_time_end(String label) {
+    double _end = tsc_performance_now();
+    for (int _i = 0; _i < _tsc_timer_count; _i++) {
+        if (_tsc_str_eq(_tsc_timers[_i]._label, label)) {
+            double _ms = _end - _tsc_timers[_i]._start;
+            _tsc_console_report_ms(label, _ms);
+            _tsc_timers[_i] = _tsc_timers[--_tsc_timer_count];
+            return;
+        }
+    }
+}
+static inline void tsc_console_time_log(String label) {
+    double _now = tsc_performance_now();
+    for (int _i = 0; _i < _tsc_timer_count; _i++) {
+        if (_tsc_str_eq(_tsc_timers[_i]._label, label)) {
+            double _ms = _now - _tsc_timers[_i]._start;
+            _tsc_console_report_ms(label, _ms);
+            return;
+        }
+    }
+}
+static inline void tsc_console_trace(String msg) {
+    tsc_err_str("Trace: ");
+    tsc_err_string(msg);
+    tsc_err_ch('\n');
+}
+
+/* cc65 does not support _Noreturn; guard for NES target */
+#ifdef TSC_NES
+#define _Noreturn
+#endif
+
+/* tsc_throw — used for 'throw new Error(msg)' in non-throws functions (E411) */
+_Noreturn static inline void tsc_throw(const char *code, String msg) {
+    tsc_err_str("panic[");
+    tsc_err_str(code);
+    tsc_err_str("]: ");
+    tsc_err_string(msg);
+    tsc_err_ch('\n');
+    exit(1);
+}
+
+#ifndef _tsc_on_panic
+#define _tsc_on_panic(msg) (tsc_err_str("panic"), tsc_err_str(msg), tsc_err_ch('\n'), abort())
+#endif
+
+/* tsc_panic — used for '!' unwrap failure in non-throws context (E409) */
+_Noreturn static inline void tsc_panic(const char *code, String msg) {
+    tsc_err_str("panic[");
+    tsc_err_str(code);
+    tsc_err_str("]: ");
+    tsc_err_string(msg);
+    tsc_err_ch('\n');
+    exit(1);
+}

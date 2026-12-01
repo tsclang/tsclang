@@ -721,7 +721,9 @@ export function runBuildCommand(args: string[], rootDir: string): void {
         gccResult = spawnSync(ccTool.command, [
           cPath, '-o', binPath,
           '-I', dirname(runtimeH),
-          ...GCC_LINK_FLAGS, C_STANDARD_FLAG,
+          // #326: -lpthread is a hard link error on freestanding toolchains
+          // (arm-none-eabi has no pthreads); link math only when os: false.
+          ...(_capabilities?.os === false ? ['-lm'] : [...GCC_LINK_FLAGS]), C_STANDARD_FLAG,
           ...gccOptimize,
           ...(useLibuv ? [LIBUV_LINK_FLAG] : []),
           ..._profileExtras.includeDirs.flatMap((d) => ['-I', d]),

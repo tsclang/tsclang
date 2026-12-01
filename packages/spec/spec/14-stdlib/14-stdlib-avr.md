@@ -47,9 +47,10 @@ typedef enum {
 | `delay(ms)` | `tsc_avr_delay(ms)` | `_delay_ms` | ✓ |
 | `delayMicroseconds(us)` | `tsc_avr_delay_us(us)` | `_delay_us` | ✓ |
 | `serialBegin(baud)` | `tsc_avr_serial_begin(baud)` | `UBRR0H/L`, `UCSR0B` | ✓ |
-| `serialWrite(data)` | `tsc_avr_serial_write(data.data, data.length)` | `UDR0` | ✓ |
-| `serialRead()` | `tsc_avr_serial_read()` | `UDR0` | ✓ |
-| `serialAvailable()` | `tsc_avr_serial_available()` | `UCSR0A` | ✓ |
+| `serialWrite(str)` | `tsc_avr_serial_write_str(s)` — PROGMEM-safe перегрузка для строк (`STR_LIT` живёт во flash: `capacity == 0` → `pgm_read_byte`) | `UDR0` | ✓ |
+| `serialWrite(bytes: u8[])` | `tsc_avr_serial_write(data.data, data.length)` | `UDR0` | ✓ |
+| `serialRead()` | `tsc_avr_serial_read()` — блокирующий; вызывать только под gate `serialAvailable()` | `UDR0` | ✓ |
+| `serialAvailable()` | `tsc_avr_serial_available()` — неблокирующий | `UCSR0A` | ✓ |
 | `analogWrite(pin, val)` | `tsc_avr_analog_write(pin, val)` | `OCRxA`/`OCRxB` | ✓ |
 | `interruptEnable()` | `tsc_avr_interrupt_enable()` | `sei()` | ✓ |
 | `interruptDisable()` | `tsc_avr_interrupt_disable()` | `cli()` | ✓ |
@@ -79,13 +80,22 @@ void tsc_avr_serial_write(const uint8_t *data, size_t len) {
     }
 }
 
+// String overload (#326): AVR string literals live in flash (STR_LIT sets
+// capacity == 0, runtime.h PROGMEM convention) — read via pgm_read_byte.
+void tsc_avr_serial_write_str(String s) {
+    for (size_t i = 0; i < s.length; i++) {
+        while (!(UCSR0A & (1<<UDRE0)));
+        UDR0 = (s.capacity == 0) ? pgm_read_byte(&s.data[i]) : (uint8_t)s.data[i];
+    }
+}
+
 uint8_t tsc_avr_serial_read(void) {
-    while (!(UCSR0A & (1<<RXC0)));         // wait RX ready
-    return UDR0;
+    while (!(UCSR0A & (1<<RXC0)));         // wait RX ready — BLOCKING
+    return UDR0;                           // call only under serialAvailable() gate
 }
 
 bool tsc_avr_serial_available(void) {
-    return (UCSR0A & (1<<RXC0)) != 0;
+    return (UCSR0A & (1<<RXC0)) != 0;      // non-blocking
 }
 
 // delay: compile-time constant требуется для _delay_ms
@@ -102,10 +112,38 @@ void tsc_avr_interrupt_enable(void)  { sei(); }
 void tsc_avr_interrupt_disable(void) { cli(); }
 ```
 
-### Стаб для desktop (уже готово)
+### Одна точка правды: real vs stub (#326)
 
-В `src/runtime/std/avr.h` все функции — no-op stubs, компилируются gcc.
-Реальная реализация выбирается через `cmake/toolchain-avr.cmake` при `--target avr`.
+В `src/runtime/std/avr.h` выбор ветки — по `#ifdef __AVR__` в самом заголовке:
+реальная аппаратная реализация на AVR, no-op stubs везде ниже (`gcc` desktop
+compile path). Прежняя теневая копия `runtime/platforms/avr/` удалена — корпус
+(`-I runtime/`) и пресетные сборки компилируют один и тот же файл, расхождения
+стабов невозможны. `runtime/avr/{sleep,wdt}.h` — GNU `#include_next`-диспетчеры:
+на AVR подключают системный avr-libc, на desktop подставляют стабы.
+
+### Кодоген serialWrite (#326)
+
+`serialWrite` — special-case в codegen (`calls/conversion.ts`): C-функция
+принимает `(ptr, len)`, поэтому для `String` эмитится вызов
+`tsc_avr_serial_write_str(s)` (PROGMEM-safe), для `u8[]` —
+`tsc_avr_serial_write((x).data, (x).length)`.
+
+## Console-транспорты (#326, PLAN-IO гл. 7)
+
+Собственный вывод рантайма (`tsc_out_*` / `tsc_err_*`) идёт через Writer-семейство,
+не через printf. Транспорт выбирается профилем:
+
+| Платформа | Транспорт out/err | Условие компиляции |
+|-----------|-------------------|--------------------|
+| desktop | `FILE*` stdout/stderr | по умолчанию |
+| AVR | UART0 (`UDR0`) | `TSC_CONSOLE_UART && __AVR__` |
+| arm | semihosting `SYS_WRITE` (`bkpt 0xAB`) | `TSC_CONSOLE_UART && (__arm__ \|\| __thumb__)` |
+
+Ретаргет в рантайме: `tsc_console_bind(&w)` / `tsc_console_bind_err(&w)`.
+На AVR/arm `bind(NULL)` возвращает дефолтный транспорт (UART/semihosting).
+Semihosting требует подключённого отладчика; прод без отладчика — свой Writer
+через `bind`. stdout/stderr FILE-binding на AVR сохранён (PLAN-IO 7.1) — он
+обслуживает пользовательские printf/stdio из libc, а не рантайм.
 
 ## Тесты
 
@@ -117,6 +155,10 @@ void tsc_avr_interrupt_disable(void) { cli(); }
 | pwm-duty | `test/cases/14-stdlib/avr/pwm-duty` | ✓ проходит |
 | gpio-digital | `test/cases/14-stdlib/avr/gpio-digital` | ✓ проходит |
 | serial-begin | `test/cases/14-stdlib/avr/serial-begin` | ✓ проходит |
+| serial-tx-rx-empty | `test/cases/14-stdlib/avr/serial-tx-rx-empty` | ✓ [R] simavr, байт-в-байт |
+| serial-read-gated | `test/cases/14-stdlib/avr/serial-read-gated` | ✓ [R] simavr, RX-gate |
 | delay | `test/cases/14-stdlib/avr/delay` | ✓ проходит |
 | interrupts | `test/cases/14-stdlib/avr/interrupts` | ✓ проходит |
 | analog-write | `test/cases/14-stdlib/avr/analog-write` | ✓ проходит |
+| console.log × 5 | `test/cases/14-stdlib/console-avr/*` | ✓ [R] simavr, байт-в-байт |
+| arm build contract | `test/cases/13-build/platform/build-arm-semihost` | ✓ shim, argv-контракт |

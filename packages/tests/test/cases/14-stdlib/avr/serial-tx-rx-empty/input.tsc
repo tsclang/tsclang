@@ -1,0 +1,10 @@
+import { serialBegin, serialWrite, serialAvailable } from "std/avr";
+serialBegin(9600);
+serialWrite("hello");
+const bytes: u8[] = [65, 66];
+serialWrite(bytes);
+if (serialAvailable()) {
+  console.log("rx-not-empty");
+} else {
+  console.log("empty-rx");
+}

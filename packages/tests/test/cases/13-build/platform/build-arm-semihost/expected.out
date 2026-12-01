@@ -1,0 +1,7 @@
+binary-ok
+codegen-ok
+uart-define-ok
+baud-define-ok
+std-ok
+lm-ok
+no-pthread-ok

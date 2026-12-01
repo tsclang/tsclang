@@ -1,0 +1,6 @@
+function main(): void {
+    const boot: i32 = 42;
+    console.log("arm semihost console", boot);
+}
+
+main();

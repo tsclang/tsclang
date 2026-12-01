@@ -10,7 +10,7 @@ import { join, resolve, dirname, basename, extname } from 'path';
 import { tmpdir } from 'os';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { compileTsc, renderDiagnostic } from '@tsclang/compiler';
-import { PACKAGE_FILE, C_STANDARD_FLAG, GCC_WARN_FLAGS, GCC_LINK_FLAGS, DEFAULT_AVR_MCU, DEFAULT_AVR_FREQ, DEFAULT_CONSOLE_BAUD, TSC_DEFINES, RUNTIME_DIR, PROFILES_DIR, SIZE_OPTIMIZE_FLAG, WIN32_LINK_FLAGS, AVR_FLOAT_PRINTF_FLAGS, buildNdkCompileArgs } from '@tsclang/shared';
+import { PACKAGE_FILE, C_STANDARD_FLAG, GCC_WARN_FLAGS, GCC_LINK_FLAGS, DEFAULT_AVR_MCU, DEFAULT_AVR_FREQ, DEFAULT_CONSOLE_BAUD, TSC_DEFINES, RUNTIME_DIR, PROFILES_DIR, SIZE_OPTIMIZE_FLAG, WIN32_LINK_FLAGS, buildNdkCompileArgs } from '@tsclang/shared';
 import { normalizeC, toWslPath, toMsysPath, msys2Bash, bashLoginArgs, androidTargetFlagFor, buildAdbShellArgs, parseAdbRunOut, ndkClangTool, libuvDirsForTriple } from '@tsclang/test-engine';
 import { metaToOpts } from './lib/meta-opts.js';
 
@@ -267,7 +267,6 @@ async function avrGccCompile(cFile, elfFile, defines = []) {
     `-mmcu=${DEFAULT_AVR_MCU}`, C_STANDARD_FLAG, SIZE_OPTIMIZE_FLAG,
     `-D${TSC_DEFINES.EMBEDDED}`,
     ...defines,
-    ...AVR_FLOAT_PRINTF_FLAGS,
   ];
   if (HAS_WSL) {
     const wSrc = toWslPath(cFile);
@@ -277,7 +276,7 @@ async function avrGccCompile(cFile, elfFile, defines = []) {
     const tmpOut = `/tmp/tsclang_${Date.now()}.elf`;
     const cpResult = await runWsl(`cp ${wSrc} ${tmpSrc}`);
     if (cpResult.code !== 0) return cpResult;
-    const result = await runWsl(`avr-gcc ${tmpSrc} -o ${tmpOut} -I ${wInc} -mmcu=${DEFAULT_AVR_MCU} ${C_STANDARD_FLAG} ${SIZE_OPTIMIZE_FLAG} -D${TSC_DEFINES.EMBEDDED} ${defines.join(' ')} ${AVR_FLOAT_PRINTF_FLAGS.join(' ')}`);
+    const result = await runWsl(`avr-gcc ${tmpSrc} -o ${tmpOut} -I ${wInc} -mmcu=${DEFAULT_AVR_MCU} ${C_STANDARD_FLAG} ${SIZE_OPTIMIZE_FLAG} -D${TSC_DEFINES.EMBEDDED} ${defines.join(' ')}`);
     if (result.code === 0) {
       await runWsl(`cp ${tmpOut} ${wOut}`);
     }

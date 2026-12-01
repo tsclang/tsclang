@@ -1,0 +1,9 @@
+import { serialBegin, serialWrite, serialAvailable, serialRead } from "std/avr";
+serialBegin(9600);
+serialWrite("poll:");
+if (serialAvailable()) {
+  const b = serialRead();
+  console.log("got", b);
+} else {
+  console.log("empty-rx");
+}

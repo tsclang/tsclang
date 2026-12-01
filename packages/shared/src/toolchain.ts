@@ -16,8 +16,6 @@ export const WIN32_LINK_FLAGS = ['-lws2_32'] as const;
 
 export const LIBUV_LINK_FLAG = '-luv';
 
-export const AVR_FLOAT_PRINTF_FLAGS = ['-Wl,-u,vfprintf', '-lprintf_flt'] as const;
-
 export const RUNTIME_HEADER = 'runtime.h';
 
 export const RUNTIME_WASM_HEADER = 'runtime_wasm.h';

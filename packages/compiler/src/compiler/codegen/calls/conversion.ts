@@ -231,6 +231,20 @@ export function _dispatchConversion(ctx: CodeGenContext, node: Call, lines: stri
         return `tsc_encode_utf8(${arg})`;
       }
     }
+    // std/avr: serialWrite(data) — the C function takes (ptr, len); a String
+    // goes through the PROGMEM-safe helper (AVR literals live in flash). (#326)
+    if (callee.kind === 'Ident' && callee.name === 'serialWrite') {
+      const sym = ctx.lookup('serialWrite');
+      if (sym?.funcName === 'tsc_avr_serial_write') {
+        ctx._lastSuppressConst = true;
+        const argNode = args[0]?.expr;
+        const t = argNode ? ctx.inferType(argNode) : null;
+        const argC = argNode ? ctx.exprToC(argNode, lines, depth) : 'STR_LIT("")';
+        if (t === 'String') return `tsc_avr_serial_write_str(${argC})`;
+        if (t && t.startsWith('Array_u8')) return `tsc_avr_serial_write((${argC}).data, (${argC}).length)`;
+        return `tsc_avr_serial_write(${argC})`;
+      }
+    }
 
     // drop(x) в†’ T_drop(x) for pool types
     if (callee.kind === 'Ident' && callee.name === 'drop') {
