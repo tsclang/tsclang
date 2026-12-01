@@ -1,0 +1,2 @@
+const s: string = "wasm log";
+console.log(s);

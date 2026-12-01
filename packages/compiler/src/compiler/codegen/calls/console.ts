@@ -10,7 +10,19 @@ import { escapeCString } from '../expr/literals.js';
 // two non-literal args the separator is tsc_out_ch(' '). This keeps the
 // generated C printf-free (byte streams work on every target) while stdout
 // stays byte-identical with the old printf emission.
+
+// Known console methods (#328, PLAN-IO phase 5): anything else is a typo that
+// used to degrade into a silent log call. info is a documented alias of log
+// (same output stream, same formatting).
+const _KNOWN_CONSOLE_METHODS = new Set([
+  'log', 'info', 'warn', 'error', 'debug', 'trace',
+  'time', 'timeEnd', 'timeLog', 'bind', 'bindErr',
+]);
+
 export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[], lines: string[], depth: number) {
+    if (!_KNOWN_CONSOLE_METHODS.has(method)) {
+      throw ctx.errorCode('E416', null, { detail: `unknown console method 'console.${method}()'` });
+    }
     // console.bind(w) / console.bindErr(w) (#327, PLAN-IO L2 retarget): point
     // the console at a Writer. process.stdout/stderr bind through the static-
     // storage accessors (tsc_console_bind keeps the pointer); a named Writer
@@ -47,6 +59,13 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
     if (method === 'timeEnd') {
       const label = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : 'STR_LIT("default")';
       return `tsc_console_time_end(${label})`;
+    }
+    if (method === 'timeLog') {
+      // tsc_console_time_log exists in runtime.h since the timers landed; the
+      // codegen used to fall through to the print path and silently log the
+      // label text instead of the elapsed time (#328).
+      const label = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : 'STR_LIT("default")';
+      return `tsc_console_time_log(${label})`;
     }
     if (method === 'trace') {
       if (ctx._cap('os') === false || ctx._isWasmBare()) {
@@ -369,6 +388,18 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
       if (enumDef?.isEnum) {
         pushCall(`${pfx}i32((int32_t)${cexpr})`);
         return;
+      }
+      // Composite values (arrays, class instances, interfaces) have no
+      // printable form: the old fallback emitted tsc_out_i32((int32_t)(expr))
+      // on a struct, which is not valid C (#328). JS-style object printing is
+      // future work (PLAN-IO 8.5) — print fields or elements individually.
+      if (ctype && (ctype.startsWith('Array_') || ctx.classes.has(ctype) || ctx.interfaces.has(ctype))) {
+        const _arrTsName = (ct: string): string =>
+          ct.startsWith('Array_')
+            ? `${_arrTsName(ct.slice(6))}[]`
+            : ctx.ctypeToTsName(ctx._arrIdentToCType(ct) ?? ct);
+        const tsName = ctype.startsWith('Array_') ? _arrTsName(ctype) : ctx.ctypeToTsName(ctype);
+        throw ctx.errorCode('E416', expr, { detail: `console.${method}() cannot print a composite value of type '${tsName}': print its fields or elements individually` });
       }
       if (ctx._cap('bits') < 32) { pushCall(`${pfx}i32((int32_t)(${cexpr}))`); }
       else { pushCall(`${pfx}i32(${cexpr})`); }

@@ -16,26 +16,49 @@
 // No libuv (no POSIX event loop on WASM)
 #define TSC_NO_LIBUV 1
 
-// JS import: wasm_log(ptr, len) — implemented in JS glue
+// JS import: wasm_log(ptr, len) — implemented in JS glue. Outside a real
+// wasm link (the runner's gcc compile-check, #328) the import has no JS side
+// to bind, so the same header ships host stubs — the real-vs-stub pattern
+// runtime headers use elsewhere (#326): one file, branch by compiler.
+#if defined(__wasm__) || defined(__EMSCRIPTEN__)
 __attribute__((import_module("env"), import_name("log")))
 void _wasm_log(const char *ptr, int32_t len);
+#else
+#include <stdio.h>
+#include <time.h>
+static inline void _wasm_log(const char *ptr, int32_t len) {
+    fwrite(ptr, 1, (size_t)len, stdout);
+}
+#endif
 
 static inline void tsc_wasm_puts(const char *s) {
     _wasm_log(s, (int32_t)strlen(s));
 }
 #define tsc_log(s)  tsc_wasm_puts(s)
 
-// String type: heap-backed (wasm linear memory has malloc)
-typedef struct { char *ptr; int32_t len; int32_t cap; } String;
+// String type: heap-backed (wasm linear memory has malloc). Canonical shape
+// {data, length, capacity, _refcount} shared with runtime.h (#328): the old
+// {ptr, len, cap} made compiler-emitted STR_LIT/tsc_string_release invalid C.
+typedef struct {
+    const char *data;
+    size_t      length;
+    size_t      capacity;   /* 0 = rodata (literal), >0 = heap */
+    uint32_t   *_refcount;  /* NULL for rodata, heap counter for ARC */
+} String;
 
-static inline String tsc_str_from(const char *lit) {
-    int32_t n = (int32_t)strlen(lit);
-    char *p = (char *)malloc((size_t)(n + 1));
-    if (!p) { tsc_log("panic[E403]: out of memory"); __builtin_trap(); }
-    memcpy(p, lit, (size_t)(n + 1));
-    return (String){ .ptr = p, .len = n, .cap = n };
+#define STR_LIT(s) ((String){ .data = (s), .length = sizeof(s) - 1, .capacity = 0, ._refcount = NULL })
+#define STR_LIT_RUNTIME(s) ((String){ .data = (s), .length = strlen(s), .capacity = 0, ._refcount = NULL })
+
+static inline void tsc_string_retain(String s) {
+    if (s._refcount) (*s._refcount)++;
 }
-static inline void tsc_str_free(String *s) { free(s->ptr); s->ptr = 0; s->len = s->cap = 0; }
+static inline void tsc_string_release(String s) {
+    if (s._refcount) {
+        if (--(*s._refcount) == 0) { free(s._refcount); free((void *)s.data); }
+    } else if (s.capacity > 0) {
+        free((void *)s.data);
+    }
+}
 
 // Panic/throw → wasm trap (unreachable instruction)
 __attribute__((noreturn)) static inline void tsc_throw(const char *code, const char *msg) { tsc_log(code); tsc_log(msg); __builtin_trap(); }
@@ -74,9 +97,14 @@ static inline int32_t tsc_random_range_i32(TscRandom *r, int32_t lo, int32_t hi)
     return lo + (int32_t)(_tsc_xorshift64(&r->state) % (uint32_t)(hi - lo));
 }
 
-// JS import: random_seed() — returns uint64_t seed from Math.random()
+// JS import: random_seed() — returns uint64_t seed from Math.random().
+// Host stub (non-wasm compile-check): fixed non-zero seed.
+#if defined(__wasm__) || defined(__EMSCRIPTEN__)
 __attribute__((import_module("env"), import_name("random_seed")))
 uint64_t _wasm_random_seed(void);
+#else
+static inline uint64_t _wasm_random_seed(void) { return UINT64_C(0x9E3779B97F4A7C15); }
+#endif
 static inline TscRandom tsc_random_default(void) {
     uint64_t seed = _wasm_random_seed();
     if (seed == 0) seed = 1;
@@ -85,9 +113,14 @@ static inline TscRandom tsc_random_default(void) {
 
 // -------------------------------------------------------------------------
 // console.time / console.timeEnd via JS performance.now()
+// Host stub (non-wasm compile-check): process CPU time in ms.
 // -------------------------------------------------------------------------
+#if defined(__wasm__) || defined(__EMSCRIPTEN__)
 __attribute__((import_module("env"), import_name("time_now")))
 double _wasm_time_now(void);
+#else
+static inline double _wasm_time_now(void) { return (double)clock() * 1000.0 / (double)CLOCKS_PER_SEC; }
+#endif
 
 #define TSC_MAX_TIMERS 8
 static struct { const char *label; double start; } _tsc_timers[TSC_MAX_TIMERS];
@@ -197,7 +230,7 @@ static inline void _tsc_werr(const void *buf, size_t len) {
 
 static inline void tsc_out_str(const char *s) { _tsc_wout(s, strlen(s)); }
 static inline void tsc_out_mem(const uint8_t *buf, size_t len) { _tsc_wout(buf, len); }
-static inline void tsc_out_string(String s) { _tsc_wout(s.ptr, (size_t)s.len); }
+static inline void tsc_out_string(String s) { _tsc_wout(s.data, s.length); }
 static inline void tsc_out_ch(char c) { _tsc_wout(&c, 1); }
 static inline void tsc_out_bool(bool b) { _tsc_wout(b ? "true" : "false", (size_t)(b ? 4 : 5)); }
 static inline void tsc_out_i32(int32_t v) { char b[12]; snprintf(b, sizeof(b), "%d", v); _tsc_wout(b, strlen(b)); }
@@ -211,7 +244,7 @@ static inline void tsc_out_dec(int64_t raw, int32_t scale, int32_t decimals) {
 }
 static inline void tsc_err_str(const char *s) { _tsc_werr(s, strlen(s)); }
 static inline void tsc_err_mem(const uint8_t *buf, size_t len) { _tsc_werr(buf, len); }
-static inline void tsc_err_string(String s) { _tsc_werr(s.ptr, (size_t)s.len); }
+static inline void tsc_err_string(String s) { _tsc_werr(s.data, s.length); }
 static inline void tsc_err_ch(char c) { _tsc_werr(&c, 1); }
 static inline void tsc_err_bool(bool b) { _tsc_werr(b ? "true" : "false", (size_t)(b ? 4 : 5)); }
 static inline void tsc_err_i32(int32_t v) { char b[12]; snprintf(b, sizeof(b), "%d", v); _tsc_werr(b, strlen(b)); }

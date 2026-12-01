@@ -113,6 +113,7 @@ typedef struct { TscError _base; int32_t code; } NetworkError;
 ```typescript
 // console — все платформы
 console.log("hello")
+console.info("info")    // alias log: тот же поток вывода и форматирование
 console.error("error")
 console.warn("warning")
 console.debug("debug")
@@ -136,10 +137,11 @@ performance.mark("end")
 const entry = performance.measure("my-work", "start", "end")
 // entry: { name: string, duration: number, startTime: number }
 
-// console.time / timeEnd — удобный сахар над performance.mark/measure
+// console.time / timeLog / timeEnd — удобный сахар над performance.mark/measure
 console.time("parse")
 parseData(buf)
-console.timeEnd("parse")    // выводит в stderr: "parse: 12.3ms"
+console.timeLog("parse")    // выводит в stderr: "parse: 5.1ms" — таймер продолжает идти
+console.timeEnd("parse")    // выводит в stderr: "parse: 12.3ms" — закрывает таймер
 
 // console.trace — упрощённый трейс, только desktop
 console.trace("reached here")   // выводит: "reached here (__FILE__:__LINE__)"
@@ -158,8 +160,13 @@ process.env    // env API: .get(key), .has(key) — не Map, итерация �
 | Тип `x` | Вывод |
 |---------|-------|
 | closure / function | `null`, если `fn == NULL` (zero-value); иначе `[Function]` |
+| массив, экземпляр класса, интерфейс | ❌ compile error `E416` — у композитных значений нет печатной формы; выводите поля/элементы по отдельности |
 
-**Компиляция** (PLAN-IO.md L2): `console.*` не использует `printf` — кодген эмитит типизированное семейство `tsc_out_str/_string/_ch/_bool/_i32/_u32/_i64/_u64/_f64/_dec` (для `console.error`/`warn` — зеркальное `tsc_err_*`), которое пишет в глобальный `Writer*`-синк платформы (desktop — stdout/stderr, AVR — UART, wasm — env.log). Соседние литеральные куски мержатся в один вызов; завершающий `\n` вливается в последний литерал. Ретаргет из кода на TSC — `console.bind(writer)` / `console.bindErr(writer)` ( Writer из `std/io`; `null` возвращает дефолтный транспорт платформы); stdout байт-в-байт совместим с прежним `printf`-выводом.
+Полный список методов `console`: `log`, `info` (alias `log`), `warn`, `error`, `debug`, `trace`, `time`, `timeLog`, `timeEnd`, `bind`, `bindErr`. Вызов любого другого метода (`console.foo()`) — compile error `E416`: опечатка не должна молча деградировать в лог (#328).
+
+**Компиляция** (PLAN-IO.md L2): `console.*` не использует `printf` — кодген эмитит типизированное семейство `tsc_out_str/_string/_ch/_bool/_i32/_u32/_i64/_u64/_f64/_dec` (для `console.error`/`warn` — зеркальное `tsc_err_*`), которое пишет в глобальный `Writer*`-синк платформы (desktop — stdout/stderr, AVR — UART, wasm — env.log). `console.time/timeLog/timeEnd(label)` → `tsc_console_time/_log/_end(STR_LIT(label))`. Соседние литеральные куски мержатся в один вызов; завершающий `\n` вливается в последний литерал. Ретаргет из кода на TSC — `console.bind(writer)` / `console.bindErr(writer)` ( Writer из `std/io`; `null` возвращает дефолтный транспорт платформы); stdout байт-в-байт совместим с прежним `printf`-выводом.
+
+На **wasm** `String` — каноническая форма `{data, length, capacity, _refcount}` (как в `runtime.h`), литералы — `STR_LIT(...)`; JS-импорты (`env.log`, `random_seed`, `time_now`) под не-wasm компиляцией (host compile-check раннера) заменяются стабами в том же `runtime_wasm.h` (#328).
 
 Недоступно на embedded (требует OS):
 - `process.argv`, `process.exit`, `process.env`

@@ -1,0 +1,2 @@
+unknown console method 'console.foo()'
+error[E416]
