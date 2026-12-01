@@ -13,8 +13,10 @@ int main(void) {
     for (size_t _i_0 = 0; _i_0 < _ent_0.length; _i_0++) {
         const int32_t a = _ent_0.data[_i_0]._0;
         const int32_t b = _ent_0.data[_i_0]._1;
-        printf("%d\n", a);
-        printf("%d\n", b);
+        tsc_out_i32(a);
+        tsc_out_ch('\n');
+        tsc_out_i32(b);
+        tsc_out_ch('\n');
     }
     return 0;
 }

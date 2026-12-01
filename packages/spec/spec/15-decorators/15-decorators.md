@@ -729,9 +729,9 @@ greet(name: string): string { ... }
 ```c
 // Внутренний: @log
 static char* MyService_greet__log(MyService* self, const char* name) {
-    printf("[greet] called\n");
+    tsc_out_str("[greet] called\n");
     char* _r = MyService_greet__body(self, name);
-    printf("[greet] done\n");
+    tsc_out_str("[greet] done\n");
     return _r;
 }
 
@@ -745,7 +745,9 @@ static char* MyService_greet__guard(MyService* self, const char* name) {
 char* MyService_greet(MyService* self, const char* name) {
     double _start = tsc_performance_now();
     char* _r = MyService_greet__guard(self, name);
-    printf("[greet] took %.2fms\n", tsc_performance_now() - _start);
+    tsc_out_str("[greet] took ");
+    tsc_out_f64((double)(tsc_performance_now() - _start));
+    tsc_out_str("ms\n");
     return _r;
 }
 
@@ -801,11 +803,11 @@ class MyService {
 
 ```c
 char* MyService_greet(MyService* self, const char* name) {
-    printf("[greet] called\n");
+    tsc_out_str("[greet] called\n");
 
     char* _result = tsc_sprintf("Hello %s", name);
 
-    printf("[greet] done\n");
+    tsc_out_str("[greet] done\n");
     return _result;
 }
 ```
@@ -842,7 +844,9 @@ int DataService_fetchData_tick(DataService_fetchData_SM* sm, const char* url) {
             sm->state = 2;
             // fall through
         case 2:  // STATE_DONE — after()
-            printf("[fetchData] took %.2fms\n", tsc_performance_now() - sm->start);
+            tsc_out_str("[fetchData] took ");
+            tsc_out_f64((double)(tsc_performance_now() - sm->start));
+            tsc_out_str("ms\n");
             return TSC_DONE;
     }
 }

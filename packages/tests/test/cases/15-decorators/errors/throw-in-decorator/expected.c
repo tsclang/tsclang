@@ -17,6 +17,7 @@ static int32_t Math_sqrt(const Math *self, int32_t x) {
 int main(void) {
     TSC_INIT();
     Math m = {0};
-    printf("%d\n", Math_sqrt(&m, -1));
+    tsc_out_i32(Math_sqrt(&m, -1));
+    tsc_out_ch('\n');
     return 0;
 }

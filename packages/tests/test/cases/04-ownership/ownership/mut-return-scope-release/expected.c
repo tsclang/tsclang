@@ -13,9 +13,11 @@ int main(void) {
     {
         Box *m = getMut_mut_Box(&box);
         m->x = 10;
-        printf("%d\n", m->x);
+        tsc_out_i32(m->x);
+        tsc_out_ch('\n');
     }
     box.x = 99;
-    printf("%d\n", box.x);
+    tsc_out_i32(box.x);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -8,7 +8,8 @@ Result_i32_IOError risky(void) {
 }
 
 void foo_i32(int32_t x) {
-    printf("%d\n", x);
+    tsc_out_i32(x);
+    tsc_out_ch('\n');
 }
 
 void caller(void) {

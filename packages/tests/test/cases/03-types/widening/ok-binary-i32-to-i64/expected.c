@@ -3,6 +3,7 @@
 int main(void) {
     TSC_INIT();
     int64_t x = 5LL + 3LL;
-    printf("%lld\n", (long long)x);
+    tsc_out_i64(x);
+    tsc_out_ch('\n');
     return 0;
 }

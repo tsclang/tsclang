@@ -13,6 +13,7 @@ int main(void) {
     Box b2 = {0};
     b2.x = 20;
     const Box *r = pick_ref_Box_ref_Box_bool(&b1, &b2, true);
-    printf("%d\n", r->x);
+    tsc_out_i32(r->x);
+    tsc_out_ch('\n');
     return 0;
 }

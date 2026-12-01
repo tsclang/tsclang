@@ -33,6 +33,7 @@ int32_t _tsc_main(void) {
 
 int main(void) {
     TSC_INIT();
-    printf("%d\n", _tsc_main());
+    tsc_out_i32(_tsc_main());
+    tsc_out_ch('\n');
     return _tsc_main();
 }

@@ -13,10 +13,10 @@ int main(void) {
     }
     Data *strong = tsc_weak_upgrade(w);
     if (strong != NULL) {
-        printf("BUG\n");
+        tsc_out_str("BUG\n");
         tsc_arc_release(strong);
     } else {
-        printf("safe\n");
+        tsc_out_str("safe\n");
     }
     tsc_weak_release(w);
     return 0;

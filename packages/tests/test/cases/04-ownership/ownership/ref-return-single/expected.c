@@ -11,6 +11,7 @@ int main(void) {
     Box box = {0};
     box.x = 42;
     const Box *r = getRef_ref_Box(&box);
-    printf("%d\n", r->x);
+    tsc_out_i32(r->x);
+    tsc_out_ch('\n');
     return 0;
 }

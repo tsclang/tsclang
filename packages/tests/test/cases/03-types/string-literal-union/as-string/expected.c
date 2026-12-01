@@ -7,7 +7,8 @@ int main(void) {
     TSC_INIT();
     const Dir d = Dir_south;
     const String s = STR_LIT_RUNTIME(Dir_values[(int)d]);
-    printf("%s\n", s.data);
+    tsc_out_string(s);
+    tsc_out_ch('\n');
     tsc_string_release(s);
     return 0;
 }

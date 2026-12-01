@@ -5,7 +5,7 @@ int main(void) {
     int32_t x = 99;
     switch (x) {
         case 1:
-            printf("one\n");
+            tsc_out_str("one\n");
             break;
     }
     return 0;

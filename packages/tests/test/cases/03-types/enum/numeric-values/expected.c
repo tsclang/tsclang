@@ -7,7 +7,9 @@ static const char *Dir_names[] = { "North", "South", "East", "West" };
 int main(void) {
     TSC_INIT();
     const Dir *vals = Dir_values;
-    printf("%d\n", (int)vals[0]);
-    printf("%d\n", (int)vals[3]);
+    tsc_out_i32((int32_t)vals[0]);
+    tsc_out_ch('\n');
+    tsc_out_i32((int32_t)vals[3]);
+    tsc_out_ch('\n');
     return 0;
 }

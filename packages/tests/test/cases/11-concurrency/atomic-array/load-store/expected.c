@@ -11,8 +11,10 @@ int main(void) {
     atomic_store_explicit(&arr.data[2], 30, memory_order_release);
     const int32_t a = atomic_load_explicit(&arr.data[0], memory_order_acquire);
     const int32_t b = atomic_load_explicit(&arr.data[1], memory_order_acquire);
-    printf("%d\n", a);
-    printf("%d\n", b);
+    tsc_out_i32(a);
+    tsc_out_ch('\n');
+    tsc_out_i32(b);
+    tsc_out_ch('\n');
     free(arr.data);
     return 0;
 }

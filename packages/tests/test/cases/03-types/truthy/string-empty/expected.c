@@ -4,9 +4,9 @@ int main(void) {
     TSC_INIT();
     String s = STR_LIT("");
     if (s.length > 0) {
-        printf("yes\n");
+        tsc_out_str("yes\n");
     } else {
-        printf("no\n");
+        tsc_out_str("no\n");
     }
     tsc_string_release(s);
     return 0;

@@ -18,9 +18,11 @@ int main(void) {
         String *_vals_0_data[] = {&n.first, &n.last};
         Array_ref_string _vals_0 = {.data = _vals_0_data, .length = 2, .capacity = 2};
         const Array_ref_string vals = _vals_0;
-        printf("%zu\n", vals.length);
+        tsc_out_u64((uint64_t)vals.length);
+        tsc_out_ch('\n');
     }
-    printf("%s\n", n.first.data);
+    tsc_out_string(n.first);
+    tsc_out_ch('\n');
     Names_free(&n);
     return 0;
 }

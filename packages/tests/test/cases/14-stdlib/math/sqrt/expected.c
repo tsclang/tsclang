@@ -3,6 +3,7 @@
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_dtoa((double)(sqrt(9.0))));
+    tsc_out_f64((double)(sqrt(9.0)));
+    tsc_out_ch('\n');
     return 0;
 }

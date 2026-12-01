@@ -43,6 +43,7 @@ int main(void) {
     TSC_INIT();
     Result_i32_TscError _res_2 = makeSum();
     if (!_res_2.ok) { tsc_panic("E409", _res_2.error.message); }
-    printf("%d\n", _res_2.value);
+    tsc_out_i32(_res_2.value);
+    tsc_out_ch('\n');
     return 0;
 }

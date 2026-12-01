@@ -28,6 +28,7 @@ int main(void) {
     TSC_INIT();
     Wrapper _chain_0 = Wrapper_new(3, 4);
     Pair _chain_1 = Wrapper_getPair(&_chain_0);
-    printf("%d\n", Pair_sum(&_chain_1));
+    tsc_out_i32(Pair_sum(&_chain_1));
+    tsc_out_ch('\n');
     return 0;
 }

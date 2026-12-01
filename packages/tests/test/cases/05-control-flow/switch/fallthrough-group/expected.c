@@ -6,10 +6,10 @@ int main(void) {
     switch (x) {
         case 1:
         case 2:
-            printf("one-or-two\n");
+            tsc_out_str("one-or-two\n");
             break;
         default:
-            printf("other\n");
+            tsc_out_str("other\n");
     }
     return 0;
 }

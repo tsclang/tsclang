@@ -8,8 +8,10 @@ int main(void) {
     for (size_t _i_0 = 0; _i_0 < m.size; _i_0++) {
         const String k = m._keys[_i_0];
         const int32_t v = m._vals[_i_0];
-        printf("%s\n", k.data);
-        printf("%d\n", v);
+        tsc_out_string(k);
+        tsc_out_ch('\n');
+        tsc_out_i32(v);
+        tsc_out_ch('\n');
     }
     return 0;
 }

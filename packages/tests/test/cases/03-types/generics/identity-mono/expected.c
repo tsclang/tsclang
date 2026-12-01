@@ -11,7 +11,9 @@ String identity_string(String x) {
 
 int main(void) {
     TSC_INIT();
-    printf("%d\n", identity_i32(42));
-    printf("%s\n", identity_string(STR_LIT("hi")).data);
+    tsc_out_i32(identity_i32(42));
+    tsc_out_ch('\n');
+    tsc_out_string(identity_string(STR_LIT("hi")));
+    tsc_out_ch('\n');
     return 0;
 }

@@ -12,7 +12,8 @@ static void Minimal_free(Minimal *self) {
 int main(void) {
     TSC_INIT();
     Minimal u = { .name = STR_LIT("X"), .role = STR_LIT("admin") };
-    printf("%s\n", u.role.data);
+    tsc_out_string(u.role);
+    tsc_out_ch('\n');
     Minimal_free(&u);
     return 0;
 }

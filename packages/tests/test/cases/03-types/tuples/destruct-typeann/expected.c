@@ -12,7 +12,9 @@ int main(void) {
     const int32_t a = getPair()._0;
     const String b = getPair()._1;
     tsc_string_retain(b);
-    printf("%d\n", a);
-    printf("%s\n", b.data);
+    tsc_out_i32(a);
+    tsc_out_ch('\n');
+    tsc_out_string(b);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -5,6 +5,7 @@ int main(void) {
     bool a = true;
     bool b = false;
     a &= b;
-    printf("%s\n", (a) ? "true" : "false");
+    tsc_out_bool(a);
+    tsc_out_ch('\n');
     return 0;
 }

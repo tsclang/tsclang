@@ -11,7 +11,8 @@ static void RequiredUser_free(RequiredUser *self) {
 int main(void) {
     TSC_INIT();
     RequiredUser u = { .name = STR_LIT("Alice"), .age = 30 };
-    printf("%d\n", u.age);
+    tsc_out_i32(u.age);
+    tsc_out_ch('\n');
     RequiredUser_free(&u);
     return 0;
 }

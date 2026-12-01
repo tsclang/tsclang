@@ -12,8 +12,8 @@ int main(void) {
     Result_void_AppError _res_0 = ok_fn();
     if (!_res_0.ok) {
         (void)_res_0.error;
-        printf("error\n");
+        tsc_out_str("error\n");
     }
-    printf("done\n");
+    tsc_out_str("done\n");
     return 0;
 }

@@ -51,7 +51,8 @@ int main(void) {
     TSC_INIT();
     Result_i32_TscError _res_1 = _tsc_main();
     if (!_res_1.ok) { tsc_panic("E409", _res_1.error.message); }
-    printf("%d\n", _res_1.value);
+    tsc_out_i32(_res_1.value);
+    tsc_out_ch('\n');
     Result_i32_TscError _unwrap_main = _tsc_main();
     if (!_unwrap_main.ok) { tsc_panic("E409", _unwrap_main.error.message); }
     return _unwrap_main.value;

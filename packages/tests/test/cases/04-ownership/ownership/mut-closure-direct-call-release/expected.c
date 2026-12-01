@@ -20,7 +20,8 @@ int main(void) {
     *fn_env = (_closure_0_env){._hdr = {._refcount = 1, ._destroy = _closure_0_destroy}, .c = &c};
     tsc_closure fn = {.env = fn_env, .fn = (void*)_closure_0_fn};
     ((void (*)(void *))fn.fn)(fn.env);
-    printf("%d\n", c.count);
+    tsc_out_i32(c.count);
+    tsc_out_ch('\n');
     tsc_env_release(fn_env);
     return 0;
 }

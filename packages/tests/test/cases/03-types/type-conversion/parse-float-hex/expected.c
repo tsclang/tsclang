@@ -7,8 +7,11 @@ int main(void) {
     opt_f64 x = tsc_parse_float(STR_LIT("0xFF"));
     opt_f64 y = tsc_parse_float(STR_LIT("0b1010"));
     opt_f64 z = tsc_parse_float(STR_LIT("0o77"));
-    printf("%s\n", tsc_dtoa((double)(x.value)));
-    printf("%s\n", tsc_dtoa((double)(y.value)));
-    printf("%s\n", tsc_dtoa((double)(z.value)));
+    tsc_out_f64((double)(x.value));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(y.value));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(z.value));
+    tsc_out_ch('\n');
     return 0;
 }

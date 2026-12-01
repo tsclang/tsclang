@@ -42,6 +42,7 @@ int main(void) {
     int32_t _arr_data_1[] = {1, 2, 3, 4};
     Array_i32 arr = (Array_i32){.data = _arr_data_1, .length = 4, .capacity = 4};
     int32_t result = sumScaled_Array_i32_i32(arr, 10);
-    printf("%d\n", result);
+    tsc_out_i32(result);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -7,6 +7,7 @@ int main(void) {
     int32_t _lit_0[] = {1, 2, 3};
     Array_i32 arr = {.data = _lit_0, .length = 3, .capacity = 3};
     const int32_t *r = &arr.data[0];
-    printf("%d\n", *r);
+    tsc_out_i32(*r);
+    tsc_out_ch('\n');
     return 0;
 }

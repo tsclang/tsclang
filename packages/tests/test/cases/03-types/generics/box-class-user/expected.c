@@ -27,6 +27,7 @@ int main(void) {
     TSC_INIT();
     Box_User b = Box_User_new(User_new(STR_LIT("Alice")));
     User _chain_0 = Box_User_get(&b);
-    printf("%s\n", User_greet(&_chain_0).data);
+    tsc_out_string(User_greet(&_chain_0));
+    tsc_out_ch('\n');
     return 0;
 }

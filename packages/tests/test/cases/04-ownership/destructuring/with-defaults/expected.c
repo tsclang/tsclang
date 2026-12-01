@@ -6,7 +6,9 @@ int main(void) {
     const double _obj_y = 0;
     const double x = _obj_x;
     const double y = (_obj_y != 0) ? _obj_y : 5;
-    printf("%s\n", tsc_dtoa((double)(x)));
-    printf("%s\n", tsc_dtoa((double)(y)));
+    tsc_out_f64((double)(x));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(y));
+    tsc_out_ch('\n');
     return 0;
 }

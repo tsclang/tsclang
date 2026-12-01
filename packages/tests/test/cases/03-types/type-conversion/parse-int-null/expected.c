@@ -7,7 +7,7 @@ int main(void) {
     const String s = STR_LIT("xyz");
     const opt_i32 n = tsc_try_parse_i32(s);
     if (!n.has_value) {
-        printf("null\n");
+        tsc_out_str("null\n");
     }
     tsc_string_release(s);
     return 0;

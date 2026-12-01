@@ -46,11 +46,13 @@ int main(void) {
     int32_t v = 42;
     tsc_array_push_tsc_unknown(&arr, tsc_unknown_from_i32(v));
     tsc_array_push_tsc_unknown(&arr, tsc_unknown_from_string(STR_LIT("world")));
-    printf("%zu\n", arr.length);
+    tsc_out_u64((uint64_t)arr.length);
+    tsc_out_ch('\n');
     for (size_t _i_0 = 0; _i_0 < arr.length; _i_0++) {
         const tsc_unknown x = arr.data[_i_0];
         if (x.type_id == 1) {
-            printf("%d\n", tsc_unknown_get_i32(&x));
+            tsc_out_i32(tsc_unknown_get_i32(&x));
+            tsc_out_ch('\n');
         }
     }
     tsc_array_free_tsc_unknown(&arr);

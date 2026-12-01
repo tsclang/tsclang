@@ -36,7 +36,8 @@ int main(void) {
     tsc_closure g = makeGreeter_string(STR_LIT("Hello, "));
     const tsc_closure g2 = g;
     tsc_env_retain(g2.env);
-    printf("%s\n", ((String (*)(void *, String))g2.fn)(g2.env, STR_LIT("World")).data);
+    tsc_out_string(((String (*)(void *, String))g2.fn)(g2.env, STR_LIT("World")));
+    tsc_out_ch('\n');
     tsc_env_release(g2.env);
     tsc_env_release(g.env);
     return 0;

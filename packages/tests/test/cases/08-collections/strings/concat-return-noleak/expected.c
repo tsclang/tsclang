@@ -9,6 +9,7 @@ String tag_i32(int32_t x) {
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tag_i32(42).data);
+    tsc_out_string(tag_i32(42));
+    tsc_out_ch('\n');
     return 0;
 }

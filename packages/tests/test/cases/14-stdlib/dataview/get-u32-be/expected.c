@@ -16,6 +16,7 @@ int main(void) {
     uint8_t *_p = (uint8_t*)&_dv_1;
     uint8_t *_s = (dv.data + dv.byte_offset + 0);
     _p[3] = _s[0]; _p[2] = _s[1]; _p[1] = _s[2]; _p[0] = _s[3];
-    printf("%u\n", (uint32_t)_dv_1);
+    tsc_out_u32((uint32_t)_dv_1);
+    tsc_out_ch('\n');
     return 0;
 }

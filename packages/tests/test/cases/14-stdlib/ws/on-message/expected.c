@@ -2,7 +2,8 @@
 #include "std/ws.h"
 
 static void _lambda_0_void(void *_env, String msg) {
-    printf("%s\n", msg.data);
+    tsc_out_string(msg);
+    tsc_out_ch('\n');
 }
 
 static void _lambda_0_void_adapter(String _p0) {

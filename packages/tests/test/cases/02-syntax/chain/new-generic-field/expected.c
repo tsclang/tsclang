@@ -10,6 +10,7 @@ static Box_i32 Box_i32_new(int32_t v) {
 
 int main(void) {
     TSC_INIT();
-    printf("%d\n", Box_i32_new(42).value);
+    tsc_out_i32(Box_i32_new(42).value);
+    tsc_out_ch('\n');
     return 0;
 }

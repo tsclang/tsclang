@@ -14,8 +14,11 @@ int main(void) {
     Array_string b = {.data = _lit_1, .length = 2, .capacity = 2};
     String _lit_2[] = {STR_LIT("a"), STR_LIT("c")};
     Array_string c = {.data = _lit_2, .length = 2, .capacity = 2};
-    printf("%s\n", (tsc_array_eq_string(a, b)) ? "true" : "false");
-    printf("%s\n", (tsc_array_eq_string(a, c)) ? "true" : "false");
-    printf("%s\n", (!tsc_array_eq_string(a, c)) ? "true" : "false");
+    tsc_out_bool(tsc_array_eq_string(a, b));
+    tsc_out_ch('\n');
+    tsc_out_bool(tsc_array_eq_string(a, c));
+    tsc_out_ch('\n');
+    tsc_out_bool(!tsc_array_eq_string(a, c));
+    tsc_out_ch('\n');
     return 0;
 }

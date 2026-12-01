@@ -7,7 +7,9 @@ int main(void) {
     int32_t _lit_0[] = {1, 2, 3, 4, 5};
     Array_i32 arr = {.data = _lit_0, .length = 5, .capacity = 5};
     tsc_array_resize_i32(&arr, 3, 0);
-    printf("%zu\n", arr.length);
-    printf("%d\n", arr.data[2]);
+    tsc_out_u64((uint64_t)arr.length);
+    tsc_out_ch('\n');
+    tsc_out_i32(arr.data[2]);
+    tsc_out_ch('\n');
     return 0;
 }

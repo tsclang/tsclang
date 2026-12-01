@@ -18,7 +18,9 @@ bool isEven_f64(double n) {
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", isEven_f64(10) ? "true" : "false");
-    printf("%s\n", isOdd_f64(7) ? "true" : "false");
+    tsc_out_bool(isEven_f64(10));
+    tsc_out_ch('\n');
+    tsc_out_bool(isOdd_f64(7));
+    tsc_out_ch('\n');
     return 0;
 }

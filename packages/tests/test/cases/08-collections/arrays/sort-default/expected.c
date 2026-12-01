@@ -7,7 +7,9 @@ int main(void) {
     int32_t _lit_0[] = {3, 1, 4, 1, 5};
     Array_i32 arr = {.data = _lit_0, .length = 5, .capacity = 5};
     tsc_array_sort_i32(&arr, NULL);
-    printf("%d\n", arr.data[0]);
-    printf("%d\n", arr.data[4]);
+    tsc_out_i32(arr.data[0]);
+    tsc_out_ch('\n');
+    tsc_out_i32(arr.data[4]);
+    tsc_out_ch('\n');
     return 0;
 }

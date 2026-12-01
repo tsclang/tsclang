@@ -159,6 +159,8 @@ process.env    // env API: .get(key), .has(key) — не Map, итерация �
 |---------|-------|
 | closure / function | `null`, если `fn == NULL` (zero-value); иначе `[Function]` |
 
+**Компиляция** (PLAN-IO.md L2): `console.*` не использует `printf` — кодген эмитит типизированное семейство `tsc_out_str/_string/_ch/_bool/_i32/_u32/_i64/_u64/_f64/_dec` (для `console.error`/`warn` — зеркальное `tsc_err_*`), которое пишет в глобальный `Writer*`-синк платформы (desktop — stdout/stderr, AVR — UART, wasm — env.log). Соседние литеральные куски мержатся в один вызов; завершающий `\n` вливается в последний литерал. Ретаргет — `tsc_console_bind(_err)(writer)` из кода на TSC недоступен (runtime-API для хоста); stdout байт-в-байт совместим с прежним `printf`-выводом.
+
 Недоступно на embedded (требует OS):
 - `process.*`
 - `std/threads`

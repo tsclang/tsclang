@@ -438,3 +438,19 @@ Spec: `09-errors/09-errors.md` → «Manual Result handling (assignment)».
 - Спека: 03-types/03-strings.md (раздел «Escape-последовательности (#307)»), 12-modules/12-modules.md (native = C-семантика эскейпов). CORPUS.md — раздел со всеми 20 кейсами.
 
 **Готча окружения (критично):** Git Bash этой машины схлопывает `\\`→`\` в heredoc ДАЖЕ с закавыченным 'EOF'; printf интерпретирует `\u`. НИКОГДА не писать бэкслеш-содержимое через bash heredoc/printf — только Write/Edit тулами или python c `chr(92)`.
+
+---
+
+## 21. #323/#324/#325 — I/O на потоках, фазы 1–2 (PLAN-IO.md)
+
+**Архитектура (PLAN-IO.md, 12 глав):** L0 байтовые потоки (`Writer`/`Reader` vtable) → L1 форматирование (tsc_dtoa/tsc_dec_dtoa) → L2 фасады (`console.*` → `tsc_out_*` → глобальный `Writer*`). Инвариант фазы 2: stdout/stderr байт-в-байт как у старого printf.
+
+**Фаза 1 (#324, fa9d4977):** `runtime.h` — семейство `tsc_out_{str,mem,string,ch,bool,i32,u32,i64,u64,f64,dec}` + зеркальные `tsc_err_*`, глобальные `tsc_console_out/err` (`Writer*`), `tsc_console_bind(_err)(w)` (NULL = дефолт); desktop lazy-init stdout/stderr, AVR — UART-константный, wasm `runtime_wasm.h` — env.log. stdlib-registry: `TSC_WRITER_DEFINED` guard. Смоук: `packages/tests/test/runtime-smoke.ts` (276/38 байт, bind).
+
+**Фаза 2 (#325):** `calls/console.ts` полностью переписан на pieces-модель: `Piece = {lit}|{call}`, мерж соседних литералов; пробел-сепараторы `console.log(a,b)` вливаются в литералы, между двумя не-литералами — `tsc_out_ch(' ')`; финальный `\n` — в последний литерал либо отдельный `tsc_out_ch('\n')`. Контракт consoleCall: N-1 кусков → `lines`, последний → return. `%` больше НЕ экранируется (printf ушёл). `void *` (Map/Set бокс малых значений в слоте) → `tsc_out_i32((int32_t)(uintptr_t)v)` — семантика старого variadic-printf сохранена. Декораторы (@log и др.) идут через тот же кодген → `tsc_out_str("before\n")`.
+
+- **regen.ts** (`packages/tests/test/regen.ts`): регенератор expected.c — walkDirs (input.tsc+expected.c+без expected.error, без input.sh/json), substring-фильтры как runner, `metaToOpts` из `test/lib/meta-opts.ts` (вынесен из runner.ts; profile-loader из cli/src). compileTsc из dist → сначала `pnpm build`. Полный реген фазы 2: 1325 updated / 320 unchanged / 0 failed.
+- **SelfCtx.promotedTypes (#325-фикс):** параметры/let внутри async poll-тела не имеют scope-символов (живут в state-struct, `exprToC(Ident)` подставляет `self->name` через `_selfCtx.promoted`) → `inferType` падал в `int32_t`-дефолт (маскировалось variadic-printf, печатало мусор). Фикс: `SelfCtx.promotedTypes: Map<name, ctype>` (async-emit из paramFields/bodyFields, generator из letFields) + Ident-ветка infer.ts читает карту при пустом lookup. Инлайн/promoted VarDecl определяют символы через `ctx.define` — но параметры так не ре-определяются, карта закрывает дыру.
+- **runtime_wasm.h готча:** НЕ держать static Writer-объекты с адресами колбэков, вызывающих `_wasm_log`, — безусловная эмиссия тянет импорт в линкер даже без console (роняла 16-tooling/wasm/basic на host-gcc). Дефолт `NULL` + inline-диспетчер в `_tsc_wout/_tsc_werr`: неиспользуемые static inline не эмитируются.
+- **Спека фазы 2:** примеры «скомпилированного C» с console-printf переведены на tsc_out_*: 03-strings-ownership (2), 10-async-ownership (1), 07-interfaces (vtable-narrowing → фактическая эмиссия), 06-closures (4 «// main:»), 04-primitives (1), 15-decorators (@log/@timing-примеры); 14-stdlib.md — раздел «Компиляция» console. printf остаётся юзер-API `std/libc` (Scalar-variadic) — это НЕ консоль.
+- Прогоны фазы 2: 02(161) 03+04(697) 05+06+07(249) 08+09(316) 10+11+12(159+1skip, +новый кейс 10-async/async-console/string-param-log) 13(204+4skip) 14(309+3skip) 15+16+book(76) = ~2071 green. Замеченные несоответствия (не блокер): opt-array-index путь consoleCall не кидал E201 для i64 (основные пути кидают); `readMeta` в runner.ts — мёртвый код.

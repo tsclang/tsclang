@@ -25,7 +25,8 @@ int main(void) {
     { void *_old_env_0 = f.env;
       f = makeCounter_f64(20);
       tsc_env_release(_old_env_0); }
-    printf("%s\n", tsc_dtoa((double)(((double (*)(void *))f.fn)(f.env))));
+    tsc_out_f64((double)(((double (*)(void *))f.fn)(f.env)));
+    tsc_out_ch('\n');
     tsc_env_release(f.env);
     return 0;
 }

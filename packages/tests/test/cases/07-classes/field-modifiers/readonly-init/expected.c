@@ -17,8 +17,10 @@ static void Config_free(Config *self) {
 int main(void) {
     TSC_INIT();
     Config c = Config_new(STR_LIT("localhost"), 8080);
-    printf("%s\n", c.host.data);
-    printf("%d\n", c.port);
+    tsc_out_string(c.host);
+    tsc_out_ch('\n');
+    tsc_out_i32(c.port);
+    tsc_out_ch('\n');
     Config_free(&c);
     return 0;
 }

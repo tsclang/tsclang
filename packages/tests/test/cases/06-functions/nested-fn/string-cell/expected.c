@@ -17,9 +17,11 @@ void _tsc_main(void) {
     *env = (_nested_0_env){._hdr = {._refcount = 1, ._destroy = _nested_0_env_destroy}};
     tsc_closure get = {.env = env, .fn = (void*)_nested_1_get};
     env->msg = STR_LIT("hi");
-    printf("%s\n", ((String (*)(void *))get.fn)(get.env).data);
+    tsc_out_string(((String (*)(void *))get.fn)(get.env));
+    tsc_out_ch('\n');
     { String _tsc_tmp = STR_LIT("ok"); tsc_string_release(env->msg); env->msg = _tsc_tmp; }
-    printf("%s\n", ((String (*)(void *))get.fn)(get.env).data);
+    tsc_out_string(((String (*)(void *))get.fn)(get.env));
+    tsc_out_ch('\n');
     tsc_env_release(env);
 }
 

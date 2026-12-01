@@ -9,10 +9,14 @@ int main(void) {
     const int32_t first = arr.data[0];
     Array_i32 rest = tsc_array_slice_i32(arr, 1, (int32_t)arr.length);
     tsc_array_push_i32(&rest, 6);
-    printf("%d\n", arr.data[0]);
-    printf("%zu\n", rest.length);
-    printf("%d\n", rest.data[3]);
-    printf("%d\n", rest.data[4]);
+    tsc_out_i32(arr.data[0]);
+    tsc_out_ch('\n');
+    tsc_out_u64((uint64_t)rest.length);
+    tsc_out_ch('\n');
+    tsc_out_i32(rest.data[3]);
+    tsc_out_ch('\n');
+    tsc_out_i32(rest.data[4]);
+    tsc_out_ch('\n');
     tsc_array_free_i32(&rest);
     return 0;
 }

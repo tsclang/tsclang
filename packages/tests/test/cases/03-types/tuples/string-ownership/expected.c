@@ -8,7 +8,8 @@ int main(void) {
     String s = pair._1;
     tsc_string_retain(s);
     memset(&pair._1, 0, sizeof(String));
-    printf("%s\n", s.data);
+    tsc_out_string(s);
+    tsc_out_ch('\n');
     tsc_string_release(s);
     return 0;
 }

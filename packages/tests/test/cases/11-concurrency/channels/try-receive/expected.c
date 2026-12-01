@@ -8,7 +8,7 @@ int main(void) {
     Channel_i32 ch = { ._inner = tsc_channel_create_i32(1) };
     opt_i32 r = tsc_channel_try_receive_i32(ch._inner);
     if (!r.has_value) {
-        printf("empty\n");
+        tsc_out_str("empty\n");
     }
     tsc_channel_release_i32(ch._inner);
     return 0;

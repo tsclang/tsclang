@@ -10,6 +10,7 @@ int32_t apply_fn_i32_i32_i32(tsc_closure f, int32_t x) {
 
 int main(void) {
     TSC_INIT();
-    printf("%d\n", apply_fn_i32_i32_i32((tsc_closure){.env = NULL, .fn = (void*)_lambda_0_f64}, 5));
+    tsc_out_i32(apply_fn_i32_i32_i32((tsc_closure){.env = NULL, .fn = (void*)_lambda_0_f64}, 5));
+    tsc_out_ch('\n');
     return 0;
 }

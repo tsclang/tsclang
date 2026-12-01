@@ -33,7 +33,8 @@ int main(void) {
     TSC_INIT();
     tsc_closure f = makeAdder_i32(5);
     const int32_t y = ((int32_t (*)(void *, int32_t))f.fn)(f.env, 3);
-    printf("%d\n", y);
+    tsc_out_i32(y);
+    tsc_out_ch('\n');
     tsc_env_release(f.env);
     return 0;
 }

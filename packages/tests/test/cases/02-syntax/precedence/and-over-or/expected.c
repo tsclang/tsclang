@@ -2,6 +2,7 @@
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", (true || false && false) ? "true" : "false");
+    tsc_out_bool(true || false && false);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -26,6 +26,12 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
           const innerIdent = sym.ctype.slice(4);
           return ctx._arrIdentToCType(innerIdent);
         }
+        // Promoted async/generator frame field: no scope symbol exists inside
+        // the poll/next body (the value lives in the state struct), so the
+        // frame field type is the truth.
+        if (!sym && ctx._selfCtx?.promotedTypes?.has(node.name)) {
+          return ctx._selfCtx.promotedTypes.get(node.name)!;
+        }
         return sym?.ctype ?? 'int32_t';
       }
       case 'Binary': {

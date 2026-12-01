@@ -15,7 +15,8 @@ void _tsc_main(void) {
     *env = (_nested_0_env){._hdr = {._refcount = 1, ._destroy = _nested_0_env_destroy}};
     tsc_closure addBase = {.env = env, .fn = (void*)_nested_1_addBase};
     env->base = 10;
-    printf("%d\n", ((int32_t (*)(void *, int32_t))addBase.fn)(addBase.env, 5));
+    tsc_out_i32(((int32_t (*)(void *, int32_t))addBase.fn)(addBase.env, 5));
+    tsc_out_ch('\n');
     tsc_env_release(env);
 }
 

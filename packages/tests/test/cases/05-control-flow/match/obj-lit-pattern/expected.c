@@ -17,6 +17,7 @@ int main(void) {
         area = a * b;
     }
     else { area = 0.0; }
-    printf("%s\n", tsc_dtoa((double)(area)));
+    tsc_out_f64((double)(area));
+    tsc_out_ch('\n');
     return 0;
 }

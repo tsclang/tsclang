@@ -1,7 +1,7 @@
 #include "runtime.h"
 
 void doSomething(void) {
-    printf("done\n");
+    tsc_out_str("done\n");
 }
 
 int main(void) {

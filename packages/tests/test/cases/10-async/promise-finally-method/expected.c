@@ -1,7 +1,7 @@
 #include "runtime.h"
 
 static void _lambda_0_void(void *_env) {
-    printf("done\n");
+    tsc_out_str("done\n");
 }
 
 static void _lambda_0_void_adapter(void) {
@@ -15,6 +15,7 @@ int main(void) {
     const Promise_i32 p = { ._done = true, ._result = 42, ._ok = true };
     _lambda_0_void_adapter();
     const Promise_i32 p2 = p;
-    printf("%d\n", p2._result);
+    tsc_out_i32(p2._result);
+    tsc_out_ch('\n');
     return 0;
 }

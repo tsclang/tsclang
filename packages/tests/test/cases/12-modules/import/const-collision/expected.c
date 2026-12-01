@@ -6,7 +6,9 @@ static const double b_MAX = 200.0;
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_dtoa((double)(a_MAX)));
-    printf("%s\n", tsc_dtoa((double)(b_MAX)));
+    tsc_out_f64((double)(a_MAX));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(b_MAX));
+    tsc_out_ch('\n');
     return 0;
 }

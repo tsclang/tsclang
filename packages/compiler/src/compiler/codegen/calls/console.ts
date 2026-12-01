@@ -1,6 +1,15 @@
 import type { Argument, Expression, Literal } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import { _guardResultValue } from '../types/helpers.js';
+import { escapeCString } from '../expr/literals.js';
+
+// Console emission (PLAN-IO.md phase 2, issue #325): console.log/error/warn/
+// debug args become a sequence of typed tsc_out_*/tsc_err_* calls instead of a
+// single printf. Adjacent literal pieces merge into one tsc_out_str —
+// including the space separators between args and the trailing \n; between
+// two non-literal args the separator is tsc_out_ch(' '). This keeps the
+// generated C printf-free (byte streams work on every target) while stdout
+// stays byte-identical with the old printf emission.
 export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[], lines: string[], depth: number) {
     if (method === 'time') {
       const label = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : 'STR_LIT("default")';
@@ -19,22 +28,38 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
     }
 
     const isErr = method === 'error' || method === 'warn' || method === 'debug';
+    const pfx = isErr ? 'tsc_err_' : 'tsc_out_';
+    const I = ' '.repeat(ctx.indent * depth);
 
-    if (args.length === 0) {
-      return isErr ? 'fprintf(stderr, "\\n")' : 'printf("\\n")';
-    }
+    type Piece = { lit: string } | { call: string };
+    const pieces: Piece[] = [];
+    let pendingSpace = false;
 
-    const fmtParts: string[] = [];
-    const fmtArgs: string[] = [];
-    let needSpace = false;
+    const consumeSpace = () => {
+      if (!pendingSpace) return;
+      const last = pieces[pieces.length - 1];
+      if (last && 'lit' in last) last.lit += ' ';
+      else pieces.push({ call: `${pfx}ch(' ')` });
+      pendingSpace = false;
+    };
+    const pushLit = (text: string) => {
+      consumeSpace();
+      const last = pieces[pieces.length - 1];
+      if (last && 'lit' in last) last.lit += text;
+      else pieces.push({ lit: text });
+    };
+    const pushCall = (code: string) => {
+      consumeSpace();
+      pieces.push({ call: code });
+    };
 
-    for (const arg of args) {
+    const processArg = (arg: Argument) => {
       const expr  = arg.expr;
       let ctype = ctx.inferType(expr);
 
       if (expr.kind === 'Literal' && expr.litType === 'string') {
-        fmtParts.push(expr.value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%'));
-        continue;
+        pushLit(escapeCString(expr.value));
+        return;
       }
 
       // Error handling rules apply uniformly in console.* args (#318): a bare
@@ -52,14 +77,14 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
           return [n];
         };
         const segments = flattenConcat(expr);
-        // Only flatten when every segment is a string literal (safe to merge into format string)
+        // Only flatten when every segment is a string literal (safe to merge into one write)
         if (segments.every((seg: Expression) => seg.kind === 'Literal' && (seg.litType === 'string' || seg.litType === 'char'))) {
-          let concatFmt = '';
+          let concatText = '';
           for (const seg of segments) {
-            concatFmt += (seg as Literal).value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%');
+            concatText += escapeCString((seg as Literal).value);
           }
-          fmtParts.push(concatFmt);
-          continue;
+          pushLit(concatText);
+          return;
         }
         // Mixed concat (e.g. "x=" + num): fall through to the general String path
         // which creates a temp variable and emits tsc_string_release
@@ -68,15 +93,14 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
       if (expr.kind === 'Typeof') {
         const _tofSym = expr.expr.kind === 'Ident' ? ctx.lookup(expr.expr.name) : null;
         const _tofCt = _tofSym?.ctype ?? ctx.inferType(expr.expr);
-        fmtParts.push(ctx.ctypeToTsName(_tofCt));
-        continue;
+        pushLit(escapeCString(ctx.ctypeToTsName(_tofCt)));
+        return;
       }
 
       if (ctx.isBareLiteralNumber(expr)) {
         const v = ctx.bareNumberValue(expr);
-        fmtParts.push('%s');
-        fmtArgs.push(`tsc_dtoa(${v})`);
-        continue;
+        pushCall(`${pfx}f64(${v})`);
+        return;
       }
 
       const cexpr = ctx.exprToC(expr, lines, depth);
@@ -92,249 +116,252 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
           return false;
         };
         if (hasTypedVar(expr)) {
-          if (ctx._cap('bits') < 32) { fmtParts.push('%ld'); fmtArgs.push(`(long)${cexpr}`); }
-          else { fmtParts.push('%d'); fmtArgs.push(cexpr); }
+          if (ctx._cap('bits') < 32) { pushCall(`${pfx}i32((int32_t)(${cexpr}))`); }
+          else { pushCall(`${pfx}i32(${cexpr})`); }
         } else {
-          fmtParts.push('%s');
-          fmtArgs.push(`tsc_dtoa((double)(${cexpr}))`);
+          pushCall(`${pfx}f64((double)(${cexpr}))`);
         }
-        continue;
+        return;
       }
 
       if (ctype?.endsWith(' *') && !ctype.startsWith('void') && !ctype.startsWith('const char')) {
         const sym = expr.kind === 'Ident' ? ctx.lookup(expr.name) : null;
         const derefType = sym?.derefType ?? ctype.replace(/^(const )?/, '').replace(/ \*$/, '');
         if (derefType === 'String') {
-          fmtParts.push('%s');
-          fmtArgs.push(`${cexpr}->data`);
+          pushCall(`${pfx}str(${cexpr}->data)`);
         } else if (derefType === 'double' || derefType === 'float') {
-          fmtParts.push('%s');
-          fmtArgs.push(`tsc_dtoa(*${cexpr})`);
+          pushCall(`${pfx}f64(*${cexpr})`);
         } else if (derefType === 'int64_t') {
           if (ctx._strictRules?.has('no-i64-print') || ctx._cap('bits') < 32) {
             throw ctx.errorCode('E201', expr);
           }
-          fmtParts.push('%lld');
-          fmtArgs.push(`(long long)*${cexpr}`);
+          pushCall(`${pfx}i64(*${cexpr})`);
         } else if (derefType === 'bool') {
-          fmtParts.push('%s');
-          fmtArgs.push(`*${cexpr} ? "true" : "false"`);
+          pushCall(`${pfx}bool(*${cexpr})`);
         } else {
-          if (ctx._cap('bits') < 32) { fmtParts.push('%ld'); fmtArgs.push(`(long)*${cexpr}`); }
-          else { fmtParts.push('%d'); fmtArgs.push(`*${cexpr}`); }
+          if (ctx._cap('bits') < 32) { pushCall(`${pfx}i32((int32_t)*${cexpr})`); }
+          else { pushCall(`${pfx}i32(*${cexpr})`); }
         }
-        continue;
+        return;
       }
 
       if (ctype === 'tsc_closure') {
         // Closure: zero-value {0} → fn == NULL → "null" (TS: undefined); otherwise "[Function]"
-        fmtParts.push('%s');
-        fmtArgs.push(`${cexpr}.fn ? "[Function]" : "null"`);
-        continue;
+        pushCall(`${pfx}str(${cexpr}.fn ? "[Function]" : "null")`);
+        return;
       }
 
       if (ctype === 'String') {
+        // Every allocator (heap included) goes through tsc_out_string: it is
+        // PROGMEM-aware on AVR and a plain vtable write elsewhere, so the old
+        // printf-flush + tsc_print_str split is gone.
         if (ctx._cap('allocator') !== 'heap') {
-          if (fmtParts.length > 0) {
-            fmtParts.push('');
-            const flushFmt = '"' + fmtParts.join(' ') + '"';
-            const flushArgs = fmtArgs.length > 0 ? [flushFmt, ...fmtArgs].join(', ') : flushFmt;
-            const I = ' '.repeat(ctx.indent * depth);
-            lines.push(`${I}${isErr ? 'fprintf(stderr, ' : 'printf('}${flushArgs});`);
-            fmtParts.length = 0;
-            fmtArgs.length = 0;
-          }
-          const I = ' '.repeat(ctx.indent * depth);
-          lines.push(`${I}tsc_print_str(${cexpr});`);
-          continue;
+          pushCall(`${pfx}string(${cexpr})`);
+          return;
         }
-        const strSym = expr.kind === 'Ident' ? ctx.lookup(expr.name) : null;
-        if (strSym?.isStringRef) {
-          fmtParts.push('%.*s');
-          fmtArgs.push(`(int)${cexpr}.length`, `${cexpr}.data`);
-        } else if (ctx._isHeapStringInit(expr)) {
+        if (ctx._isHeapStringInit(expr)) {
           const tmp = `_tmp_${ctx.tempCount++}`;
-          const I = ' '.repeat(ctx.indent * depth);
-          const cexprStr = cexpr;
-          lines.push(`${I}String ${tmp} = ${cexprStr};`);
+          lines.push(`${I}String ${tmp} = ${cexpr};`);
           ctx._pushPostStmtCleanup(`${I}tsc_string_release(${tmp});`);
-          fmtParts.push('%s');
-          fmtArgs.push(`${tmp}.data`);
+          pushCall(`${pfx}string(${tmp})`);
         } else {
-          fmtParts.push('%s');
-          fmtArgs.push(`${cexpr}.data`);
+          pushCall(`${pfx}string(${cexpr})`);
         }
-      } else if (ctype === 'const char *' || ctype === 'char *') {
-        fmtParts.push('%s');
-        fmtArgs.push(cexpr);
-      } else if (ctype === 'bool') {
-        fmtParts.push('%s');
-        const needsParens = expr.kind === 'Ident' || expr.kind === 'Member' || expr.kind === 'Unary' ||
-                            expr.kind === 'Binary' || expr.kind === 'Ternary' || expr.kind === 'Assign';
-        fmtArgs.push(`${needsParens ? `(${cexpr})` : cexpr} ? "true" : "false"`);
-      } else if (ctype === 'double') {
-        fmtParts.push('%s');
-        fmtArgs.push(`tsc_dtoa((double)(${cexpr}))`);
-      } else if (ctype === 'float') {
-        fmtParts.push('%s');
-        fmtArgs.push(`tsc_dtoa((double)${cexpr})`);
-      } else if (ctype === 'd8_t' || ctype === 'd16_t' || ctype === 'd32_t' || ctype === 'd64_t') {
-        fmtParts.push('%s');
+        return;
+      }
+
+      if (ctype === 'const char *' || ctype === 'char *') {
+        pushCall(`${pfx}str(${cexpr})`);
+        return;
+      }
+
+      if (ctype === 'bool') {
+        pushCall(`${pfx}bool(${cexpr})`);
+        return;
+      }
+
+      if (ctype === 'double') {
+        pushCall(`${pfx}f64((double)(${cexpr}))`);
+        return;
+      }
+      if (ctype === 'float') {
+        pushCall(`${pfx}f64((double)${cexpr})`);
+        return;
+      }
+
+      if (ctype === 'd8_t' || ctype === 'd16_t' || ctype === 'd32_t' || ctype === 'd64_t') {
         const decScales: Record<string, [number, number]> = {
           'd8_t': [100, 2], 'd16_t': [100, 2], 'd32_t': [10000, 4], 'd64_t': [100000000, 8],
         };
-        const [scale, dp] = decScales[ctype];
-        fmtArgs.push(`tsc_dec_dtoa((int64_t)(${cexpr}), ${scale}, ${dp})`);
-      } else if (ctype === 'int64_t') {
+        const [scale, dp] = decScales[ctype]!;
+        pushCall(`${pfx}dec((int64_t)(${cexpr}), ${scale}, ${dp})`);
+        return;
+      }
+
+      if (ctype === 'int64_t') {
         if (ctx._strictRules?.has('no-i64-print') || ctx._cap('bits') < 32) {
           throw ctx.errorCode('E201', expr);
         }
-        fmtParts.push('%lld');
-        fmtArgs.push(`(long long)${cexpr}`);
-      } else if (ctype === 'uint64_t') {
+        pushCall(`${pfx}i64(${cexpr})`);
+        return;
+      }
+      if (ctype === 'uint64_t') {
         if (ctx._strictRules?.has('no-i64-print') || ctx._cap('bits') < 32) {
           throw ctx.errorCode('E201', expr);
         }
-        fmtParts.push('%llu');
-        fmtArgs.push(`(unsigned long long)${cexpr}`);
-      } else if (ctype === 'uint8_t' || ctype === 'uint16_t') {
-        fmtParts.push('%u');
-        fmtArgs.push(`(unsigned)${cexpr}`);
-      } else if (ctype === 'uint32_t') {
-        if (ctx._cap('bits') < 32) { fmtParts.push('%lu'); fmtArgs.push(`(unsigned long)${cexpr}`); }
-        else { fmtParts.push('%u'); fmtArgs.push(cexpr); }
-      } else if (ctype === 'int8_t' || ctype === 'int16_t') {
-        fmtParts.push('%d');
-        fmtArgs.push(`(int)${cexpr}`);
-      } else if (ctype === 'char') {
-        fmtParts.push('%c');
-        fmtArgs.push(cexpr);
-      } else if (ctype === 'ptrdiff_t') {
+        pushCall(`${pfx}u64(${cexpr})`);
+        return;
+      }
+
+      if (ctype === 'uint8_t' || ctype === 'uint16_t') {
+        pushCall(`${pfx}u32((unsigned)${cexpr})`);
+        return;
+      }
+      if (ctype === 'uint32_t') {
+        pushCall(`${pfx}u32(${cexpr})`);
+        return;
+      }
+      if (ctype === 'int8_t' || ctype === 'int16_t') {
+        pushCall(`${pfx}i32((int32_t)${cexpr})`);
+        return;
+      }
+      if (ctype === 'char') {
+        pushCall(`${pfx}ch(${cexpr})`);
+        return;
+      }
+      if (ctype === 'ptrdiff_t') {
         // isize is pointer-sized: outside bits<32 targets it can exceed int32,
-        // so print via the 64-bit path (generic %d truncates, e.g. 4294967295 → -1)
-        if (ctx._cap('bits') < 32) { fmtParts.push('%d'); fmtArgs.push(`(int)${cexpr}`); }
-        else { fmtParts.push('%lld'); fmtArgs.push(`(long long)${cexpr}`); }
-      } else if (ctype === 'size_t') {
-        if (ctx._cap('bits') < 32) { fmtParts.push('%u'); fmtArgs.push(`(unsigned)${cexpr}`); }
-        else { fmtParts.push('%zu'); fmtArgs.push(cexpr); }
-      } else {
-        if (ctype.startsWith('opt_ref_')) {
-          const innerIdent = ctype.slice(8);
-          const innerCType = ctx._arrIdentToCType(innerIdent);
-          const sym2 = expr.kind === 'Ident' ? ctx.lookup(expr.name) : null;
-          if (sym2?.optIsNull) {
-            fmtParts.push('%s');
-            fmtArgs.push(`${cexpr}.has_value ? "some" : "null"`);
-          } else if (innerCType === 'String') {
-            fmtParts.push('%s');
-            fmtArgs.push(`${cexpr}.has_value ? ${cexpr}.value->data : "null"`);
-          } else if (innerCType === 'double' || innerCType === 'float') {
-            fmtParts.push('%s');
-            fmtArgs.push(`${cexpr}.has_value ? tsc_dtoa((double)(*${cexpr}.value)) : "null"`);
-          } else {
-            if (ctx._cap('bits') < 32) { fmtParts.push('%ld'); fmtArgs.push(`(long)(${cexpr}.has_value ? *${cexpr}.value : -1)`); }
-            else { fmtParts.push('%d'); fmtArgs.push(`${cexpr}.has_value ? *${cexpr}.value : -1`); }
-          }
-          continue;
+        // so print via the 64-bit path (a plain i32 truncates, e.g. 4294967295 → -1)
+        if (ctx._cap('bits') < 32) { pushCall(`${pfx}i32((int32_t)${cexpr})`); }
+        else { pushCall(`${pfx}i64((int64_t)${cexpr})`); }
+        return;
+      }
+      if (ctype === 'size_t') {
+        if (ctx._cap('bits') < 32) { pushCall(`${pfx}u32((uint32_t)${cexpr})`); }
+        else { pushCall(`${pfx}u64((uint64_t)${cexpr})`); }
+        return;
+      }
+      if (ctype === 'void *') {
+        // Map/Set runtimes box small values directly in the void* slot; the
+        // old printf("%d", v) printed that box. Keep the semantics with an
+        // explicit cast — a prototyped helper would not accept the pointer.
+        pushCall(`${pfx}i32((int32_t)(uintptr_t)${cexpr})`);
+        return;
+      }
+
+      if (ctype.startsWith('opt_ref_')) {
+        const innerIdent = ctype.slice(8);
+        const innerCType = ctx._arrIdentToCType(innerIdent);
+        const sym2 = expr.kind === 'Ident' ? ctx.lookup(expr.name) : null;
+        if (sym2?.optIsNull) {
+          pushCall(`${pfx}str(${cexpr}.has_value ? "some" : "null")`);
+        } else if (innerCType === 'String') {
+          pushCall(`${pfx}str(${cexpr}.has_value ? ${cexpr}.value->data : "null")`);
+        } else if (innerCType === 'double' || innerCType === 'float') {
+          pushCall(`${pfx}str(${cexpr}.has_value ? tsc_dtoa((double)(*${cexpr}.value)) : "null")`);
+        } else {
+          pushCall(`${pfx}i32((int32_t)(${cexpr}.has_value ? *${cexpr}.value : -1))`);
         }
-        if (ctype.startsWith('opt_')) {
-          const innerIdent = ctype.slice(4);
-          const ed = ctx.classes.get(innerIdent);
-          const sym2 = expr.kind === 'Ident' ? ctx.lookup(expr.name) : null;
-          const isNullLiteral = expr.kind === 'Literal' && expr.litType === 'null';
-          if (ed?.isEnum) {
-            fmtParts.push('%d');
-            fmtArgs.push(`${cexpr}.has_value ? (int)${cexpr}.value : -1`);
-          } else if (sym2?.optIsNull || isNullLiteral || (() => {
+        return;
+      }
+
+      if (ctype.startsWith('opt_')) {
+        const innerIdent = ctype.slice(4);
+        const ed = ctx.classes.get(innerIdent);
+        const sym2 = expr.kind === 'Ident' ? ctx.lookup(expr.name) : null;
+        const isNullLiteral = expr.kind === 'Literal' && expr.litType === 'null';
+        if (ed?.isEnum) {
+          pushCall(`${pfx}i32((int32_t)(${cexpr}.has_value ? ${cexpr}.value : -1))`);
+          return;
+        }
+        if (sym2?.optIsNull || isNullLiteral || (() => {
               if (expr.kind === 'Index' && expr.object.kind === 'Ident' && expr.index.kind === 'Literal') {
                 const tSym = ctx.lookup(expr.object.name);
                 return tSym?.nullOptFields?.has(`_${expr.index.value}`);
               }
               return false;
             })()) {
-            fmtParts.push('%s');
-            fmtArgs.push(`${cexpr}.has_value ? "some" : "null"`);
-          } else if (innerIdent === 'string') {
-            fmtParts.push('%s');
-            fmtArgs.push(`${cexpr}.has_value ? ${cexpr}.value.data : "null"`);
-          } else {
-            const innerCType = ctx._arrIdentToCType(innerIdent);
-            let valExpr = cexpr;
-            const isOptArrayIndex = expr.kind === 'Index' && (() => {
-              const objType = expr.object ? ctx.inferType(expr.object) : null;
-              return objType?.startsWith('Array_opt_');
-            })();
-            if (isOptArrayIndex) {
-              if (needSpace) { lines.push('printf(" ");'); needSpace = false; }
-              const tmp = `_v_${ctx.tempCount++}`;
-              lines.push(`${ctype} ${tmp} = ${cexpr};`);
-              let valFmt;
-              let valCast;
-              if (innerCType === 'double' || innerCType === 'float') { valFmt = '%s'; valCast = `tsc_dtoa((double)${tmp}.value)`; }
-              else if (innerCType === 'int64_t') { valFmt = '%lld'; valCast = `(long long)${tmp}.value`; }
-              else if (innerCType === 'uint8_t' || innerCType === 'uint16_t') { valFmt = '%u'; valCast = `(unsigned)${tmp}.value`; }
-              else if (ctx._cap('bits') < 32) { valFmt = '%ld'; valCast = `(long)${tmp}.value`; }
-              else { valFmt = '%d'; valCast = `${tmp}.value`; }
-              if (fmtParts.length > 0) {
-                const prevFmt = '"' + fmtParts.join(' ') + ' "';
-                if (fmtArgs.length === 0) lines.push(isErr ? `fprintf(stderr, ${prevFmt});` : `printf(${prevFmt});`);
-                else lines.push(isErr ? `fprintf(stderr, ${prevFmt}, ${fmtArgs.join(', ')});` : `printf(${prevFmt}, ${fmtArgs.join(', ')});`);
-                fmtParts.length = 0;
-                fmtArgs.length = 0;
-              }
-              lines.push(`${tmp}.has_value ? printf("${valFmt}", ${valCast}) : printf("null");`);
-              needSpace = true;
-              continue;
-            }
-            if (expr.kind === 'Call') {
-              const _calleeProp = expr.callee?.kind === 'Member' ? expr.callee.prop : null;
-              const _tmpPfx = _calleeProp === 'at' ? '_at_' : '_v_';
-              const tmp = `${_tmpPfx}${ctx.tempCount++}`;
-              lines.push(`${ctype} ${tmp} = ${cexpr};`);
-              valExpr = tmp;
-            }
-            if (innerCType === 'double' || innerCType === 'float') {
-              fmtParts.push('%s');
-              fmtArgs.push(`tsc_dtoa((double)(${valExpr}.value))`);
-            } else if (innerCType === 'int64_t') {
-              if (ctx._strictRules?.has('no-i64-print') || ctx._cap('bits') < 32) {
-                throw ctx.errorCode('E201', expr);
-              }
-              fmtParts.push('%lld');
-              fmtArgs.push(`(long long)${valExpr}.value`);
-            } else if (innerCType === 'uint8_t' || innerCType === 'uint16_t') {
-              fmtParts.push('%u');
-              fmtArgs.push(`(unsigned)${valExpr}.value`);
-            } else {
-              if (ctx._cap('bits') < 32) { fmtParts.push('%ld'); fmtArgs.push(`(long)${valExpr}.value`); }
-              else { fmtParts.push('%d'); fmtArgs.push(`${valExpr}.value`); }
-            }
-          }
-          continue;
-        } else {
-          const enumDef = ctx.classes.get(ctype);
-          if (enumDef?.isStringLiteralUnion) {
-            fmtParts.push('%s');
-            fmtArgs.push(`${ctype}_values[(int)${cexpr}]`);
-          } else if (enumDef?.isEnum) {
-            fmtParts.push('%d');
-            fmtArgs.push(`(int)${cexpr}`);
-          } else {
-            if (ctx._cap('bits') < 32) { fmtParts.push('%ld'); fmtArgs.push(`(long)${cexpr}`); }
-            else { fmtParts.push('%d'); fmtArgs.push(cexpr); }
-          }
+          pushCall(`${pfx}str(${cexpr}.has_value ? "some" : "null")`);
+          return;
         }
+        if (innerIdent === 'string') {
+          pushCall(`${pfx}str(${cexpr}.has_value ? ${cexpr}.value.data : "null")`);
+          return;
+        }
+
+        const innerCType = ctx._arrIdentToCType(innerIdent);
+        let valExpr = cexpr;
+        const isOptArrayIndex = expr.kind === 'Index' && (() => {
+          const objType = expr.object ? ctx.inferType(expr.object) : null;
+          return objType?.startsWith('Array_opt_');
+        })();
+        if (isOptArrayIndex) {
+          // "some" value or "null", printed without evaluating the optional twice:
+          // hoist into a temp, then a void conditional-expression (both branches
+          // are tsc_out_* calls — valid C, no side effects beyond the write).
+          consumeSpace();
+          const tmp = `_v_${ctx.tempCount++}`;
+          lines.push(`${I}${ctype} ${tmp} = ${cexpr};`);
+          let valCall: string;
+          if (innerCType === 'double' || innerCType === 'float') { valCall = `${pfx}f64((double)(${tmp}.value))`; }
+          else if (innerCType === 'int64_t') { valCall = `${pfx}i64(${tmp}.value)`; }
+          else if (innerCType === 'uint8_t' || innerCType === 'uint16_t') { valCall = `${pfx}u32((unsigned)(${tmp}.value))`; }
+          else { valCall = `${pfx}i32((int32_t)(${tmp}.value))`; }
+          pieces.push({ call: `${tmp}.has_value ? ${valCall} : ${pfx}str("null")` });
+          return;
+        }
+        if (expr.kind === 'Call') {
+          const _calleeProp = expr.callee?.kind === 'Member' ? expr.callee.prop : null;
+          const _tmpPfx = _calleeProp === 'at' ? '_at_' : '_v_';
+          const tmp = `${_tmpPfx}${ctx.tempCount++}`;
+          lines.push(`${I}${ctype} ${tmp} = ${cexpr};`);
+          valExpr = tmp;
+        }
+        if (innerCType === 'double' || innerCType === 'float') {
+          pushCall(`${pfx}f64((double)(${valExpr}.value))`);
+        } else if (innerCType === 'int64_t') {
+          if (ctx._strictRules?.has('no-i64-print') || ctx._cap('bits') < 32) {
+            throw ctx.errorCode('E201', expr);
+          }
+          pushCall(`${pfx}i64(${valExpr}.value)`);
+        } else if (innerCType === 'uint8_t' || innerCType === 'uint16_t') {
+          pushCall(`${pfx}u32((unsigned)(${valExpr}.value))`);
+        } else {
+          pushCall(`${pfx}i32((int32_t)(${valExpr}.value))`);
+        }
+        return;
       }
+
+      const enumDef = ctx.classes.get(ctype);
+      if (enumDef?.isStringLiteralUnion) {
+        pushCall(`${pfx}str(${ctype}_values[(int)${cexpr}])`);
+        return;
+      }
+      if (enumDef?.isEnum) {
+        pushCall(`${pfx}i32((int32_t)${cexpr})`);
+        return;
+      }
+      if (ctx._cap('bits') < 32) { pushCall(`${pfx}i32((int32_t)(${cexpr}))`); }
+      else { pushCall(`${pfx}i32(${cexpr})`); }
+      return;
+    };
+
+    for (const arg of args) {
+      processArg(arg);
+      pendingSpace = true;
     }
 
-    if (fmtParts.length === 0) {
-      return isErr ? 'fprintf(stderr, "\\n")' : 'printf("\\n")';
+    // Trailing newline merges into the last literal; otherwise it is its own call
+    const last = pieces[pieces.length - 1];
+    if (last && 'lit' in last) last.lit += '\\n';
+    else pieces.push({ call: `${pfx}ch('\\n')` });
+
+    // All pieces but the last become standalone lines; the last one is the
+    // returned statement (the caller places it with its own indent).
+    for (let i = 0; i < pieces.length - 1; i++) {
+      const p = pieces[i]!;
+      lines.push(`${I}${'lit' in p ? `${pfx}str("${p.lit}")` : p.call};`);
     }
-    if (needSpace) fmtParts[0] = ' ' + fmtParts[0];
-    const fmt = '"' + fmtParts.join(' ') + '\\n"';
-    if (fmtArgs.length === 0) {
-      return isErr ? `fprintf(stderr, ${fmt})` : `printf(${fmt})`;
-    }
-    const allArgs = [fmt, ...fmtArgs].join(', ');
-    return isErr ? `fprintf(stderr, ${allArgs})` : `printf(${allArgs})`;
+    const fin = pieces[pieces.length - 1]!;
+    return 'lit' in fin ? `${pfx}str("${fin.lit}")` : fin.call;
 }

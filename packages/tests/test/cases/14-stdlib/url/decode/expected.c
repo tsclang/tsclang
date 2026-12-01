@@ -3,7 +3,9 @@
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_url_decode(STR_LIT("hello%20world")).data);
-    printf("%s\n", tsc_url_decode_component(STR_LIT("a%3Db%26c%3Dd")).data);
+    tsc_out_string(tsc_url_decode(STR_LIT("hello%20world")));
+    tsc_out_ch('\n');
+    tsc_out_string(tsc_url_decode_component(STR_LIT("a%3Db%26c%3Dd")));
+    tsc_out_ch('\n');
     return 0;
 }

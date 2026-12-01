@@ -11,7 +11,8 @@ static void UserPublic_free(UserPublic *self) {
 int main(void) {
     TSC_INIT();
     UserPublic u = { .name = STR_LIT("Alice"), .age = 30 };
-    printf("%s\n", u.name.data);
+    tsc_out_string(u.name);
+    tsc_out_ch('\n');
     UserPublic_free(&u);
     return 0;
 }

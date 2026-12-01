@@ -13,8 +13,11 @@ static const char *Flags_toString(Flags v) {
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", Flags_toString(Flags_Read));
-    printf("%s\n", Flags_toString(Flags_Write));
-    printf("%s\n", Flags_toString(Flags_Exec));
+    tsc_out_str(Flags_toString(Flags_Read));
+    tsc_out_ch('\n');
+    tsc_out_str(Flags_toString(Flags_Write));
+    tsc_out_ch('\n');
+    tsc_out_str(Flags_toString(Flags_Exec));
+    tsc_out_ch('\n');
     return 0;
 }

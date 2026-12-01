@@ -9,7 +9,9 @@ int main(void) {
     p.y = 2.0;
     const double *a = &p.x;
     const double *b = &p.y;
-    printf("%s\n", tsc_dtoa(*a));
-    printf("%s\n", tsc_dtoa(*b));
+    tsc_out_f64(*a);
+    tsc_out_ch('\n');
+    tsc_out_f64(*b);
+    tsc_out_ch('\n');
     return 0;
 }

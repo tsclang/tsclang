@@ -7,6 +7,7 @@ d32_t half(void) {
 int main(void) {
     TSC_INIT();
     d32_t x = half();
-    printf("%s\n", tsc_dec_dtoa((int64_t)(x), 10000, 4));
+    tsc_out_dec((int64_t)(x), 10000, 4);
+    tsc_out_ch('\n');
     return 0;
 }

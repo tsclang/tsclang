@@ -3,7 +3,9 @@
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_dtoa((double)(trunc(3.9))));
-    printf("%s\n", tsc_dtoa((double)(trunc(-3.9))));
+    tsc_out_f64((double)(trunc(3.9)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(trunc(-3.9)));
+    tsc_out_ch('\n');
     return 0;
 }

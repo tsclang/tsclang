@@ -12,10 +12,11 @@ int main(void) {
     Result_i32_AppError _res_0 = ok_fn();
     if (_res_0.ok) {
         const int32_t x = _res_0.value;
-        printf("%d\n", x);
+        tsc_out_i32(x);
+        tsc_out_ch('\n');
     } else {
         (void)_res_0.error;
-        printf("error\n");
+        tsc_out_str("error\n");
     }
     return 0;
 }

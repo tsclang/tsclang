@@ -5,6 +5,7 @@ int main(void) {
 #line 1 "input.tsc"
     int32_t x = 1;
 #line 2 "input.tsc"
-    printf("%d\n", x);
+    tsc_out_i32(x);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -2,7 +2,8 @@
 #include "std/fs.h"
 
 static void _lambda_0_void(void *_env, String event) {
-    printf("%s\n", event.data);
+    tsc_out_string(event);
+    tsc_out_ch('\n');
 }
 
 static void _lambda_0_void_adapter(String _p0) {

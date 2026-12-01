@@ -15,7 +15,8 @@ int main(void) {
     double _arr_data_0[] = {1, 2, 3};
     Array_f64 arr = (Array_f64){.data = _arr_data_0, .length = 3, .capacity = 3};
     const String result = tsc_array_reduce_f64_string(arr, _lambda_0_string_adapter, STR_LIT(""));
-    printf("%s\n", result.data);
+    tsc_out_string(result);
+    tsc_out_ch('\n');
     tsc_string_release(result);
     return 0;
 }

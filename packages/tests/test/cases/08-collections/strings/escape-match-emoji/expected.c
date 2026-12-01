@@ -6,7 +6,8 @@ int main(void) {
     String r = {0};
     if (tsc_string_eq(s, STR_LIT("😀"))) { r = STR_LIT("emoji"); }
     else { r = STR_LIT("other"); }
-    printf("%s\n", r.data);
+    tsc_out_string(r);
+    tsc_out_ch('\n');
     tsc_string_release(s);
     return 0;
 }

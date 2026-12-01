@@ -14,16 +14,17 @@ int main(void) {
     tsc_array_push_opt_i32(&arr, ((opt_i32){true, 1}));
     tsc_array_push_opt_i32(&arr, ((opt_i32){false, 0}));
     tsc_array_push_opt_i32(&arr, ((opt_i32){true, 3}));
-    printf("%zu\n", arr.length);
+    tsc_out_u64((uint64_t)arr.length);
+    tsc_out_ch('\n');
     opt_i32 _v_0 = arr.data[0];
-    _v_0.has_value ? printf("%d", _v_0.value) : printf("null");
-    printf("\n");
+    _v_0.has_value ? tsc_out_i32((int32_t)(_v_0.value)) : tsc_out_str("null");
+    tsc_out_ch('\n');
     opt_i32 _v_1 = arr.data[1];
-    _v_1.has_value ? printf("%d", _v_1.value) : printf("null");
-    printf("\n");
+    _v_1.has_value ? tsc_out_i32((int32_t)(_v_1.value)) : tsc_out_str("null");
+    tsc_out_ch('\n');
     opt_i32 _v_2 = arr.data[2];
-    _v_2.has_value ? printf("%d", _v_2.value) : printf("null");
-    printf("\n");
+    _v_2.has_value ? tsc_out_i32((int32_t)(_v_2.value)) : tsc_out_str("null");
+    tsc_out_ch('\n');
     tsc_array_free_opt_i32(&arr);
     return 0;
 }

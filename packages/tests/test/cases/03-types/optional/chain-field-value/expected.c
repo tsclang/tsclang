@@ -13,6 +13,7 @@ int main(void) {
     TSC_INIT();
     opt_User u = {true, User_new(STR_LIT("Alice"))};
     opt_string n = u.has_value ? (opt_string){true, u.value.name} : (opt_string){false, 0};
-    printf("%s\n", n.has_value ? n.value.data : "null");
+    tsc_out_str(n.has_value ? n.value.data : "null");
+    tsc_out_ch('\n');
     return 0;
 }

@@ -24,8 +24,9 @@ static void main_poll(main_state *self) {
             work_poll(&self->_await_0);
             if (!self->_await_0._done) return;
             int32_t n = self->_await_0._result;
-            printf("android-async\n");
-            printf("%s\n", tsc_dtoa((double)(n * 2)));
+            tsc_out_str("android-async\n");
+            tsc_out_f64((double)(n * 2));
+            tsc_out_ch('\n');
             self->_done = true;
             return;
     }

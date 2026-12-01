@@ -2,6 +2,6 @@
 
 int main(void) {
     TSC_INIT();
-    fprintf(stderr, "be careful\n");
+    tsc_err_str("be careful\n");
     return 0;
 }

@@ -12,6 +12,7 @@ int main(void) {
     TSC_INIT();
     C c = { .v = 0 };
     c.v = 10;
-    printf("%d\n", C_get(&c));
+    tsc_out_i32(C_get(&c));
+    tsc_out_ch('\n');
     return 0;
 }

@@ -3,7 +3,7 @@
 int main(void) {
     TSC_INIT();
     while (false) {
-        printf("never\n");
+        tsc_out_str("never\n");
     }
     return 0;
 }

@@ -4,7 +4,7 @@ typedef struct { TscError _base; } IOError;
 typedef struct { bool ok; union { int _dummy; IOError error; }; } Result_void_IOError;
 
 Result_void_IOError compute(void) {
-    printf(" computing\n");
+    tsc_out_str(" computing\n");
     return (Result_void_IOError){.ok = true};
 }
 

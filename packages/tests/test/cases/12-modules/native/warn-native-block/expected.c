@@ -2,7 +2,7 @@
 
 void run(void) {
     printf("native block\n");
-    printf("after\n");
+    tsc_out_str("after\n");
 }
 
 int main(void) {

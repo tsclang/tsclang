@@ -141,10 +141,12 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
     const canEmitPoll = awaitStates.every((af: { isUnknown?: boolean }) => !af.isUnknown);
     if (!canEmitPoll) return;
 
-    // Build promoted set
+    // Build promoted set (+ name → field C type for inferType: params/body
+    // vars have no scope symbol inside the poll body, they live in the frame)
     const promoted = new Set<string>();
-    for (const f of paramFields) promoted.add(f.name);
-    for (const f of bodyFields) promoted.add(f.name);
+    const promotedTypes = new Map<string, string>();
+    for (const f of paramFields) { promoted.add(f.name); promotedTypes.set(f.name, f.ctype); }
+    for (const f of bodyFields) { promoted.add(f.name); promotedTypes.set(f.name, f.ctype); }
 
     // Build spawn alias map: userVar → threadVar (for await t.join() detection)
     const spawnVarAlias = new Map<string, string>();
@@ -176,7 +178,7 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
     const hasCleanup = stringFields.length > 0 || classFreeFields.length > 0 || arrayFields.length > 0;
     const paramStringFields = stringFields.filter((n: string) => paramFields.some((f: FieldInfo) => f.name === n));
 
-    ctx._selfCtx = { promoted, inlined, inlinedTypes, resultCType, hasThrows, throwsKey, spawnInfos, spawnVarAlias, extraPollParams, stringFields, classFreeFields, arrayFields, hasCleanup, paramStringFields };
+    ctx._selfCtx = { promoted, promotedTypes, inlined, inlinedTypes, resultCType, hasThrows, throwsKey, spawnInfos, spawnVarAlias, extraPollParams, stringFields, classFreeFields, arrayFields, hasCleanup, paramStringFields };
     ctx._inAsyncFunc = true;
 
     const pollLines = ctx._buildAsyncPoll(body);

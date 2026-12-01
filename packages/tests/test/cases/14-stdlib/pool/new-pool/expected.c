@@ -32,10 +32,11 @@ int main(void) {
     Result_opt_ref_Particle_TscError _res_1 = make();
     if (_res_1.ok) {
         opt_ref_Particle r = _res_1.value;
-        printf("%ld\n", (long)r.value->x);
+        tsc_out_i32((int32_t)(r.value->x));
+        tsc_out_ch('\n');
     } else {
         (void)_res_1.error;
-        printf("full\n");
+        tsc_out_str("full\n");
     }
     return 0;
 }

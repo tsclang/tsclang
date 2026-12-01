@@ -6,7 +6,9 @@ int main(void) {
     TSC_INIT();
     double _arr_data_0[] = {1, 2, 3};
     Array_f64 arr = (Array_f64){.data = _arr_data_0, .length = 3, .capacity = 3};
-    printf("%s\n", tsc_array_join_f64(arr, STR_LIT(", ")).data);
-    printf("%s\n", tsc_array_join_f64(arr, STR_LIT(",")).data);
+    tsc_out_string(tsc_array_join_f64(arr, STR_LIT(", ")));
+    tsc_out_ch('\n');
+    tsc_out_string(tsc_array_join_f64(arr, STR_LIT(",")));
+    tsc_out_ch('\n');
     return 0;
 }

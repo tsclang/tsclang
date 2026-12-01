@@ -8,6 +8,7 @@ int main(void) {
     String msg = {0};
     if (!x.has_value) { msg = STR_LIT("nothing"); }
     else { msg = STR_LIT("value"); }
-    printf("%s\n", msg.data);
+    tsc_out_string(msg);
+    tsc_out_ch('\n');
     return 0;
 }

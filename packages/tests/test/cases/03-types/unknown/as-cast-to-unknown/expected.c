@@ -39,7 +39,8 @@ static inline void tsc_unknown_drop(tsc_unknown *self) { if (self->vtable && sel
 int main(void) {
     TSC_INIT();
     const tsc_unknown u = tsc_unknown_from_f64(42);
-    printf("%s\n", (u.type_id == 1) ? "true" : "false");
+    tsc_out_bool(u.type_id == 1);
+    tsc_out_ch('\n');
     tsc_unknown_drop(&u);
     return 0;
 }

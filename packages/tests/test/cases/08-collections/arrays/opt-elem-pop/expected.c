@@ -14,7 +14,9 @@ int main(void) {
     Array_opt_i32 arr = {.data = _lit_0, .length = 2, .capacity = 2};
     opt_i32 a = tsc_array_pop_opt_i32(&arr);
     opt_i32 b = tsc_array_pop_opt_i32(&arr);
-    printf("%d\n", a.value);
-    printf("%d\n", b.value);
+    tsc_out_i32((int32_t)(a.value));
+    tsc_out_ch('\n');
+    tsc_out_i32((int32_t)(b.value));
+    tsc_out_ch('\n');
     return 0;
 }

@@ -44,7 +44,7 @@ static void main_poll(main_state *self) {
             int32_t y = self->_await_1._result.value;
             if (!self->_await_1._result.ok) {
                 (void)self->_await_1._result.error;
-                printf("error\n");
+                tsc_out_str("error\n");
                 self->_done = true;
                 return;
             }

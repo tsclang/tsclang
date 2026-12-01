@@ -3,6 +3,7 @@
 int main(void) {
     TSC_INIT();
     const double t = tsc_performance_now();
-    printf("%s\n", (t >= 0.0) ? "true" : "false");
+    tsc_out_bool(t >= 0.0);
+    tsc_out_ch('\n');
     return 0;
 }

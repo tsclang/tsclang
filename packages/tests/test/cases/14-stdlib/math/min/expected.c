@@ -3,7 +3,9 @@
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_dtoa((double)(fmin(3, 5))));
-    printf("%s\n", tsc_dtoa((double)(fmax(3, 5))));
+    tsc_out_f64((double)(fmin(3, 5)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(fmax(3, 5)));
+    tsc_out_ch('\n');
     return 0;
 }

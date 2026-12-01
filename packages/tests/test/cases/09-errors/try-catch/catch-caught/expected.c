@@ -14,7 +14,8 @@ int main(void) {
     Result_void_AppError _res_0 = fail();
     if (!_res_0.ok) {
         AppError e = _res_0.error;
-        printf("%s\n", e._base.message.data);
+        tsc_out_string(e._base.message);
+        tsc_out_ch('\n');
     }
     return 0;
 }

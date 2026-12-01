@@ -32,6 +32,7 @@ int main(void) {
         tsc_env_release(f_env);
         tsc_env_release(env);
     }
-    printf("%s\n", tsc_dtoa((double)(result)));
+    tsc_out_f64((double)(result));
+    tsc_out_ch('\n');
     return 0;
 }

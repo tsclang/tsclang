@@ -3,7 +3,8 @@
 
 void _tsc_main(void) {
     String s = tsc_string_concat(tsc_f64_to_string(1), STR_LIT(" android"));
-    printf("%s\n", s.data);
+    tsc_out_string(s);
+    tsc_out_ch('\n');
     tsc_string_release(s);
 }
 

@@ -1,7 +1,7 @@
 #include "runtime.h"
 
 void avrOnly(void) {
-    printf("avr\n");
+    tsc_out_str("avr\n");
 }
 
 int main(void) {

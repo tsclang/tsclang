@@ -2,8 +2,9 @@
 
 int main(void) {
     TSC_INIT();
-    printf("start\n");
+    tsc_out_str("start\n");
     const int32_t x = 42;
-    printf("%d\n", x);
+    tsc_out_i32(x);
+    tsc_out_ch('\n');
     return 0;
 }

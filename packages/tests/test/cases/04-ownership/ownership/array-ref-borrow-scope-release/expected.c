@@ -10,10 +10,12 @@ int main(void) {
     Array_i32 arr = {.data = _d_1, .length = 2, .capacity = 2};
     {
         const int32_t *r = &arr.data[0];
-        printf("%d\n", *r);
+        tsc_out_i32(*r);
+        tsc_out_ch('\n');
     }
     tsc_array_push_i32(&arr, 30);
-    printf("%zu\n", arr.length);
+    tsc_out_u64((uint64_t)arr.length);
+    tsc_out_ch('\n');
     tsc_array_free_i32(&arr);
     return 0;
 }

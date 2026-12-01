@@ -12,15 +12,16 @@ int main(void) {
     TSC_INIT();
     opt_i32 _lit_0[] = {((opt_i32){true, 1}), ((opt_i32){false, 0}), ((opt_i32){true, 3})};
     Array_opt_i32 arr = {.data = _lit_0, .length = 3, .capacity = 3};
-    printf("%zu\n", arr.length);
+    tsc_out_u64((uint64_t)arr.length);
+    tsc_out_ch('\n');
     opt_i32 _v_1 = arr.data[0];
-    _v_1.has_value ? printf("%d", _v_1.value) : printf("null");
-    printf("\n");
+    _v_1.has_value ? tsc_out_i32((int32_t)(_v_1.value)) : tsc_out_str("null");
+    tsc_out_ch('\n');
     opt_i32 _v_2 = arr.data[1];
-    _v_2.has_value ? printf("%d", _v_2.value) : printf("null");
-    printf("\n");
+    _v_2.has_value ? tsc_out_i32((int32_t)(_v_2.value)) : tsc_out_str("null");
+    tsc_out_ch('\n');
     opt_i32 _v_3 = arr.data[2];
-    _v_3.has_value ? printf("%d", _v_3.value) : printf("null");
-    printf("\n");
+    _v_3.has_value ? tsc_out_i32((int32_t)(_v_3.value)) : tsc_out_str("null");
+    tsc_out_ch('\n');
     return 0;
 }

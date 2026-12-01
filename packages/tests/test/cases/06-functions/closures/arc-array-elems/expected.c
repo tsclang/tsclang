@@ -30,9 +30,12 @@ int main(void) {
     const Array_tsc_closure fns = {.data = _fns_lit, .length = 2, .capacity = 2};
     tsc_env_retain(fns.data[0].env);
     ((double (*)(void *))fns.data[0].fn)(fns.data[0].env);
-    printf("%s\n", tsc_dtoa((double)(((double (*)(void *))fns.data[0].fn)(fns.data[0].env))));
-    printf("%s\n", tsc_dtoa((double)(((double (*)(void *))fns.data[1].fn)(fns.data[1].env))));
-    printf("%s\n", tsc_dtoa((double)(((double (*)(void *))first.fn)(first.env))));
+    tsc_out_f64((double)(((double (*)(void *))fns.data[0].fn)(fns.data[0].env)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(((double (*)(void *))fns.data[1].fn)(fns.data[1].env)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(((double (*)(void *))first.fn)(first.env)));
+    tsc_out_ch('\n');
     for (size_t _ci = 0; _ci < fns.length; _ci++) tsc_env_release(fns.data[_ci].env);
     tsc_env_release(first.env);
     return 0;

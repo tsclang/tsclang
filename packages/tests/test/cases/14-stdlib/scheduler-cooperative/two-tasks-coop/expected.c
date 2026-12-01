@@ -5,7 +5,7 @@ typedef struct { int32_t _state; int _result; bool _done; } taskA_state;
 static void taskA_poll(taskA_state *self) {
     switch (self->_state) {
         case 0:
-            printf("A\n");
+            tsc_out_str("A\n");
             self->_done = true;
             return;
     }
@@ -18,7 +18,7 @@ typedef struct { int32_t _state; int _result; bool _done; } taskB_state;
 static void taskB_poll(taskB_state *self) {
     switch (self->_state) {
         case 0:
-            printf("B\n");
+            tsc_out_str("B\n");
             self->_done = true;
             return;
     }

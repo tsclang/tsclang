@@ -1,7 +1,8 @@
 #include "runtime.h"
 
 static void _lambda_0_void(void *_env, uint8_t x) {
-    printf("%u\n", (unsigned)x);
+    tsc_out_u32((unsigned)x);
+    tsc_out_ch('\n');
 }
 
 static void _lambda_0_void_adapter(uint8_t _p0) {

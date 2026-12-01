@@ -34,7 +34,8 @@ static void run_poll(run_state *self) {
             fetch_poll(&self->_await_0);
             if (!self->_await_0._done) return;
             self->d = self->_await_0._result;
-            printf("%d\n", self->d.value);
+            tsc_out_i32(self->d.value);
+            tsc_out_ch('\n');
             self->_done = true;
             return;
     }

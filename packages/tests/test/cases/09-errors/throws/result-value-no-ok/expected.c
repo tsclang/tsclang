@@ -10,6 +10,7 @@ Result_string_Err read(void) {
 int main(void) {
     TSC_INIT();
     const Result_string_Err result = read();
-    printf("%s\n", result.value.data);
+    tsc_out_string(result.value);
+    tsc_out_ch('\n');
     return 0;
 }

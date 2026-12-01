@@ -5,7 +5,9 @@ int main(void) {
     String _lit_0[] = {STR_LIT("a"), STR_LIT("b"), STR_LIT("c")};
     Array_string a = {.data = _lit_0, .length = 3, .capacity = 3};
     tsc_array_reverse_string(&a);
-    printf("%s\n", a.data[0].data);
-    printf("%s\n", a.data[2].data);
+    tsc_out_string(a.data[0]);
+    tsc_out_ch('\n');
+    tsc_out_string(a.data[2]);
+    tsc_out_ch('\n');
     return 0;
 }

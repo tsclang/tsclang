@@ -14,6 +14,7 @@ int main(void) {
     TSC_INIT();
     b.x = 1;
     tsc_closure fn = {.env = NULL, .fn = (void*)_lambda_0_i32};
-    printf("%d\n", b.x);
+    tsc_out_i32(b.x);
+    tsc_out_ch('\n');
     return 0;
 }

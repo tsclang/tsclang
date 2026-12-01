@@ -10,8 +10,10 @@ static void Box_free(Box *self) {
 int main(void) {
     TSC_INIT();
     Box b = { .v = 7, .tag = STR_LIT("box") };
-    printf("%d\n", b.v);
-    printf("%s\n", b.tag.data);
+    tsc_out_i32(b.v);
+    tsc_out_ch('\n');
+    tsc_out_string(b.tag);
+    tsc_out_ch('\n');
     Box_free(&b);
     return 0;
 }

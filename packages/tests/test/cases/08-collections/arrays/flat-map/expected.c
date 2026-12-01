@@ -18,7 +18,9 @@ int main(void) {
     double _arr_data_0[] = {1, 2, 3};
     Array_f64 arr = (Array_f64){.data = _arr_data_0, .length = 3, .capacity = 3};
     Array_f64 result = tsc_array_flat_map_f64_f64(arr, _lambda_0_Array_f64_adapter);
-    printf("%zu\n", result.length);
-    printf("%s\n", tsc_dtoa((double)(result.data[1])));
+    tsc_out_u64((uint64_t)result.length);
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(result.data[1]));
+    tsc_out_ch('\n');
     return 0;
 }

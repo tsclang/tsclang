@@ -9,8 +9,10 @@ int main(void) {
     int32_t _lit_1[] = {3, 4};
     Array_i32 b = {.data = _lit_1, .length = 2, .capacity = 2};
     Array_i32 c = tsc_array_concat_i32(a, b);
-    printf("%zu\n", c.length);
-    printf("%d\n", c.data[2]);
+    tsc_out_u64((uint64_t)c.length);
+    tsc_out_ch('\n');
+    tsc_out_i32(c.data[2]);
+    tsc_out_ch('\n');
     tsc_array_free_i32(&c);
     return 0;
 }

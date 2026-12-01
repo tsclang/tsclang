@@ -2,6 +2,6 @@
 
 int main(void) {
     TSC_INIT();
-    fprintf(stderr, "debug info\n");
+    tsc_err_str("debug info\n");
     return 0;
 }

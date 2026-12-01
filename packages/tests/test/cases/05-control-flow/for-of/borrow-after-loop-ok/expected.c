@@ -8,9 +8,11 @@ int main(void) {
     Array_i32 arr = {.data = _lit_0, .length = 3, .capacity = 3};
     for (size_t _i_0 = 0; _i_0 < arr.length; _i_0++) {
         const int32_t item = arr.data[_i_0];
-        printf("%d\n", item);
+        tsc_out_i32(item);
+        tsc_out_ch('\n');
     }
     arr.data[0] = 99;
-    printf("%d\n", arr.data[0]);
+    tsc_out_i32(arr.data[0]);
+    tsc_out_ch('\n');
     return 0;
 }

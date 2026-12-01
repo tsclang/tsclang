@@ -2,6 +2,7 @@
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", (2 + 3 * 4 == 14) ? "true" : "false");
+    tsc_out_bool(2 + 3 * 4 == 14);
+    tsc_out_ch('\n');
     return 0;
 }

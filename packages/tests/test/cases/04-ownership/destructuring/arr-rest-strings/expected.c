@@ -7,9 +7,12 @@ int main(void) {
     const String first = names.data[0];
     tsc_string_retain(first);
     Array_string rest = tsc_array_slice_string(names, 1, (int32_t)names.length);
-    printf("%s\n", first.data);
-    printf("%s\n", rest.data[0].data);
-    printf("%zu\n", rest.length);
+    tsc_out_string(first);
+    tsc_out_ch('\n');
+    tsc_out_string(rest.data[0]);
+    tsc_out_ch('\n');
+    tsc_out_u64((uint64_t)rest.length);
+    tsc_out_ch('\n');
     tsc_array_free_string(&rest);
     tsc_string_release(first);
     return 0;

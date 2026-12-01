@@ -12,6 +12,7 @@ int main(void) {
     c.value = 0;
     Counter_increment(&c);
     Counter_increment(&c);
-    printf("%d\n", c.value);
+    tsc_out_i32(c.value);
+    tsc_out_ch('\n');
     return 0;
 }

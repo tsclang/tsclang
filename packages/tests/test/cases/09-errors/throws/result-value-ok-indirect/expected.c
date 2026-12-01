@@ -12,7 +12,8 @@ int main(void) {
     const Result_string_Err result = read();
     const bool ok = result.ok;
     if (ok) {
-        printf("%s\n", result.value.data);
+        tsc_out_string(result.value);
+        tsc_out_ch('\n');
     }
     return 0;
 }

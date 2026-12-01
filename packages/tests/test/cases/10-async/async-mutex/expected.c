@@ -3,11 +3,15 @@
 int main(void) {
     TSC_INIT();
     TscAsyncMutex mutex = tsc_async_mutex_create();
-    printf("%s\n", tsc_async_mutex_is_locked(&mutex) ? "true" : "false");
+    tsc_out_bool(tsc_async_mutex_is_locked(&mutex));
+    tsc_out_ch('\n');
     const bool locked = tsc_async_mutex_try_lock(&mutex);
-    printf("%s\n", (locked) ? "true" : "false");
-    printf("%s\n", tsc_async_mutex_is_locked(&mutex) ? "true" : "false");
+    tsc_out_bool(locked);
+    tsc_out_ch('\n');
+    tsc_out_bool(tsc_async_mutex_is_locked(&mutex));
+    tsc_out_ch('\n');
     tsc_async_mutex_unlock(&mutex);
-    printf("%s\n", tsc_async_mutex_is_locked(&mutex) ? "true" : "false");
+    tsc_out_bool(tsc_async_mutex_is_locked(&mutex));
+    tsc_out_ch('\n');
     return 0;
 }

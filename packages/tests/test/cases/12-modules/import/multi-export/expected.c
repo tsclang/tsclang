@@ -10,7 +10,9 @@ int32_t math_square_i32(int32_t x) {
 
 int main(void) {
     TSC_INIT();
-    printf("%d\n", math_mul_i32_i32(3, 4));
-    printf("%d\n", math_square_i32(5));
+    tsc_out_i32(math_mul_i32_i32(3, 4));
+    tsc_out_ch('\n');
+    tsc_out_i32(math_square_i32(5));
+    tsc_out_ch('\n');
     return 0;
 }

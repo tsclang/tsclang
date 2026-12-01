@@ -6,7 +6,7 @@ typedef struct { int32_t _state; bool _done; } main_state;
 static void main_poll(main_state *self) {
     switch (self->_state) {
         case 0:
-            printf("hello libuv\n");
+            tsc_out_str("hello libuv\n");
             self->_done = true;
             return;
     }

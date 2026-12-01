@@ -9,7 +9,8 @@ Result_string_Err read(void) {
 
 void show(void) {
     const Result_string_Err result = read();
-    printf("%s\n", result.value.data);
+    tsc_out_string(result.value);
+    tsc_out_ch('\n');
 }
 
 int main(void) {

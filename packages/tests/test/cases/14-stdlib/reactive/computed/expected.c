@@ -16,8 +16,10 @@ int main(void) {
     Signal_i32 x = tsc_signal_create_i32(5);
     _closure_0_captured = (_closure_0_env){ .x = &x };
     Signal_f64 doubled = tsc_computed_f64(_closure_0_fn);
-    printf("%s\n", tsc_dtoa((double)(tsc_signal_get_f64(&doubled))));
+    tsc_out_f64((double)(tsc_signal_get_f64(&doubled)));
+    tsc_out_ch('\n');
     tsc_signal_set_i32(&x, 10);
-    printf("%s\n", tsc_dtoa((double)(tsc_signal_get_f64(&doubled))));
+    tsc_out_f64((double)(tsc_signal_get_f64(&doubled)));
+    tsc_out_ch('\n');
     return 0;
 }

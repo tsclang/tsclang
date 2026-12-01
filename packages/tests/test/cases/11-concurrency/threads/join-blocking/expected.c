@@ -4,7 +4,8 @@ typedef struct { int32_t x; } _spawn_0_env;
 
 static void *_spawn_0_fn(void *_arg) {
     _spawn_0_env *env = (_spawn_0_env *)_arg;
-    printf("%d\n", env->x);
+    tsc_out_i32(env->x);
+    tsc_out_ch('\n');
     free(env);
     return NULL;
 }

@@ -20,11 +20,17 @@ int main(void) {
     Array_i32 e = {.data = NULL, .length = 0, .capacity = 0};
     int32_t _lit_3[] = {2, 1};
     Array_i32 f = {.data = _lit_3, .length = 2, .capacity = 2};
-    printf("%s\n", (tsc_array_eq_i32(a, b)) ? "true" : "false");
-    printf("%s\n", (tsc_array_eq_i32(a, c)) ? "true" : "false");
-    printf("%s\n", (!tsc_array_eq_i32(a, c)) ? "true" : "false");
-    printf("%s\n", (tsc_array_eq_i32(a, f)) ? "true" : "false");
-    printf("%s\n", (tsc_array_eq_i32(d, e)) ? "true" : "false");
-    printf("%s\n", (!tsc_array_eq_i32(d, e)) ? "true" : "false");
+    tsc_out_bool(tsc_array_eq_i32(a, b));
+    tsc_out_ch('\n');
+    tsc_out_bool(tsc_array_eq_i32(a, c));
+    tsc_out_ch('\n');
+    tsc_out_bool(!tsc_array_eq_i32(a, c));
+    tsc_out_ch('\n');
+    tsc_out_bool(tsc_array_eq_i32(a, f));
+    tsc_out_ch('\n');
+    tsc_out_bool(tsc_array_eq_i32(d, e));
+    tsc_out_ch('\n');
+    tsc_out_bool(!tsc_array_eq_i32(d, e));
+    tsc_out_ch('\n');
     return 0;
 }

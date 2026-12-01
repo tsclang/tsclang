@@ -42,10 +42,12 @@ int main(void) {
         int32_t x = 42;
         tsc_unknown y = tsc_unknown_from_i32(x);
         if (y.type_id == 1) {
-            printf("%s\n", tsc_dtoa((double)(tsc_unknown_get_i32(&y) + 1)));
+            tsc_out_f64((double)(tsc_unknown_get_i32(&y) + 1));
+            tsc_out_ch('\n');
         }
         tsc_unknown_drop(&y);
     }
-    printf("%s\n", tsc_dtoa(99.0));
+    tsc_out_f64(99.0);
+    tsc_out_ch('\n');
     return 0;
 }

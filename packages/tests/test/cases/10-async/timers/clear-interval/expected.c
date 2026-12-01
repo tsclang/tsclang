@@ -1,7 +1,7 @@
 #include "runtime.h"
 
 static void _lambda_0_void(void *_env) {
-    printf("tick\n");
+    tsc_out_str("tick\n");
 }
 
 static void _lambda_0_void_adapter(void) { _lambda_0_void(((void *)0)); }

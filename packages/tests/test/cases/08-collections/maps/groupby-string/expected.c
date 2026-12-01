@@ -15,6 +15,7 @@ int main(void) {
     String _lit_0[] = {STR_LIT("apple"), STR_LIT("avocado"), STR_LIT("banana"), STR_LIT("blueberry"), STR_LIT("cherry")};
     Array_string arr = {.data = _lit_0, .length = 5, .capacity = 5};
     TscMap_string_array_string grouped = tsc_map_group_by_string(arr, _lambda_0_string_adapter);
-    printf("%zu\n", grouped.size);
+    tsc_out_u64((uint64_t)grouped.size);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -14,10 +14,11 @@ int main(void) {
     Node *w = tsc_weak_create(n);
     Node *strong = tsc_weak_upgrade(w);
     if (strong != NULL) {
-        printf("%s\n", strong->name.data);
+        tsc_out_string(strong->name);
+        tsc_out_ch('\n');
         tsc_arc_release(strong);
     } else {
-        printf("none\n");
+        tsc_out_str("none\n");
     }
     tsc_weak_release(w);
     Node_free(n); tsc_arc_release(n);

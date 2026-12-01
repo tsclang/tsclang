@@ -4,13 +4,13 @@ typedef struct { int _dummy; } Svc;
 
 static void Svc_run_inner(const Svc *self) {
     (void)self;
-    printf("running\n");
+    tsc_out_str("running\n");
 }
 
 static void Svc_run(const Svc *self) {
-    printf("before\n");
+    tsc_out_str("before\n");
     Svc_run_inner(self);
-    printf("after\n");
+    tsc_out_str("after\n");
 }
 
 int main(void) {

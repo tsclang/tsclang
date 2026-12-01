@@ -1,7 +1,7 @@
 #include "runtime.h"
 
 void greet(void) {
-    printf("hello desktop\n");
+    tsc_out_str("hello desktop\n");
 }
 
 int main(void) {

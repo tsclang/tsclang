@@ -6,7 +6,7 @@ int main(void) {
     TSC_INIT();
     Foo f = { .x = 0 };
     if (1) {
-        printf("always\n");
+        tsc_out_str("always\n");
     }
     return 0;
 }

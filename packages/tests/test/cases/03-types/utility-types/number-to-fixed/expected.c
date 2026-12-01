@@ -5,7 +5,8 @@ int main(void) {
     char _buf_0[64];
     snprintf(_buf_0, sizeof(_buf_0), "%.2f", 3.14159);
     const String x = STR_LIT_RUNTIME(_buf_0);
-    printf("%s\n", x.data);
+    tsc_out_string(x);
+    tsc_out_ch('\n');
     tsc_string_release(x);
     return 0;
 }

@@ -21,6 +21,7 @@ int main(void) {
     uint8_t _lit_0[] = {1, 2, 3, 4, 5};
     Array_u8 arr = {.data = _lit_0, .length = 5, .capacity = 5};
     const double sum = tsc_array_reduce_u8_f64(arr, _lambda_0_f64_adapter, 0);
-    printf("%s\n", tsc_dtoa((double)(sum)));
+    tsc_out_f64((double)(sum));
+    tsc_out_ch('\n');
     return 0;
 }

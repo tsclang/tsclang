@@ -14,6 +14,7 @@ int main(void) {
     Result_string_IOError _res_0 = readFile_string(STR_LIT("x.txt"));
     if (!_res_0.ok) { tsc_panic("E409", _res_0.error._base.message); }
     String content = _res_0.value;
-    printf("%s\n", content.data);
+    tsc_out_string(content);
+    tsc_out_ch('\n');
     return 0;
 }

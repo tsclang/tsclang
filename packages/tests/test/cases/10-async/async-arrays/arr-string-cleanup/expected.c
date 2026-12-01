@@ -10,7 +10,8 @@ static void foo_poll(foo_state *self) {
     switch (self->_state) {
         case 0:
             self->arr = (Array_string){.data = _arr_data_0, .length = 2, .capacity = 0};
-            printf("%zu\n", self->arr.length);
+            tsc_out_u64((uint64_t)self->arr.length);
+            tsc_out_ch('\n');
             goto _cleanup;
         _cleanup:
             tsc_array_free_string(&self->arr);

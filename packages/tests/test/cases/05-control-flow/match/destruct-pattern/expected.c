@@ -9,6 +9,7 @@ int main(void) {
     if (pair._0 == 1) { desc = STR_LIT("starts with one"); }
     else if (pair._0 == 2) { desc = STR_LIT("starts with two"); }
     else { desc = STR_LIT("other"); }
-    printf("%s\n", desc.data);
+    tsc_out_string(desc);
+    tsc_out_ch('\n');
     return 0;
 }

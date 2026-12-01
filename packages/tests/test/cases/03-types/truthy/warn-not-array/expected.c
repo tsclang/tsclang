@@ -7,7 +7,7 @@ int main(void) {
     double _arr_data_0[] = {1, 2, 3};
     Array_f64 arr = (Array_f64){.data = _arr_data_0, .length = 3, .capacity = 3};
     if (0) {
-        printf("dead code\n");
+        tsc_out_str("dead code\n");
     }
     return 0;
 }

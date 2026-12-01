@@ -34,10 +34,10 @@ int main(void) {
     if (!_res_0.ok) {
         if (_res_0.error.tag == _Err_FileError) {
             (void)_res_0.error._0;
-            printf("file err\n");
+            tsc_out_str("file err\n");
         } else if (_res_0.error.tag == _Err_NetworkError) {
             (void)_res_0.error._1;
-            printf("net err\n");
+            tsc_out_str("net err\n");
         }
     }
     return 0;

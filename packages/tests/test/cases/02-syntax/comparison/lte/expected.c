@@ -2,6 +2,7 @@
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", (5 <= 5) ? "true" : "false");
+    tsc_out_bool(5 <= 5);
+    tsc_out_ch('\n');
     return 0;
 }

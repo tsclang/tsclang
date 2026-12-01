@@ -3,6 +3,7 @@
 int main(void) {
     TSC_INIT();
     const int32_t x = (false) ? 10 : 20;
-    printf("%d\n", x);
+    tsc_out_i32(x);
+    tsc_out_ch('\n');
     return 0;
 }

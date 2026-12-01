@@ -44,11 +44,13 @@ int main(void) {
     TSC_INIT();
     tsc_unknown _lit_0[] = {tsc_unknown_from_f64(42), tsc_unknown_from_string(STR_LIT("hello")), tsc_unknown_from_bool(true)};
     Array_tsc_unknown arr = {.data = _lit_0, .length = 3, .capacity = 3};
-    printf("%zu\n", arr.length);
+    tsc_out_u64((uint64_t)arr.length);
+    tsc_out_ch('\n');
     for (size_t _i_0 = 0; _i_0 < arr.length; _i_0++) {
         const tsc_unknown x = arr.data[_i_0];
         if (x.type_id == 6) {
-            printf("%s\n", tsc_unknown_get_string(&x).data);
+            tsc_out_string(tsc_unknown_get_string(&x));
+            tsc_out_ch('\n');
         }
     }
     return 0;

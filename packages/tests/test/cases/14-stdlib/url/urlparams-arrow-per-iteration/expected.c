@@ -45,7 +45,8 @@ int main(void) {
         tsc_env_release(env);
     }
     String _tmp_0 = tsc_string_concat_n((String[]){ ((String (*)(void *))fs.data[0].fn)(fs.data[0].env), STR_LIT(" "), ((String (*)(void *))fs.data[1].fn)(fs.data[1].env) }, 3);
-    printf("%s\n", _tmp_0.data);
+    tsc_out_string(_tmp_0);
+    tsc_out_ch('\n');
     tsc_string_release(_tmp_0);
     tsc_array_free_tsc_closure(&fs);
     tsc_url_free(&u);

@@ -8,8 +8,10 @@ int main(void) {
     tsc_string_retain(first);
     const String second = names.data[1];
     tsc_string_retain(second);
-    printf("%s\n", first.data);
-    printf("%s\n", second.data);
+    tsc_out_string(first);
+    tsc_out_ch('\n');
+    tsc_out_string(second);
+    tsc_out_ch('\n');
     tsc_string_release(second);
     tsc_string_release(first);
     return 0;

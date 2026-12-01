@@ -39,7 +39,8 @@ int main(void) {
     }
     for (double k = 0; k < fns.length; k++) {
         String _tmp_0 = tsc_string_format("%s", tsc_dtoa(((double (*)(void *))fns.data[(size_t)(k)].fn)(fns.data[(size_t)(k)].env)));
-        printf("%s\n", _tmp_0.data);
+        tsc_out_string(_tmp_0);
+        tsc_out_ch('\n');
         tsc_string_release(_tmp_0);
     }
     tsc_array_free_tsc_closure(&fns);

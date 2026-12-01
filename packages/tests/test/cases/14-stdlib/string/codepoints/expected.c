@@ -10,7 +10,8 @@ int main(void) {
         const uint32_t cp = _cp_0;
         count++;
     }
-    printf("%s\n", tsc_dtoa((double)(count)));
+    tsc_out_f64((double)(count));
+    tsc_out_ch('\n');
     tsc_string_release(s);
     return 0;
 }

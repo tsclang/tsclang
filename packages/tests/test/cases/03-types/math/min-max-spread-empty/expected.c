@@ -12,6 +12,7 @@ int main(void) {
     for (size_t _i_1 = 1; _i_1 < arr.length; _i_1++) {
         if (arr.data[_i_1] < _min_0) _min_0 = arr.data[_i_1];
     }
-    printf("%d\n", _min_0);
+    tsc_out_i32(_min_0);
+    tsc_out_ch('\n');
     return 0;
 }

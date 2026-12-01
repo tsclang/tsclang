@@ -9,7 +9,8 @@ void bump(void) {
 int main(void) {
     TSC_INIT();
     bump();
-    printf("%s\n", g.data);
+    tsc_out_string(g);
+    tsc_out_ch('\n');
     tsc_string_release(g);
     return 0;
 }

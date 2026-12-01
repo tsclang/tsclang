@@ -7,8 +7,10 @@ int main(void) {
     Array_i32 arr = {.data = NULL, .length = 0, .capacity = 0};
     tsc_array_push_i32(&arr, 10);
     tsc_array_push_i32(&arr, 20);
-    printf("%zu\n", arr.length);
-    printf("%d\n", arr.data[0]);
+    tsc_out_u64((uint64_t)arr.length);
+    tsc_out_ch('\n');
+    tsc_out_i32(arr.data[0]);
+    tsc_out_ch('\n');
     tsc_array_free_i32(&arr);
     return 0;
 }

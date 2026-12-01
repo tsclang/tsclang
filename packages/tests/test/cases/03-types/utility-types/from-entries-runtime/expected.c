@@ -8,6 +8,7 @@ int main(void) {
     TSC_INIT();
     _fromEntries_0 obj = {0};
     obj = (_fromEntries_0){.a = 1, .b = 2};
-    printf("%d\n", obj.a);
+    tsc_out_i32(obj.a);
+    tsc_out_ch('\n');
     return 0;
 }

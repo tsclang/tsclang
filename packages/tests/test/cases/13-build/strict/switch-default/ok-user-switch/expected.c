@@ -5,10 +5,12 @@ int main(void) {
     int32_t x = 1;
     switch (x) {
         case 1:
-            printf("%s\n", tsc_dtoa(1.0));
+            tsc_out_f64(1.0);
+            tsc_out_ch('\n');
             break;
         case 2:
-            printf("%s\n", tsc_dtoa(2.0));
+            tsc_out_f64(2.0);
+            tsc_out_ch('\n');
             break;
         default: break;
     }

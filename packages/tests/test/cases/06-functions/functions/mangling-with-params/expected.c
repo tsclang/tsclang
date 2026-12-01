@@ -1,7 +1,7 @@
 #include "runtime.h"
 
 void foo_i32_f64(int32_t a, double b) {
-    printf("ok\n");
+    tsc_out_str("ok\n");
 }
 
 int main(void) {

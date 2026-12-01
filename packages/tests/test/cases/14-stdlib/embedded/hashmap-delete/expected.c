@@ -11,6 +11,7 @@ int main(void) {
     HashMap_string_i32 m = {.capacity = 8};
     tsc_hashmap_set_string_i32(&m, STR_LIT("x"), 10);
     tsc_hashmap_delete_string_i32(&m, STR_LIT("x"));
-    printf("%s\n", tsc_hashmap_has_string_i32(&m, STR_LIT("x")) ? "true" : "false");
+    tsc_out_bool(tsc_hashmap_has_string_i32(&m, STR_LIT("x")));
+    tsc_out_ch('\n');
     return 0;
 }

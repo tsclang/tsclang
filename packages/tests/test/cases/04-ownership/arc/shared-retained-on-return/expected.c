@@ -12,7 +12,8 @@ int main(void) {
     Counter *counter = tsc_arc_alloc(sizeof(Counter));
     counter->val = 42;
     Counter *result = identity_arc_Counter(counter);
-    printf("%d\n", result->val);
+    tsc_out_i32(result->val);
+    tsc_out_ch('\n');
     tsc_arc_release(counter);
     return 0;
 }

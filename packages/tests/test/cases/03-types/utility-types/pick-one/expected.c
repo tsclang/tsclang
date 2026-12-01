@@ -11,7 +11,8 @@ static void UserName_free(UserName *self) {
 int main(void) {
     TSC_INIT();
     UserName u = { .name = STR_LIT("Alice") };
-    printf("%s\n", u.name.data);
+    tsc_out_string(u.name);
+    tsc_out_ch('\n');
     UserName_free(&u);
     return 0;
 }

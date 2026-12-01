@@ -12,8 +12,10 @@ int main(void) {
     TSC_INIT();
     const String a = process_f64(42);
     const String b = process_f64(3.14);
-    printf("%s\n", a.data);
-    printf("%s\n", b.data);
+    tsc_out_string(a);
+    tsc_out_ch('\n');
+    tsc_out_string(b);
+    tsc_out_ch('\n');
     tsc_string_release(b);
     tsc_string_release(a);
     return 0;

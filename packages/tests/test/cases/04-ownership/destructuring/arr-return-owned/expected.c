@@ -13,8 +13,11 @@ Array_i32 build(void) {
 int main(void) {
     TSC_INIT();
     Array_i32 result = build();
-    printf("%d\n", result.data[0]);
-    printf("%d\n", result.data[1]);
-    printf("%d\n", result.data[2]);
+    tsc_out_i32(result.data[0]);
+    tsc_out_ch('\n');
+    tsc_out_i32(result.data[1]);
+    tsc_out_ch('\n');
+    tsc_out_i32(result.data[2]);
+    tsc_out_ch('\n');
     return 0;
 }

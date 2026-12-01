@@ -13,6 +13,7 @@ int main(void) {
     Tuple_string_ref_i32 _entries_0_data[] = {{STR_LIT("x"), &p.x}, {STR_LIT("y"), &p.y}};
     Array_Tuple_string_ref_i32 _entries_0 = {.data = _entries_0_data, .length = 2, .capacity = 2};
     const Array_Tuple_string_ref_i32 entries = _entries_0;
-    printf("%zu\n", entries.length);
+    tsc_out_u64((uint64_t)entries.length);
+    tsc_out_ch('\n');
     return 0;
 }

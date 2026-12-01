@@ -5,7 +5,8 @@ void run(void) {
     {
         x = x + 1;
     }
-    printf("%d\n", x);
+    tsc_out_i32(x);
+    tsc_out_ch('\n');
 }
 
 int main(void) {

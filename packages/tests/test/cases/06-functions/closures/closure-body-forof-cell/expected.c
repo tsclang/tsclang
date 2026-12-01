@@ -45,7 +45,8 @@ int main(void) {
     TSC_INIT();
     tsc_closure f = {.env = NULL, .fn = (void*)_lambda_0_f64};
     String _tmp_1 = tsc_string_format("%s", tsc_dtoa(((double (*)(void *))f.fn)(f.env)));
-    printf("%s\n", _tmp_1.data);
+    tsc_out_string(_tmp_1);
+    tsc_out_ch('\n');
     tsc_string_release(_tmp_1);
     return 0;
 }

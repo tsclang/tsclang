@@ -12,6 +12,7 @@ int main(void) {
     memcpy((void*)(dv.data + dv.byte_offset + 0), &_dv_1, 4);
     (void)0;
     uint32_t _dv_2 = {0}; memcpy(&_dv_2, (dv.data + dv.byte_offset + 0), 4);
-    printf("%u\n", (uint32_t)_dv_2);
+    tsc_out_u32((uint32_t)_dv_2);
+    tsc_out_ch('\n');
     return 0;
 }

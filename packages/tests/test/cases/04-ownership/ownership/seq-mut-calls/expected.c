@@ -12,6 +12,7 @@ int main(void) {
     b.value = 0;
     bump_mut_Box(&b);
     bump_mut_Box(&b);
-    printf("%d\n", b.value);
+    tsc_out_i32(b.value);
+    tsc_out_ch('\n');
     return 0;
 }

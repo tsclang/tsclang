@@ -22,7 +22,8 @@ static void main_poll(main_state *self) {
         case 1:
             work_poll(&self->_await_0);
             if (!self->_await_0._done) return;
-            printf("%s\n", (true) ? "true" : "false");
+            tsc_out_bool(true);
+            tsc_out_ch('\n');
             self->_done = true;
             return;
     }

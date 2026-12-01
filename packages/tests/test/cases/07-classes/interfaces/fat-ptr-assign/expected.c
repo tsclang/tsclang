@@ -8,7 +8,7 @@ typedef struct { int _dummy; } Circle;
 static void Circle_draw(void *_self) {
     Circle *self = (Circle *)_self;
     (void)self;
-    printf("circle\n");
+    tsc_out_str("circle\n");
 }
 
 static const Drawable_vtable Circle_Drawable_vtable = { .draw = Circle_draw };

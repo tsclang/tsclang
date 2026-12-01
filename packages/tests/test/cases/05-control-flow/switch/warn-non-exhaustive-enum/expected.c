@@ -9,10 +9,10 @@ int main(void) {
     Color c = Color_Red;
     switch (c) {
         case Color_Red:
-            printf("red\n");
+            tsc_out_str("red\n");
             break;
         case Color_Green:
-            printf("green\n");
+            tsc_out_str("green\n");
             break;
     }
     return 0;

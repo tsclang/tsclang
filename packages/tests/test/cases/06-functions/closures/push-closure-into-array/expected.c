@@ -35,9 +35,12 @@ void run(void) {
         i = env->i;
         tsc_env_release(env);
     }
-    printf("%s\n", tsc_dtoa((double)(((double (*)(void *))fns.data[0].fn)(fns.data[0].env))));
-    printf("%s\n", tsc_dtoa((double)(((double (*)(void *))fns.data[1].fn)(fns.data[1].env))));
-    printf("%s\n", tsc_dtoa((double)(((double (*)(void *))fns.data[2].fn)(fns.data[2].env))));
+    tsc_out_f64((double)(((double (*)(void *))fns.data[0].fn)(fns.data[0].env)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(((double (*)(void *))fns.data[1].fn)(fns.data[1].env)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(((double (*)(void *))fns.data[2].fn)(fns.data[2].env)));
+    tsc_out_ch('\n');
     tsc_array_free_tsc_closure(&fns);
 }
 

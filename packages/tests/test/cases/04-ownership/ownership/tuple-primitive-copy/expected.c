@@ -6,8 +6,11 @@ int main(void) {
     TSC_INIT();
     tuple_i32_f64 pair = {._0 = 1, ._1 = 2.0};
     tuple_i32_f64 b = pair;
-    printf("%d\n", b._0);
-    printf("%s\n", tsc_dtoa((double)(b._1)));
-    printf("%d\n", pair._0);
+    tsc_out_i32(b._0);
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(b._1));
+    tsc_out_ch('\n');
+    tsc_out_i32(pair._0);
+    tsc_out_ch('\n');
     return 0;
 }

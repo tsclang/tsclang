@@ -2,6 +2,6 @@
 
 int main(void) {
     TSC_INIT();
-    printf("hello\n");
+    tsc_out_str("hello\n");
     return 0;
 }

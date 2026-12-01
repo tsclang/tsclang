@@ -11,8 +11,11 @@ int main(void) {
     int32_t *_vals_0_data[] = {&p.x, &p.y};
     Array_ref_i32 _vals_0 = {.data = _vals_0_data, .length = 2, .capacity = 2};
     const Array_ref_i32 vals = _vals_0;
-    printf("%zu\n", vals.length);
-    printf("%d\n", *vals.data[0]);
-    printf("%d\n", *vals.data[1]);
+    tsc_out_u64((uint64_t)vals.length);
+    tsc_out_ch('\n');
+    tsc_out_i32(*vals.data[0]);
+    tsc_out_ch('\n');
+    tsc_out_i32(*vals.data[1]);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -7,8 +7,10 @@ void test(void) {
     Array_i32 arr = {.data = _lit_0, .length = 3, .capacity = 3};
     const int32_t first = arr.data[0];
     Array_i32 rest = tsc_array_slice_i32(arr, 1, (int32_t)arr.length);
-    printf("%d\n", first);
-    printf("%zu\n", rest.length);
+    tsc_out_i32(first);
+    tsc_out_ch('\n');
+    tsc_out_u64((uint64_t)rest.length);
+    tsc_out_ch('\n');
     tsc_array_free_i32(&rest);
 }
 

@@ -7,8 +7,9 @@ int main(void) {
     tsc_set_add_i32(&s, 10);
     bool removed = tsc_set_delete_i32(&s, 42);
     if (removed) {
-        printf("deleted\n");
+        tsc_out_str("deleted\n");
     }
-    printf("%zu\n", s.size);
+    tsc_out_u64((uint64_t)s.size);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -6,7 +6,9 @@ static const int32_t constants_MIN = 0;
 
 int main(void) {
     TSC_INIT();
-    printf("%d\n", constants_MAX);
-    printf("%d\n", constants_MIN);
+    tsc_out_i32(constants_MAX);
+    tsc_out_ch('\n');
+    tsc_out_i32(constants_MIN);
+    tsc_out_ch('\n');
     return 0;
 }

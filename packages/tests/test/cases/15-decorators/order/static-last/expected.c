@@ -3,12 +3,12 @@
 typedef struct { int _dummy; } Svc;
 
 static Svc Svc_create_inner(void) {
-    printf("create\n");
+    tsc_out_str("create\n");
     return (Svc){0};
 }
 
 static Svc Svc_create() {
-    printf("log\n");
+    tsc_out_str("log\n");
     return Svc_create_inner();
 }
 

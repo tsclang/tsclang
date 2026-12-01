@@ -6,7 +6,8 @@ int main(void) {
     TSC_INIT();
     Node *x = tsc_arc_alloc(sizeof(Node));
     x->value = 10;
-    printf("%d\n", x->value);
+    tsc_out_i32(x->value);
+    tsc_out_ch('\n');
     tsc_arc_release(x);
     return 0;
 }

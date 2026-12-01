@@ -83,7 +83,8 @@ if (shape instanceof Circle) {
 C-output (vtable comparison):
 ```c
 if (shape.vtable == &_Circle_Drawable_vtable) {
-    printf("%f\n", ((Circle *)shape.self)->r);
+    tsc_out_f64((double)((Circle)shape.r));
+    tsc_out_ch('\n');
 }
 ```
 

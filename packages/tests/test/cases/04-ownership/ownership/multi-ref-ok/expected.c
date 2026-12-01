@@ -8,7 +8,9 @@ int main(void) {
     b.value = 42;
     const Box *r1 = &b;
     const Box *r2 = &b;
-    printf("%d\n", r1->value);
-    printf("%d\n", r2->value);
+    tsc_out_i32(r1->value);
+    tsc_out_ch('\n');
+    tsc_out_i32(r2->value);
+    tsc_out_ch('\n');
     return 0;
 }

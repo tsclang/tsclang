@@ -2,6 +2,6 @@
 
 int main(void) {
     TSC_INIT();
-    if (true) printf("ok\n");
+    if (true) tsc_out_str("ok\n");
     return 0;
 }

@@ -13,7 +13,8 @@ int main(void) {
     { String _tsc_tmp = STR_LIT("Alice"); tsc_string_retain(_tsc_tmp); tsc_string_release(o.name); o.name = _tsc_tmp; }
     tsc_string_retain(o.name);
     String n = o.name;
-    printf("%s\n", n.data);
+    tsc_out_string(n);
+    tsc_out_ch('\n');
     tsc_string_release(n);
     Owner_free(&o);
     return 0;

@@ -33,8 +33,10 @@ int main(void) {
     TSC_INIT();
     tsc_closure add5 = makeAdder_i32(5);
     tsc_closure add10 = makeAdder_i32(10);
-    printf("%d\n", ((int32_t (*)(void *))add5.fn)(add5.env));
-    printf("%d\n", ((int32_t (*)(void *))add10.fn)(add10.env));
+    tsc_out_i32(((int32_t (*)(void *))add5.fn)(add5.env));
+    tsc_out_ch('\n');
+    tsc_out_i32(((int32_t (*)(void *))add10.fn)(add10.env));
+    tsc_out_ch('\n');
     tsc_env_release(add10.env);
     tsc_env_release(add5.env);
     return 0;

@@ -2,7 +2,9 @@
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", (NULL == NULL) ? "true" : "false");
-    printf("%s\n", (NULL != NULL) ? "true" : "false");
+    tsc_out_bool(NULL == NULL);
+    tsc_out_ch('\n');
+    tsc_out_bool(NULL != NULL);
+    tsc_out_ch('\n');
     return 0;
 }

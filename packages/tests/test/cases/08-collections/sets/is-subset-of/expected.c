@@ -9,7 +9,9 @@ int main(void) {
     tsc_set_add_i32(&b, 1);
     tsc_set_add_i32(&b, 2);
     tsc_set_add_i32(&b, 3);
-    printf("%s\n", tsc_set_is_subset_of_i32(a, b) ? "true" : "false");
-    printf("%s\n", tsc_set_is_subset_of_i32(b, a) ? "true" : "false");
+    tsc_out_bool(tsc_set_is_subset_of_i32(a, b));
+    tsc_out_ch('\n');
+    tsc_out_bool(tsc_set_is_subset_of_i32(b, a));
+    tsc_out_ch('\n');
     return 0;
 }

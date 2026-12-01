@@ -12,8 +12,11 @@ int main(void) {
     a.data[0] = 42;
     a.data[1] = 7;
     a.data[2] = 99;
-    printf("%d\n", a.data[0]);
-    printf("%d\n", a.data[1]);
-    printf("%d\n", a.data[2]);
+    tsc_out_i32(a.data[0]);
+    tsc_out_ch('\n');
+    tsc_out_i32(a.data[1]);
+    tsc_out_ch('\n');
+    tsc_out_i32(a.data[2]);
+    tsc_out_ch('\n');
     return 0;
 }

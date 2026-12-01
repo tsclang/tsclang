@@ -11,8 +11,11 @@ int main(void) {
     String _keys_1_data[] = {STR_LIT("x"), STR_LIT("y")};
     Array_string _keys_1 = {.data = _keys_1_data, .length = 2, .capacity = 2};
     Array_string keys = _keys_1;
-    printf("%zu\n", keys.length);
-    printf("%s\n", keys.data[0].data);
-    printf("%s\n", keys.data[1].data);
+    tsc_out_u64((uint64_t)keys.length);
+    tsc_out_ch('\n');
+    tsc_out_string(keys.data[0]);
+    tsc_out_ch('\n');
+    tsc_out_string(keys.data[1]);
+    tsc_out_ch('\n');
     return 0;
 }

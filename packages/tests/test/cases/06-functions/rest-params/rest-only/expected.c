@@ -11,6 +11,7 @@ int32_t sum(int32_t *args, int32_t args_count) {
 int main(void) {
     TSC_INIT();
     int32_t _rest_0[] = {1, 2, 3};
-    printf("%d\n", sum(_rest_0, 3));
+    tsc_out_i32(sum(_rest_0, 3));
+    tsc_out_ch('\n');
     return 0;
 }

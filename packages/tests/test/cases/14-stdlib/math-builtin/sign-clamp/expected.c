@@ -6,11 +6,17 @@ static double tsc_clamp(double v, double lo, double hi) {
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_dtoa((double)((42 > 0.0) - (42 < 0.0) + 0.0)));
-    printf("%s\n", tsc_dtoa((double)((-42 > 0.0) - (-42 < 0.0) + 0.0)));
-    printf("%s\n", tsc_dtoa((double)((0 > 0.0) - (0 < 0.0) + 0.0)));
-    printf("%s\n", tsc_dtoa((double)(tsc_clamp(5, 0, 10))));
-    printf("%s\n", tsc_dtoa((double)(tsc_clamp(-5, 0, 10))));
-    printf("%s\n", tsc_dtoa((double)(tsc_clamp(15, 0, 10))));
+    tsc_out_f64((double)((42 > 0.0) - (42 < 0.0) + 0.0));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)((-42 > 0.0) - (-42 < 0.0) + 0.0));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)((0 > 0.0) - (0 < 0.0) + 0.0));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(tsc_clamp(5, 0, 10)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(tsc_clamp(-5, 0, 10)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(tsc_clamp(15, 0, 10)));
+    tsc_out_ch('\n');
     return 0;
 }

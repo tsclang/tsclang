@@ -7,7 +7,8 @@ int main(void) {
     const String c = STR_LIT("world");
     const String d = STR_LIT("!");
     String e = tsc_string_concat_n((String[]){ a, b, c, d }, 4);
-    printf("%s\n", e.data);
+    tsc_out_string(e);
+    tsc_out_ch('\n');
     tsc_string_release(e);
     tsc_string_release(d);
     tsc_string_release(c);

@@ -11,8 +11,10 @@ int main(void) {
     for (size_t _i_0 = 0; _i_0 < _ent_1.length; _i_0++) {
         const int32_t i = (int32_t)_i_0;
         const String v = _ent_1.data[_i_0]._1;
-        printf("%d\n", i);
-        printf("%s\n", v.data);
+        tsc_out_i32(i);
+        tsc_out_ch('\n');
+        tsc_out_string(v);
+        tsc_out_ch('\n');
     }
     return 0;
 }

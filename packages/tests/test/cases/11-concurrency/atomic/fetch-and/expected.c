@@ -7,7 +7,9 @@ int main(void) {
     TSC_INIT();
     Atomic_i32 flags = {.value = 0xFF};
     const int32_t old = atomic_fetch_and_explicit(&flags.value, 0x0F, memory_order_acq_rel);
-    printf("%d\n", old);
-    printf("%d\n", atomic_load_explicit(&flags.value, memory_order_acquire));
+    tsc_out_i32(old);
+    tsc_out_ch('\n');
+    tsc_out_i32(atomic_load_explicit(&flags.value, memory_order_acquire));
+    tsc_out_ch('\n');
     return 0;
 }

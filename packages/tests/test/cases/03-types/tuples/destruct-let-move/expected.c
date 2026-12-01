@@ -9,7 +9,9 @@ int main(void) {
     String b = pair._1;
     tsc_string_retain(b);
     memset(&pair._1, 0, sizeof(String));
-    printf("%d\n", a);
-    printf("%s\n", b.data);
+    tsc_out_i32(a);
+    tsc_out_ch('\n');
+    tsc_out_string(b);
+    tsc_out_ch('\n');
     return 0;
 }

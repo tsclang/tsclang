@@ -3,12 +3,19 @@
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_dtoa((double)(sin(0))));
-    printf("%s\n", tsc_dtoa((double)(cos(0))));
-    printf("%s\n", tsc_dtoa((double)(tan(0))));
-    printf("%s\n", tsc_dtoa((double)(asin(0))));
-    printf("%s\n", tsc_dtoa((double)(acos(1))));
-    printf("%s\n", tsc_dtoa((double)(atan(0))));
-    printf("%s\n", tsc_dtoa((double)(atan2(1, 1))));
+    tsc_out_f64((double)(sin(0)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(cos(0)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(tan(0)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(asin(0)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(acos(1)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(atan(0)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(atan2(1, 1)));
+    tsc_out_ch('\n');
     return 0;
 }

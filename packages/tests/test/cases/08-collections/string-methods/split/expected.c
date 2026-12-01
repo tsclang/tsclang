@@ -6,9 +6,12 @@ int main(void) {
     String *parts = NULL;
     int32_t parts_len = 0;
     tsc_string_split(s, STR_LIT(","), &parts, &parts_len);
-    printf("%s\n", parts[0].data);
-    printf("%s\n", parts[1].data);
-    printf("%s\n", parts[2].data);
+    tsc_out_string(parts[0]);
+    tsc_out_ch('\n');
+    tsc_out_string(parts[1]);
+    tsc_out_ch('\n');
+    tsc_out_string(parts[2]);
+    tsc_out_ch('\n');
     tsc_string_array_free(parts, parts_len);
     tsc_string_release(s);
     return 0;

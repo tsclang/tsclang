@@ -8,6 +8,7 @@ double dist_Point(Point p) {
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_dtoa((double)(dist_Point((Point){ .x = 3.0, .y = 4.0 }))));
+    tsc_out_f64((double)(dist_Point((Point){ .x = 3.0, .y = 4.0 })));
+    tsc_out_ch('\n');
     return 0;
 }

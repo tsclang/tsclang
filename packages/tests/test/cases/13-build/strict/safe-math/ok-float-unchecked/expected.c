@@ -11,6 +11,7 @@ int main(void) {
     _catch_0:
     z = -1.0;
     _catch_end_0:;
-    printf("%s\n", tsc_dtoa((double)(z)));
+    tsc_out_f64((double)(z));
+    tsc_out_ch('\n');
     return 0;
 }

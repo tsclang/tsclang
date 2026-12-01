@@ -11,6 +11,7 @@ int main(void) {
     increment();
     increment();
     increment();
-    printf("%d\n", counter);
+    tsc_out_i32(counter);
+    tsc_out_ch('\n');
     return 0;
 }

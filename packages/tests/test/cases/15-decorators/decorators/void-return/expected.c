@@ -4,13 +4,13 @@ typedef struct { int _dummy; } Worker;
 
 static void Worker_doWork_inner(const Worker *self) {
     (void)self;
-    printf("work\n");
+    tsc_out_str("work\n");
 }
 
 static void Worker_doWork(const Worker *self) {
-    printf("enter\n");
+    tsc_out_str("enter\n");
     Worker_doWork_inner(self);
-    printf("exit\n");
+    tsc_out_str("exit\n");
 }
 
 int main(void) {

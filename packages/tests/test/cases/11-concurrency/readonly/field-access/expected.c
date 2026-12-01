@@ -3,9 +3,12 @@
 typedef struct { int32_t x; int32_t y; int32_t z; } Vec;
 
 void describe_Readonly_Vec(Vec v) {
-    printf("%d\n", v.x);
-    printf("%d\n", v.y);
-    printf("%d\n", v.z);
+    tsc_out_i32(v.x);
+    tsc_out_ch('\n');
+    tsc_out_i32(v.y);
+    tsc_out_ch('\n');
+    tsc_out_i32(v.z);
+    tsc_out_ch('\n');
 }
 
 int main(void) {

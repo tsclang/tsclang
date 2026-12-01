@@ -7,8 +7,11 @@ int main(void) {
     const double posInf = INFINITY;
     const double negInf = (-INFINITY);
     const double eps = DBL_EPSILON;
-    printf("%s\n", tsc_dtoa((double)(nan)));
-    printf("%s\n", tsc_dtoa((double)(posInf)));
-    printf("%s\n", tsc_dtoa((double)(negInf)));
+    tsc_out_f64((double)(nan));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(posInf));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(negInf));
+    tsc_out_ch('\n');
     return 0;
 }

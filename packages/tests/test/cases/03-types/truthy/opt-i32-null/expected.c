@@ -6,9 +6,9 @@ int main(void) {
     TSC_INIT();
     opt_i32 x = {false, 0};
     if (x.has_value && x.value != 0) {
-        printf("yes\n");
+        tsc_out_str("yes\n");
     } else {
-        printf("no\n");
+        tsc_out_str("no\n");
     }
     return 0;
 }

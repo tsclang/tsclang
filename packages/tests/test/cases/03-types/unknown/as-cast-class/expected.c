@@ -50,8 +50,10 @@ int main(void) {
     tsc_unknown x = tsc_unknown_from_Point(p);
     if (x.type_id == 8) {
         Point obj = *tsc_unknown_get_Point(&x);
-        printf("%s\n", tsc_dtoa((double)(obj.x)));
-        printf("%s\n", tsc_dtoa((double)(obj.y)));
+        tsc_out_f64((double)(obj.x));
+        tsc_out_ch('\n');
+        tsc_out_f64((double)(obj.y));
+        tsc_out_ch('\n');
     }
     tsc_unknown_drop(&x);
     return 0;

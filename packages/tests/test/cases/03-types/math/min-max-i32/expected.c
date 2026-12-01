@@ -8,10 +8,12 @@ int main(void) {
     int32_t _min_0 = a;
     if (b < _min_0) _min_0 = b;
     if (c < _min_0) _min_0 = c;
-    printf("%d\n", _min_0);
+    tsc_out_i32(_min_0);
+    tsc_out_ch('\n');
     int32_t _max_1 = a;
     if (b > _max_1) _max_1 = b;
     if (c > _max_1) _max_1 = c;
-    printf("%d\n", _max_1);
+    tsc_out_i32(_max_1);
+    tsc_out_ch('\n');
     return 0;
 }

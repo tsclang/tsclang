@@ -12,6 +12,7 @@ int main(void) {
     TSC_INIT();
     const int32_t a = wrap_i32(10);
     const double b = wrap_f64(20);
-    printf("%s\n", tsc_dtoa((double)(a + b)));
+    tsc_out_f64((double)(a + b));
+    tsc_out_ch('\n');
     return 0;
 }

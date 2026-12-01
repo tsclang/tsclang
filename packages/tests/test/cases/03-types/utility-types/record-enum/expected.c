@@ -8,6 +8,7 @@ typedef struct { double X; double Y; double Z; } P3;
 int main(void) {
     TSC_INIT();
     P3 p = { .X = 1.0, .Y = 2.0, .Z = 3.0 };
-    printf("%s\n", tsc_dtoa((double)(p.Z)));
+    tsc_out_f64((double)(p.Z));
+    tsc_out_ch('\n');
     return 0;
 }

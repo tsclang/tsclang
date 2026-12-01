@@ -51,8 +51,10 @@ void _tsc_main(void) {
         i = env->i;
         tsc_env_release(env);
     }
-    printf("%d\n", ((int32_t (*)(void *))a.fn)(a.env));
-    printf("%d\n", ((int32_t (*)(void *))b.fn)(b.env));
+    tsc_out_i32(((int32_t (*)(void *))a.fn)(a.env));
+    tsc_out_ch('\n');
+    tsc_out_i32(((int32_t (*)(void *))b.fn)(b.env));
+    tsc_out_ch('\n');
 }
 
 int main(void) {

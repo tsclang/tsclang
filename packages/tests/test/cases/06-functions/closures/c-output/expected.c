@@ -11,6 +11,7 @@ static const int32_t factor = 3;
 int main(void) {
     TSC_INIT();
     tsc_closure mul = {.env = NULL, .fn = (void*)_lambda_0_i32};
-    printf("%d\n", ((int32_t (*)(void *, int32_t))mul.fn)(mul.env, 7));
+    tsc_out_i32(((int32_t (*)(void *, int32_t))mul.fn)(mul.env, 7));
+    tsc_out_ch('\n');
     return 0;
 }

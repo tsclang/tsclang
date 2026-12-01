@@ -11,6 +11,7 @@ int main(void) {
     buf.data[1] = 105;
     buf.data[2] = 0;
     TscBlob b = tsc_blob_create(buf.data, buf.length, STR_LIT("text/plain"));
-    printf("%zu\n", b.size);
+    tsc_out_u64((uint64_t)b.size);
+    tsc_out_ch('\n');
     return 0;
 }

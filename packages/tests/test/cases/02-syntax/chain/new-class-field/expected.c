@@ -11,6 +11,7 @@ static Point Point_new(double x, double y) {
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_dtoa((double)(Point_new(1.0, 2.0).x)));
+    tsc_out_f64((double)(Point_new(1.0, 2.0).x));
+    tsc_out_ch('\n');
     return 0;
 }

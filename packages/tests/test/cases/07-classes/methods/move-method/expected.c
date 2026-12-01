@@ -12,6 +12,7 @@ int main(void) {
     Builder b = {0};
     b.value = 0;
     b = Builder_set(b, 42);
-    printf("%d\n", b.value);
+    tsc_out_i32(b.value);
+    tsc_out_ch('\n');
     return 0;
 }

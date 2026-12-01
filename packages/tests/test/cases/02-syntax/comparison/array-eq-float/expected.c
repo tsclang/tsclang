@@ -14,12 +14,15 @@ int main(void) {
     Array_f64 a = {.data = _lit_0, .length = 2, .capacity = 2};
     double _lit_1[] = {NAN, 0.0};
     Array_f64 b = {.data = _lit_1, .length = 2, .capacity = 2};
-    printf("%s\n", (tsc_array_eq_f64(a, b)) ? "true" : "false");
-    printf("%s\n", (!tsc_array_eq_f64(a, b)) ? "true" : "false");
+    tsc_out_bool(tsc_array_eq_f64(a, b));
+    tsc_out_ch('\n');
+    tsc_out_bool(!tsc_array_eq_f64(a, b));
+    tsc_out_ch('\n');
     double _lit_2[] = {0.0};
     Array_f64 z1 = {.data = _lit_2, .length = 1, .capacity = 1};
     double _lit_3[] = {-0.0};
     Array_f64 z2 = {.data = _lit_3, .length = 1, .capacity = 1};
-    printf("%s\n", (tsc_array_eq_f64(z1, z2)) ? "true" : "false");
+    tsc_out_bool(tsc_array_eq_f64(z1, z2));
+    tsc_out_ch('\n');
     return 0;
 }

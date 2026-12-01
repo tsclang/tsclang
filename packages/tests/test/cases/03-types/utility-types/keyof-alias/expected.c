@@ -7,6 +7,7 @@ static const char *UserKey_values[] = { "name", "age" };
 int main(void) {
     TSC_INIT();
     UserKey k = UserKey_name;
-    printf("%s\n", UserKey_values[(int)k]);
+    tsc_out_str(UserKey_values[(int)k]);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -7,6 +7,7 @@ int main(void) {
     TSC_INIT();
     Dir d = Dir_north;
     d = Dir_south;
-    printf("%s\n", Dir_values[(int)d]);
+    tsc_out_str(Dir_values[(int)d]);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -15,9 +15,11 @@ void setName(void) {
 int main(void) {
     TSC_INIT();
     tsc_closure get = {.env = NULL, .fn = (void*)_lambda_0_string};
-    printf("%s\n", ((String (*)(void *))get.fn)(get.env).data);
+    tsc_out_string(((String (*)(void *))get.fn)(get.env));
+    tsc_out_ch('\n');
     setName();
-    printf("%s\n", ((String (*)(void *))get.fn)(get.env).data);
+    tsc_out_string(((String (*)(void *))get.fn)(get.env));
+    tsc_out_ch('\n');
     tsc_string_release(name);
     return 0;
 }

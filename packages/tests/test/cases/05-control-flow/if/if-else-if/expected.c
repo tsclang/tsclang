@@ -4,11 +4,11 @@ int main(void) {
     TSC_INIT();
     int32_t x = 2;
     if (x == 1) {
-        printf("one\n");
+        tsc_out_str("one\n");
     } else if (x == 2) {
-        printf("two\n");
+        tsc_out_str("two\n");
     } else {
-        printf("other\n");
+        tsc_out_str("other\n");
     }
     return 0;
 }

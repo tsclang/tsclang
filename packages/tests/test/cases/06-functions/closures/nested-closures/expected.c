@@ -21,6 +21,7 @@ int main(void) {
     c.count = 0;
     tsc_closure outer = {.env = NULL, .fn = (void*)_lambda_0_void};
     ((void (*)(void *))outer.fn)(outer.env);
-    printf("%d\n", c.count);
+    tsc_out_i32(c.count);
+    tsc_out_ch('\n');
     return 0;
 }

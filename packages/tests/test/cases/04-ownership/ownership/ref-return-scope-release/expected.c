@@ -12,9 +12,11 @@ int main(void) {
     box.x = 42;
     {
         const Box *r = getRef_ref_Box(&box);
-        printf("%d\n", r->x);
+        tsc_out_i32(r->x);
+        tsc_out_ch('\n');
     }
     box.x = 99;
-    printf("%d\n", box.x);
+    tsc_out_i32(box.x);
+    tsc_out_ch('\n');
     return 0;
 }

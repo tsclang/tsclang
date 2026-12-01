@@ -16,7 +16,8 @@ int main(void) {
     b->prev = a;
     const Node *w = getWeak_weak_Node(b->prev);
     a->value = 99;
-    printf("%d\n", a->value);
+    tsc_out_i32(a->value);
+    tsc_out_ch('\n');
     tsc_arc_release(b);
     tsc_arc_release(a);
     return 0;

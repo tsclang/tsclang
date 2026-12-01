@@ -13,6 +13,7 @@ void dep___init(void) {
 int main(void) {
     TSC_INIT();
     dep___init();
-    printf("%s\n", tsc_dtoa((double)(dep_result)));
+    tsc_out_f64((double)(dep_result));
+    tsc_out_ch('\n');
     return 0;
 }

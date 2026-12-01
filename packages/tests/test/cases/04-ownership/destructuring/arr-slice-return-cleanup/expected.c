@@ -11,7 +11,9 @@ Array_i32 getTail(void) {
 int main(void) {
     TSC_INIT();
     Array_i32 tail = getTail();
-    printf("%d\n", tail.data[0]);
-    printf("%zu\n", tail.length);
+    tsc_out_i32(tail.data[0]);
+    tsc_out_ch('\n');
+    tsc_out_u64((uint64_t)tail.length);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -7,6 +7,7 @@ int main(void) {
     TSC_INIT();
     Atomic_i32 counter = {.value = 10};
     const int32_t v = atomic_load_explicit(&counter.value, memory_order_acquire);
-    printf("%d\n", v);
+    tsc_out_i32(v);
+    tsc_out_ch('\n');
     return 0;
 }

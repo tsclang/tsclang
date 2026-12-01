@@ -5,7 +5,7 @@ typedef struct { int32_t _state; bool _done; } main_state;
 static void main_poll(main_state *self) {
     switch (self->_state) {
         case 0:
-            printf("hello async\n");
+            tsc_out_str("hello async\n");
             self->_done = true;
             return;
     }

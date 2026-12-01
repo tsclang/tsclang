@@ -18,7 +18,9 @@ int32_t b_fromB_i32(int32_t x) {
 
 int main(void) {
     TSC_INIT();
-    printf("%d\n", a_fromA_i32(5));
-    printf("%d\n", b_fromB_i32(5));
+    tsc_out_i32(a_fromA_i32(5));
+    tsc_out_ch('\n');
+    tsc_out_i32(b_fromB_i32(5));
+    tsc_out_ch('\n');
     return 0;
 }

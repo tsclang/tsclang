@@ -309,6 +309,10 @@ export interface DeclareModuleEntry {
 
 export interface SelfCtx {
   promoted: Set<string>;
+  // Promoted name → frame field C type. Inside the poll/next body the scope
+  // has no symbol for these (they live in the state struct), so inferType
+  // resolves them through this map instead of falling back to int32_t.
+  promotedTypes: Map<string, string>;
   inlined: Map<string, string>;
   inlinedTypes?: Map<string, string>;
   resultCType?: string | null;

@@ -25,6 +25,7 @@ int main(void) {
     _closure_0_captured = (_closure_0_env){ .a = &a, .b = &b };
     tsc_effect(_closure_0_fn);
     tsc_batch(_batch_0_fn);
-    printf("%d\n", calls);
+    tsc_out_i32(calls);
+    tsc_out_ch('\n');
     return 0;
 }

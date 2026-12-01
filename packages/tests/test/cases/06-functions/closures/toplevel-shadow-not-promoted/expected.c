@@ -17,7 +17,8 @@ int main(void) {
     _closure_0_env *f_env = tsc_malloc(sizeof(_closure_0_env));
     *f_env = (_closure_0_env){._hdr = {._refcount = 1, ._destroy = _closure_0_destroy}, .a = a};
     tsc_closure f = {.env = f_env, .fn = (void*)_closure_0_fn};
-    printf("%d\n", (int32_t)((uint32_t)((int32_t (*)(void *))f.fn)(f.env) + (uint32_t)a));
+    tsc_out_i32((int32_t)((uint32_t)((int32_t (*)(void *))f.fn)(f.env) + (uint32_t)a));
+    tsc_out_ch('\n');
     tsc_env_release(f_env);
     return 0;
 }

@@ -7,6 +7,7 @@ int main(void) {
     Config c = {0};
     c._sealed = true;
     c.debug = false;
-    printf("%s\n", (c.debug) ? "true" : "false");
+    tsc_out_bool(c.debug);
+    tsc_out_ch('\n');
     return 0;
 }

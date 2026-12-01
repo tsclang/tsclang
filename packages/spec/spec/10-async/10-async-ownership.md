@@ -28,7 +28,8 @@ static void greet_poll(greet_state *self) {
         case 1:
             tsc_sleep_poll(&self->_await_0);
             if (!self->_await_0._done) return;
-            printf("%.*s\n", self->name.length, self->name.data);
+            tsc_out_string(self->name);
+            tsc_out_ch('\n');
             goto _cleanup;
         _cleanup:
             tsc_string_release(self->name);  // cleanup

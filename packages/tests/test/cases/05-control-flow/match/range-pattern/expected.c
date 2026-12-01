@@ -8,6 +8,7 @@ int main(void) {
     else if (score >= 70 && score < 90) { grade = STR_LIT("B"); }
     else if (score >= 50 && score < 70) { grade = STR_LIT("C"); }
     else { grade = STR_LIT("F"); }
-    printf("%s\n", grade.data);
+    tsc_out_string(grade);
+    tsc_out_ch('\n');
     return 0;
 }

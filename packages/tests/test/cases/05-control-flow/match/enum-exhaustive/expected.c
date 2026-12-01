@@ -14,6 +14,7 @@ int main(void) {
         case Dir_East: s = STR_LIT("E"); break;
         case Dir_West: s = STR_LIT("W"); break;
     }
-    printf("%s\n", s.data);
+    tsc_out_string(s);
+    tsc_out_ch('\n');
     return 0;
 }

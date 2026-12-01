@@ -8,7 +8,8 @@ static Data d = {0};
 
 static void *_spawn_0_fn(void *_arg) {
     _spawn_0_env *env = (_spawn_0_env *)_arg;
-    printf("%d\n", d.value);
+    tsc_out_i32(d.value);
+    tsc_out_ch('\n');
     free(env);
     return NULL;
 }

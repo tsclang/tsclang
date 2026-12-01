@@ -6,6 +6,7 @@ int32_t mathlib_square_i32(int32_t x) {
 
 int main(void) {
     TSC_INIT();
-    printf("%d\n", mathlib_square_i32(5));
+    tsc_out_i32(mathlib_square_i32(5));
+    tsc_out_ch('\n');
     return 0;
 }

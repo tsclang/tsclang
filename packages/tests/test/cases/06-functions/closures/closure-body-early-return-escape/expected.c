@@ -52,7 +52,8 @@ int main(void) {
     tsc_closure make = {.env = NULL, .fn = (void*)_lambda_0_f64};
     ((double (*)(void *))make.fn)(make.env);
     String _tmp_2 = tsc_string_format("%s", tsc_dtoa(((double (*)(void *))fns.data[0].fn)(fns.data[0].env)));
-    printf("%s\n", _tmp_2.data);
+    tsc_out_string(_tmp_2);
+    tsc_out_ch('\n');
     tsc_string_release(_tmp_2);
     return 0;
 }

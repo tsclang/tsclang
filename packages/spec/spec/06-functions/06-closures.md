@@ -211,8 +211,8 @@ _closure_0_env *fn_env = tsc_malloc(sizeof(_closure_0_env));
 *fn_env = (_closure_0_env){._hdr = {._refcount = 1, ._destroy = _closure_0_destroy}, .x = x};  // copy
 tsc_closure fn = {.env = fn_env, .fn = (void*)_closure_0_fn};
 x = 99.0;
-printf("%g\n", ((double (*)(void *))fn.fn)(fn.env));  // 43
-printf("%g\n", (double)(x));                             // 99
+tsc_out_f64((double)(((double (*)(void *))fn.fn)(fn.env)));  // 43
+tsc_out_f64((double)(x));                             // 99
 // cleanup: tsc_env_release(fn_env);
 ```
 
@@ -277,7 +277,7 @@ Array_f64 arr = {.data = _arr_data_0, .length = 3, .capacity = 3};
 _closure_0_env fn_env = {.arr = &arr};                // address-of source
 tsc_closure fn = {.env = &fn_env, .fn = ...};
 ((void (*)(void *))fn.fn)(fn.env);
-printf("%g\n", (double)(arr.data[0]));                // 9 — mutation видна
+tsc_out_f64((double)(arr.data[0]));                // 9 — mutation видна
 ```
 
 **Пояснение:** Массив захватывается как pointer (`Array_f64 *arr`). Env содержит `&arr` (address-of source). Mutation `env->arr->data[0] = 9.0` меняет source напрямую. Source жив, mutations видны. Полная TS-совместимость.
@@ -316,7 +316,7 @@ tsc_closure inc = {.env = &inc_env, .fn = ...};
 ((void (*)(void *))inc.fn)(inc.env);   // c.count = 1
 ((void (*)(void *))inc.fn)(inc.env);   // c.count = 2
 ((void (*)(void *))inc.fn)(inc.env);   // c.count = 3
-printf("%g\n", (double)c.count);                       // 3
+tsc_out_f64((double)(c.count));                       // 3
 ```
 
 **Пояснение:** Класс захватывается как pointer (`Counter *c`). Каждый вызов `inc()` мутирует `c.count` через pointer. Source `c` жив, значение `c.count = 3` видно после всех вызовов.

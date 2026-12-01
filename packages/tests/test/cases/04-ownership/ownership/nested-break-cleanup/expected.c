@@ -16,6 +16,7 @@ int main(void) {
         total = (int32_t)((uint32_t)total + (uint32_t)i);
         tsc_string_release(s);
     }
-    printf("%d\n", total);
+    tsc_out_i32(total);
+    tsc_out_ch('\n');
     return 0;
 }

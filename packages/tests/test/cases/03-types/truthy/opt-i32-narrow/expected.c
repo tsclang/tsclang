@@ -6,7 +6,8 @@ int main(void) {
     TSC_INIT();
     opt_i32 x = {true, 7};
     if (x.has_value && x.value != 0) {
-        printf("%s\n", tsc_dtoa((double)(x.value + 1)));
+        tsc_out_f64((double)(x.value + 1));
+        tsc_out_ch('\n');
     }
     return 0;
 }

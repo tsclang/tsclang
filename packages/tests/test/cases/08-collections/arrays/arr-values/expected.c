@@ -7,8 +7,11 @@ int main(void) {
     double _arr_data_0[] = {1, 2, 3};
     Array_f64 arr = (Array_f64){.data = _arr_data_0, .length = 3, .capacity = 3};
     Array_f64 v = tsc_array_values_f64(arr);
-    printf("%zu\n", v.length);
-    printf("%s\n", tsc_dtoa((double)(v.data[0])));
-    printf("%s\n", tsc_dtoa((double)(v.data[2])));
+    tsc_out_u64((uint64_t)v.length);
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(v.data[0]));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(v.data[2]));
+    tsc_out_ch('\n');
     return 0;
 }

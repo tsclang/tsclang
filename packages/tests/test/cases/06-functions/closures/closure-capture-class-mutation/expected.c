@@ -17,6 +17,7 @@ int main(void) {
     ((void (*)(void *))inc.fn)(inc.env);
     ((void (*)(void *))inc.fn)(inc.env);
     ((void (*)(void *))inc.fn)(inc.env);
-    printf("%d\n", c.count);
+    tsc_out_i32(c.count);
+    tsc_out_ch('\n');
     return 0;
 }

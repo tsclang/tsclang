@@ -33,9 +33,12 @@ tsc_closure makeCounter(void) {
 int main(void) {
     TSC_INIT();
     tsc_closure c = makeCounter();
-    printf("%d\n", ((int32_t (*)(void *))c.fn)(c.env));
-    printf("%d\n", ((int32_t (*)(void *))c.fn)(c.env));
-    printf("%d\n", ((int32_t (*)(void *))c.fn)(c.env));
+    tsc_out_i32(((int32_t (*)(void *))c.fn)(c.env));
+    tsc_out_ch('\n');
+    tsc_out_i32(((int32_t (*)(void *))c.fn)(c.env));
+    tsc_out_ch('\n');
+    tsc_out_i32(((int32_t (*)(void *))c.fn)(c.env));
+    tsc_out_ch('\n');
     tsc_env_release(c.env);
     return 0;
 }

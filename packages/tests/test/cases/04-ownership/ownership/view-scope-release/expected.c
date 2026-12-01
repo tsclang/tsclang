@@ -11,10 +11,12 @@ int main(void) {
     Array_i32 arr = {.data = _d_1, .length = 3, .capacity = 3};
     {
         Slice_i32 s = (Slice_i32){ .ptr = arr.data + (0), .length = (size_t)(2) - (0) };
-        printf("%d\n", s.ptr[0]);
+        tsc_out_i32(s.ptr[0]);
+        tsc_out_ch('\n');
     }
     tsc_array_push_i32(&arr, 40);
-    printf("%zu\n", arr.length);
+    tsc_out_u64((uint64_t)arr.length);
+    tsc_out_ch('\n');
     tsc_array_free_i32(&arr);
     return 0;
 }

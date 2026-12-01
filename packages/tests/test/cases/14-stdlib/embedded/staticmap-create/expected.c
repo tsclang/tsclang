@@ -15,6 +15,7 @@ static opt_i32 _staticmap_0_get(String key) {
 int main(void) {
     TSC_INIT();
     opt_i32 v = _staticmap_0_get(STR_LIT("STA"));
-    if (v.has_value) printf("%d\n", v.value);
+    tsc_out_i32(v.value);
+    if (v.has_value) tsc_out_ch('\n');
     return 0;
 }

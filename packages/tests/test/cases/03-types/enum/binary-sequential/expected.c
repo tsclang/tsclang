@@ -6,7 +6,9 @@ static const char *Seq_names[] = { "X", "Y", "Z" };
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", Seq_names[(int)Seq_Y]);
-    printf("%s\n", Seq_names[(int)Seq_Z]);
+    tsc_out_str(Seq_names[(int)Seq_Y]);
+    tsc_out_ch('\n');
+    tsc_out_str(Seq_names[(int)Seq_Z]);
+    tsc_out_ch('\n');
     return 0;
 }

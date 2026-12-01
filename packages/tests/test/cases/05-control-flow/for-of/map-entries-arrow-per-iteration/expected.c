@@ -64,7 +64,8 @@ int main(void) {
         tsc_env_release(env);
     }
     String _tmp_1 = tsc_string_format("%d %d %.*s %.*s", ((int32_t (*)(void *))vs.data[0].fn)(vs.data[0].env), ((int32_t (*)(void *))vs.data[1].fn)(vs.data[1].env), (int)((String (*)(void *))ks.data[0].fn)(ks.data[0].env).length, ((String (*)(void *))ks.data[0].fn)(ks.data[0].env).data, (int)((String (*)(void *))ks.data[1].fn)(ks.data[1].env).length, ((String (*)(void *))ks.data[1].fn)(ks.data[1].env).data);
-    printf("%s\n", _tmp_1.data);
+    tsc_out_string(_tmp_1);
+    tsc_out_ch('\n');
     tsc_string_release(_tmp_1);
     tsc_array_free_tsc_closure(&ks);
     tsc_array_free_tsc_closure(&vs);

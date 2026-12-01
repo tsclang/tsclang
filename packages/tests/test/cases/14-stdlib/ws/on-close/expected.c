@@ -2,7 +2,7 @@
 #include "std/ws.h"
 
 static void _lambda_0_void(void *_env) {
-    printf("closed\n");
+    tsc_out_str("closed\n");
 }
 
 static void _lambda_0_void_adapter(void) {

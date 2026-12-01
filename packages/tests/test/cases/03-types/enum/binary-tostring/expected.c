@@ -13,8 +13,11 @@ static const char *Bits_toString(Bits v) {
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", Bits_toString(Bits_A));
-    printf("%s\n", Bits_toString(Bits_B));
-    printf("%s\n", Bits_toString(Bits_C));
+    tsc_out_str(Bits_toString(Bits_A));
+    tsc_out_ch('\n');
+    tsc_out_str(Bits_toString(Bits_B));
+    tsc_out_ch('\n');
+    tsc_out_str(Bits_toString(Bits_C));
+    tsc_out_ch('\n');
     return 0;
 }

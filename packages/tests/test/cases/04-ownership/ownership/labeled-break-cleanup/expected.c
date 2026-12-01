@@ -18,6 +18,7 @@ int main(void) {
         tsc_string_release(s);
     }
     outer_break:;
-    printf("%d\n", total);
+    tsc_out_i32(total);
+    tsc_out_ch('\n');
     return 0;
 }

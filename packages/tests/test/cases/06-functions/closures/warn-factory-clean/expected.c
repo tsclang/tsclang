@@ -33,8 +33,10 @@ tsc_closure makeCounter(void) {
 int main(void) {
     TSC_INIT();
     tsc_closure c = makeCounter();
-    printf("%s\n", tsc_dtoa((double)(((double (*)(void *))c.fn)(c.env))));
-    printf("%s\n", tsc_dtoa((double)(((double (*)(void *))c.fn)(c.env))));
+    tsc_out_f64((double)(((double (*)(void *))c.fn)(c.env)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(((double (*)(void *))c.fn)(c.env)));
+    tsc_out_ch('\n');
     tsc_env_release(c.env);
     return 0;
 }

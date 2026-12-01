@@ -31,7 +31,8 @@ Result_void_TscError test(void) {
     opt_ref_Spark b = a;
     a = (opt_ref_Spark){0};
     if (b.has_value) {
-        printf("%ld\n", (long)b.value->active);
+        tsc_out_i32((int32_t)(b.value->active));
+        tsc_out_ch('\n');
     }
     Spark_drop(b);
     return (Result_void_TscError){.ok = true};

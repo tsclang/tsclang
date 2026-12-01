@@ -20,6 +20,7 @@ int main(void) {
     } else {
         z = r.value;
     }
-    printf("%d\n", z);
+    tsc_out_i32(z);
+    tsc_out_ch('\n');
     return 0;
 }

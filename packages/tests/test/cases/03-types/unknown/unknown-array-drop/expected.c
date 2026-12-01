@@ -42,12 +42,13 @@ static inline void tsc_unknown_drop(tsc_unknown *self) { if (self->vtable && sel
 void test(void) {
     tsc_unknown _lit_0[] = {tsc_unknown_from_f64(1), tsc_unknown_from_string(STR_LIT("hello"))};
     Array_tsc_unknown arr = {.data = _lit_0, .length = 2, .capacity = 2};
-    printf("%zu\n", arr.length);
+    tsc_out_u64((uint64_t)arr.length);
+    tsc_out_ch('\n');
 }
 
 int main(void) {
     TSC_INIT();
     test();
-    printf("done\n");
+    tsc_out_str("done\n");
     return 0;
 }

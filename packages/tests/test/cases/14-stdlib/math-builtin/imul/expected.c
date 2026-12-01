@@ -3,6 +3,7 @@
 
 int main(void) {
     TSC_INIT();
-    printf("%d\n", (int32_t)(3) * (int32_t)(4));
+    tsc_out_i32((int32_t)(3) * (int32_t)(4));
+    tsc_out_ch('\n');
     return 0;
 }

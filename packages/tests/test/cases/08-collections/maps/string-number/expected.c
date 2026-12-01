@@ -57,6 +57,7 @@ int main(void) {
     TSC_INIT();
     TscMap_string_f64 m = tsc_map_create_string_f64();
     tsc_map_set_string_f64(&m, STR_LIT("a"), 1);
-    printf("%s\n", tsc_map_get_ref_string_f64(&m, STR_LIT("a")).has_value ? tsc_dtoa((double)(*tsc_map_get_ref_string_f64(&m, STR_LIT("a")).value)) : "null");
+    tsc_out_str(tsc_map_get_ref_string_f64(&m, STR_LIT("a")).has_value ? tsc_dtoa((double)(*tsc_map_get_ref_string_f64(&m, STR_LIT("a")).value)) : "null");
+    tsc_out_ch('\n');
     return 0;
 }

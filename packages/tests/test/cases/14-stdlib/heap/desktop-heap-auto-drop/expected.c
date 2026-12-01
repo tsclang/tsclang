@@ -22,6 +22,6 @@ void make(void) {
 int main(void) {
     TSC_INIT();
     make();
-    printf("done\n");
+    tsc_out_str("done\n");
     return 0;
 }

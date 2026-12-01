@@ -1,11 +1,13 @@
 #include "runtime.h"
 
 void log_string(String msg) {
-    printf("%s\n", msg.data);
+    tsc_out_string(msg);
+    tsc_out_ch('\n');
 }
 
 void log_string_i32(String msg, int32_t level) {
-    printf("%s\n", msg.data);
+    tsc_out_string(msg);
+    tsc_out_ch('\n');
 }
 
 int main(void) {

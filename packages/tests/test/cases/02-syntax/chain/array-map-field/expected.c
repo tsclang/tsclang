@@ -15,6 +15,7 @@ int main(void) {
     TSC_INIT();
     int32_t _lit_0[] = {1, 2, 3, 4, 5};
     Array_i32 arr = {.data = _lit_0, .length = 5, .capacity = 5};
-    printf("%zu\n", tsc_array_map_i32_f64(arr, _lambda_0_f64_adapter).length);
+    tsc_out_u64((uint64_t)tsc_array_map_i32_f64(arr, _lambda_0_f64_adapter).length);
+    tsc_out_ch('\n');
     return 0;
 }

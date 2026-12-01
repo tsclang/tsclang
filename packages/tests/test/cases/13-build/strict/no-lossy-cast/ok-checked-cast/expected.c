@@ -10,9 +10,10 @@ int main(void) {
     _checked_0.value = _checked_0.has_value ? (int32_t)(big) : (int32_t)0;
     opt_i32 result = _checked_0;
     if (!result.has_value) {
-        printf("overflow\n");
+        tsc_out_str("overflow\n");
     } else {
-        printf("%d\n", result.value);
+        tsc_out_i32((int32_t)(result.value));
+        tsc_out_ch('\n');
     }
     return 0;
 }

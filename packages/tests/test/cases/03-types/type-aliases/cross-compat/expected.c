@@ -7,6 +7,7 @@ int main(void) {
     TSC_INIT();
     Pt1 a = { .x = 1.0, .y = 2.0 };
     Pt2 b = *(Pt2 *)&a;
-    printf("%s\n", tsc_dtoa((double)(b.x)));
+    tsc_out_f64((double)(b.x));
+    tsc_out_ch('\n');
     return 0;
 }

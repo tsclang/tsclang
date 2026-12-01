@@ -4,11 +4,16 @@
 int main(void) {
     TSC_INIT();
     TscURL u = tsc_url_parse(STR_LIT("https://example.com/path?foo=bar#section"));
-    printf("%s\n", u.protocol.data);
-    printf("%s\n", u.host.data);
-    printf("%s\n", u.pathname.data);
-    printf("%s\n", tsc_url_search(&u).data);
-    printf("%s\n", u.hash.data);
+    tsc_out_string(u.protocol);
+    tsc_out_ch('\n');
+    tsc_out_string(u.host);
+    tsc_out_ch('\n');
+    tsc_out_string(u.pathname);
+    tsc_out_ch('\n');
+    tsc_out_string(tsc_url_search(&u));
+    tsc_out_ch('\n');
+    tsc_out_string(u.hash);
+    tsc_out_ch('\n');
     tsc_url_free(&u);
     return 0;
 }

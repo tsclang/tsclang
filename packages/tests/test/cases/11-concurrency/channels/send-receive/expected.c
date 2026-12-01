@@ -7,7 +7,8 @@ int main(void) {
     Channel_i32 ch = { ._inner = tsc_channel_create_i32(1) };
     tsc_channel_send_i32(ch._inner, 42);
     const int32_t v = tsc_channel_receive_i32(ch._inner);
-    printf("%d\n", v);
+    tsc_out_i32(v);
+    tsc_out_ch('\n');
     tsc_channel_release_i32(ch._inner);
     return 0;
 }

@@ -8,6 +8,7 @@ int main(void) {
     else if (v == 2) { _match_0 = 20; }
     else { _match_0 = 0; }
     const int32_t result = 1 + _match_0;
-    printf("%d\n", result);
+    tsc_out_i32(result);
+    tsc_out_ch('\n');
     return 0;
 }

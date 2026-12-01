@@ -40,7 +40,7 @@ int main(void) {
     TSC_INIT();
     tsc_unknown x = tsc_unknown_from_char(65);
     if (x.type_id == 16) {
-        printf("char\n");
+        tsc_out_str("char\n");
     }
     tsc_unknown_drop(&x);
     return 0;

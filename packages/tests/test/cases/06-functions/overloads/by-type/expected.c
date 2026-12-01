@@ -11,10 +11,12 @@ String process_string(String x) {
 int main(void) {
     TSC_INIT();
     String _tmp_0 = process_i32(42);
-    printf("%s\n", _tmp_0.data);
+    tsc_out_string(_tmp_0);
+    tsc_out_ch('\n');
     tsc_string_release(_tmp_0);
     String _tmp_1 = process_string(STR_LIT("hello"));
-    printf("%s\n", _tmp_1.data);
+    tsc_out_string(_tmp_1);
+    tsc_out_ch('\n');
     tsc_string_release(_tmp_1);
     return 0;
 }

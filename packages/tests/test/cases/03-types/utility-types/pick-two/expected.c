@@ -12,7 +12,8 @@ static void UserContact_free(UserContact *self) {
 int main(void) {
     TSC_INIT();
     UserContact u = { .name = STR_LIT("Bob"), .email = STR_LIT("bob@x.com") };
-    printf("%s\n", u.email.data);
+    tsc_out_string(u.email);
+    tsc_out_ch('\n');
     UserContact_free(&u);
     return 0;
 }

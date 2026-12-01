@@ -21,7 +21,8 @@ int main(void) {
     Array_i32 arr = {.data = _lit_0, .length = 5, .capacity = 5};
     Array_f64 _chain_1 = tsc_array_map_i32_f64(arr, scale_i32);
     Array_f64 result = tsc_array_filter_f64(_chain_1, _lambda_0_bool_adapter);
-    printf("%zu\n", result.length);
+    tsc_out_u64((uint64_t)result.length);
+    tsc_out_ch('\n');
     tsc_array_free_f64(&result);
     return 0;
 }

@@ -8,6 +8,7 @@ int main(void) {
     double y = _obj_y;
     double sum = 0.0;
     sum = x + y;
-    printf("%s\n", tsc_dtoa((double)(sum)));
+    tsc_out_f64((double)(sum));
+    tsc_out_ch('\n');
     return 0;
 }

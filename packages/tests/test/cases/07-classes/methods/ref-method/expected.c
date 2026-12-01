@@ -11,6 +11,7 @@ int main(void) {
     Point p = {0};
     p.x = 3.0;
     p.y = 4.0;
-    printf("%s\n", tsc_dtoa((double)(Point_distSquared(&p))));
+    tsc_out_f64((double)(Point_distSquared(&p)));
+    tsc_out_ch('\n');
     return 0;
 }

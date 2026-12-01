@@ -42,7 +42,8 @@ double f(void) {
 int main(void) {
     TSC_INIT();
     String _tmp_2 = tsc_string_format("%s", tsc_dtoa(f()));
-    printf("%s\n", _tmp_2.data);
+    tsc_out_string(_tmp_2);
+    tsc_out_ch('\n');
     tsc_string_release(_tmp_2);
     return 0;
 }

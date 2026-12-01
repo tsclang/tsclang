@@ -41,7 +41,8 @@ int main(void) {
     tsc_unknown x = tsc_unknown_from_string(STR_LIT("hello"));
     if (x.type_id == 6) {
         String _tmp_0 = tsc_string_to_upper(tsc_unknown_get_string(&x));
-        printf("%s\n", _tmp_0.data);
+        tsc_out_string(_tmp_0);
+        tsc_out_ch('\n');
         tsc_string_release(_tmp_0);
     }
     tsc_unknown_drop(&x);

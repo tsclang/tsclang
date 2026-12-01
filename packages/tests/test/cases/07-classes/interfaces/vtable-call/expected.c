@@ -7,7 +7,7 @@ typedef struct { double radius; } Circle;
 
 static void Circle_draw(const Circle *self) {
     (void)self;
-    printf("circle\n");
+    tsc_out_str("circle\n");
 }
 
 void render_Drawable(Drawable d) {

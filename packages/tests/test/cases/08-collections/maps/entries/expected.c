@@ -9,6 +9,7 @@ int main(void) {
     tsc_map_set_string_i32(&m, STR_LIT("a"), 1);
     tsc_map_set_string_i32(&m, STR_LIT("b"), 2);
     Array_MapEntry_string_i32 entries = tsc_map_entries_string_i32(&m);
-    printf("%zu\n", entries.length);
+    tsc_out_u64((uint64_t)entries.length);
+    tsc_out_ch('\n');
     return 0;
 }

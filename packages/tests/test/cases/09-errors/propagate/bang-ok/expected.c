@@ -12,7 +12,8 @@ Result_void_Err run(void) {
     Result_i32_Err _res_0 = get();
     if (!_res_0.ok) { return (Result_void_Err){.ok = false, .error = _res_0.error}; }
     const int32_t x = _res_0.value;
-    printf("%d\n", x);
+    tsc_out_i32(x);
+    tsc_out_ch('\n');
     return (Result_void_Err){.ok = true};
 }
 

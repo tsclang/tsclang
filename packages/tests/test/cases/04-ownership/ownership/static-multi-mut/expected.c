@@ -13,6 +13,7 @@ int main(void) {
     inc_mut_Counter(&ctr);
     inc_mut_Counter(&ctr);
     inc_mut_Counter(&ctr);
-    printf("%d\n", ctr.count);
+    tsc_out_i32(ctr.count);
+    tsc_out_ch('\n');
     return 0;
 }

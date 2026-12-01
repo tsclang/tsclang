@@ -5,16 +5,16 @@ int main(void) {
     int32_t x = 2;
     switch (x) {
         case 1:
-            printf("one\n");
+            tsc_out_str("one\n");
             break;
         case 2:
-            printf("two\n");
+            tsc_out_str("two\n");
             break;
         case 3:
-            printf("three\n");
+            tsc_out_str("three\n");
             break;
         default:
-            printf("other\n");
+            tsc_out_str("other\n");
     }
     return 0;
 }

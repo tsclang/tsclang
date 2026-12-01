@@ -19,9 +19,12 @@ static Counter c = { .step = 1 };
 int main(void) {
     TSC_INIT();
     Runner r = { .base = 5 };
-    printf("%s\n", tsc_dtoa((double)(Runner_total(&r))));
+    tsc_out_f64((double)(Runner_total(&r)));
+    tsc_out_ch('\n');
     Runner_bump(&r);
-    printf("%s\n", tsc_dtoa((double)(Runner_total(&r))));
-    printf("%s\n", tsc_dtoa((double)(c.step)));
+    tsc_out_f64((double)(Runner_total(&r)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(c.step));
+    tsc_out_ch('\n');
     return 0;
 }

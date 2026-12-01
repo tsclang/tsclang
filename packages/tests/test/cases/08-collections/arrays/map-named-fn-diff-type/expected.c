@@ -12,9 +12,12 @@ int main(void) {
     int32_t _lit_0[] = {1, 2, 3};
     Array_i32 arr = {.data = _lit_0, .length = 3, .capacity = 3};
     Array_f64 result = tsc_array_map_i32_f64(arr, scale_i32);
-    printf("%s\n", tsc_dtoa((double)(result.data[0])));
-    printf("%s\n", tsc_dtoa((double)(result.data[1])));
-    printf("%s\n", tsc_dtoa((double)(result.data[2])));
+    tsc_out_f64((double)(result.data[0]));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(result.data[1]));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(result.data[2]));
+    tsc_out_ch('\n');
     tsc_array_free_f64(&result);
     return 0;
 }

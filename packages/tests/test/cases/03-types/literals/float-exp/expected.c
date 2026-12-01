@@ -2,7 +2,9 @@
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_dtoa((double)(1e3)));
-    printf("%s\n", tsc_dtoa((double)(2.5e-2)));
+    tsc_out_f64((double)(1e3));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(2.5e-2));
+    tsc_out_ch('\n');
     return 0;
 }

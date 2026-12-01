@@ -7,6 +7,7 @@ int main(void) {
     Obj o = {0};
     o.x = 1;
     Obj p = o;
-    printf("%d\n", p.x);
+    tsc_out_i32(p.x);
+    tsc_out_ch('\n');
     return 0;
 }

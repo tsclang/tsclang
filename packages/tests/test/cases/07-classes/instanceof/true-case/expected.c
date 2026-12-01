@@ -14,7 +14,7 @@ int main(void) {
     Circle c = {0};
     c.radius = 1.0;
     if (1) {
-        printf("is circle\n");
+        tsc_out_str("is circle\n");
     }
     return 0;
 }

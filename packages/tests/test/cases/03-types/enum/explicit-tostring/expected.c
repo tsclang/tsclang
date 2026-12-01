@@ -13,8 +13,11 @@ static const char *Color_toString(Color v) {
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", Color_toString(Color_Green));
-    printf("%s\n", Color_toString(Color_Red));
-    printf("%s\n", Color_toString(Color_Blue));
+    tsc_out_str(Color_toString(Color_Green));
+    tsc_out_ch('\n');
+    tsc_out_str(Color_toString(Color_Red));
+    tsc_out_ch('\n');
+    tsc_out_str(Color_toString(Color_Blue));
+    tsc_out_ch('\n');
     return 0;
 }

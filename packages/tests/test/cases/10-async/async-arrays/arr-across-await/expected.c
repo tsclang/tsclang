@@ -31,8 +31,10 @@ static void foo_poll(foo_state *self) {
             getValue_poll(&self->_await_0);
             if (!self->_await_0._done) return;
             int32_t x = self->_await_0._result;
-            printf("%zu\n", self->arr.length);
-            printf("%d\n", x);
+            tsc_out_u64((uint64_t)self->arr.length);
+            tsc_out_ch('\n');
+            tsc_out_i32(x);
+            tsc_out_ch('\n');
             goto _cleanup;
         _cleanup:
             tsc_array_free_i32(&self->arr);

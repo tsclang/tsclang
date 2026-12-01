@@ -10,7 +10,8 @@ int main(void) {
     if (tsc_weak_upgrade(w) != NULL) {
         Data *strong = tsc_weak_upgrade(w);
         if (strong != NULL) {
-            printf("%d\n", strong->x);
+            tsc_out_i32(strong->x);
+            tsc_out_ch('\n');
             tsc_arc_release(strong);
         }
     }

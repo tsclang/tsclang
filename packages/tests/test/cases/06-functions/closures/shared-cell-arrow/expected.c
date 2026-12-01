@@ -26,7 +26,8 @@ void _tsc_main(void) {
     *fn_env = (_closure_1_env){._hdr = {._refcount = 1, ._destroy = _closure_1_destroy}, ._outer = env};
     tsc_closure fn = {.env = fn_env, .fn = (void*)_closure_1_fn};
     env->x = 2;
-    printf("%d\n", ((int32_t (*)(void *))fn.fn)(fn.env));
+    tsc_out_i32(((int32_t (*)(void *))fn.fn)(fn.env));
+    tsc_out_ch('\n');
     tsc_env_release(fn_env);
     tsc_env_release(env);
 }

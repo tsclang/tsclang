@@ -14,7 +14,9 @@ int main(void) {
     TSC_INIT();
     int32_t _lit_0[] = {1, 2, 3};
     Array_i32 data = {.data = _lit_0, .length = 3, .capacity = 3};
-    printf("%d\n", sum_ref_Array_i32(&data));
-    printf("%zu\n", data.length);
+    tsc_out_i32(sum_ref_Array_i32(&data));
+    tsc_out_ch('\n');
+    tsc_out_u64((uint64_t)data.length);
+    tsc_out_ch('\n');
     return 0;
 }

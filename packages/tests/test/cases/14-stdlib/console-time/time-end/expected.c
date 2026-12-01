@@ -8,6 +8,7 @@ int main(void) {
         x = (int32_t)((uint32_t)x + (uint32_t)i);
     }
     tsc_console_time_end(STR_LIT("op"));
-    printf("%d\n", x);
+    tsc_out_i32(x);
+    tsc_out_ch('\n');
     return 0;
 }

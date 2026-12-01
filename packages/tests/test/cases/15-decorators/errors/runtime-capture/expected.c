@@ -6,7 +6,7 @@ static int32_t callCount = 0;
 
 static void Svc_run_inner(const Svc *self) {
     (void)self;
-    printf("run\n");
+    tsc_out_str("run\n");
 }
 
 static void Svc_run(const Svc *self) {
@@ -19,6 +19,7 @@ int main(void) {
     Svc s = {0};
     Svc_run(&s);
     Svc_run(&s);
-    printf("%d\n", callCount);
+    tsc_out_i32(callCount);
+    tsc_out_ch('\n');
     return 0;
 }

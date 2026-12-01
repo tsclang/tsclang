@@ -12,8 +12,10 @@ int main(void) {
     Item *item = tsc_arc_alloc(sizeof(Item));
     { String _tsc_tmp = STR_LIT("hello"); tsc_string_retain(_tsc_tmp); tsc_string_release(item->label); item->label = _tsc_tmp; }
     item->value = 42;
-    printf("%s\n", item->label.data);
-    printf("%d\n", item->value);
+    tsc_out_string(item->label);
+    tsc_out_ch('\n');
+    tsc_out_i32(item->value);
+    tsc_out_ch('\n');
     Item_free(item); tsc_arc_release(item);
     return 0;
 }

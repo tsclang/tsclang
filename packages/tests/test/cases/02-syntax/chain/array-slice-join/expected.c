@@ -7,6 +7,7 @@ int main(void) {
     int32_t _lit_0[] = {1, 2, 3};
     Array_i32 arr = {.data = _lit_0, .length = 3, .capacity = 3};
     Array_i32 _chain_1 = tsc_array_slice_i32(arr, 0, 2);
-    printf("%s\n", tsc_array_join_i32(_chain_1, STR_LIT(", ")).data);
+    tsc_out_string(tsc_array_join_i32(_chain_1, STR_LIT(", ")));
+    tsc_out_ch('\n');
     return 0;
 }

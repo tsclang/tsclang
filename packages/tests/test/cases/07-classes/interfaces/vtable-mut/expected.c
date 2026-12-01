@@ -29,6 +29,7 @@ int main(void) {
     Counter _c_sc = { .self = &sc, .vtable = &_SimpleCounter_Counter_vtable };
     tick_mut_Counter(_c_sc);
     tick_mut_Counter(_c_sc);
-    printf("%d\n", SimpleCounter_get(&sc));
+    tsc_out_i32(SimpleCounter_get(&sc));
+    tsc_out_ch('\n');
     return 0;
 }

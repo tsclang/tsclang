@@ -6,6 +6,7 @@ int32_t u0443u0434u0432u043eu0438u0442u044c_i32(int32_t u0447u0438u0441u043bu043
 
 int main(void) {
     TSC_INIT();
-    printf("%d\n", u0443u0434u0432u043eu0438u0442u044c_i32(21));
+    tsc_out_i32(u0443u0434u0432u043eu0438u0442u044c_i32(21));
+    tsc_out_ch('\n');
     return 0;
 }

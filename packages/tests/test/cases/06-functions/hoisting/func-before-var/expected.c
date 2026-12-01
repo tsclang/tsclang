@@ -8,6 +8,7 @@ double readConfig(void) {
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_dtoa((double)(readConfig())));
+    tsc_out_f64((double)(readConfig()));
+    tsc_out_ch('\n');
     return 0;
 }

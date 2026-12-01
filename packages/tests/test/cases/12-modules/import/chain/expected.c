@@ -10,6 +10,7 @@ int32_t mid_quadruple_i32(int32_t x) {
 
 int main(void) {
     TSC_INIT();
-    printf("%d\n", mid_quadruple_i32(3));
+    tsc_out_i32(mid_quadruple_i32(3));
+    tsc_out_ch('\n');
     return 0;
 }

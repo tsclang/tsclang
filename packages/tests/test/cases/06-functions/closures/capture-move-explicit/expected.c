@@ -19,7 +19,8 @@ int main(void) {
     _closure_0_env *getVal_env = tsc_malloc(sizeof(_closure_0_env));
     *getVal_env = (_closure_0_env){._hdr = {._refcount = 1, ._destroy = _closure_0_destroy}, .d = &d};
     tsc_closure getVal = {.env = getVal_env, .fn = (void*)_closure_0_fn};
-    printf("%d\n", ((int32_t (*)(void *))getVal.fn)(getVal.env));
+    tsc_out_i32(((int32_t (*)(void *))getVal.fn)(getVal.env));
+    tsc_out_ch('\n');
     tsc_env_release(getVal_env);
     return 0;
 }

@@ -6,6 +6,7 @@ int main(void) {
     TSC_INIT();
     opt_i32 x = {false, 0};
     const int32_t y = x.has_value ? x.value : 99;
-    printf("%d\n", y);
+    tsc_out_i32(y);
+    tsc_out_ch('\n');
     return 0;
 }

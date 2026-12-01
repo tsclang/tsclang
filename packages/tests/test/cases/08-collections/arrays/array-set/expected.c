@@ -9,9 +9,13 @@ int main(void) {
     int32_t _lit_1[] = {10, 20, 30};
     Array_i32 b = {.data = _lit_1, .length = 3, .capacity = 3};
     tsc_array_set_i32(&a, b, 1);
-    printf("%d\n", a.data[0]);
-    printf("%d\n", a.data[1]);
-    printf("%d\n", a.data[2]);
-    printf("%d\n", a.data[3]);
+    tsc_out_i32(a.data[0]);
+    tsc_out_ch('\n');
+    tsc_out_i32(a.data[1]);
+    tsc_out_ch('\n');
+    tsc_out_i32(a.data[2]);
+    tsc_out_ch('\n');
+    tsc_out_i32(a.data[3]);
+    tsc_out_ch('\n');
     return 0;
 }

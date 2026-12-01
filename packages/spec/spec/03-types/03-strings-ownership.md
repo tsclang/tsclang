@@ -100,7 +100,8 @@ function greet(name: string): void {
 
 ```c
 void greet(String name) {
-    printf("%.*s\n", name.length, name.data);
+    tsc_out_string(name);
+    tsc_out_ch('\n');
 }  // нет tsc_string_release — implicit borrow
 ```
 
@@ -117,7 +118,8 @@ function foo(s: string): void {
 void foo(String s) {
     String copy = s;
     tsc_string_retain(copy);
-    printf("%.*s\n", copy.length, copy.data);
+    tsc_out_string(copy);
+    tsc_out_ch('\n');
     tsc_string_release(copy);  // cleanup
 }  // s — implicit borrow, нет release
 ```

@@ -8,7 +8,9 @@ int main(void) {
     int32_t _lit_0[] = {1, 2, 3};
     Array_i32 arr = {.data = _lit_0, .length = 3, .capacity = 3};
     opt_i32 x = tsc_array_pop_i32(&arr);
-    printf("%d\n", x.value);
-    printf("%zu\n", arr.length);
+    tsc_out_i32((int32_t)(x.value));
+    tsc_out_ch('\n');
+    tsc_out_u64((uint64_t)arr.length);
+    tsc_out_ch('\n');
     return 0;
 }

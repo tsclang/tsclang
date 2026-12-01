@@ -41,13 +41,16 @@ int main(void) {
           kept = c;
           tsc_env_retain(kept.env);
           tsc_env_release(_old_env_1); }
-        printf("%ld\n", (long)((int32_t (*)(void *))c.fn)(c.env));
+        tsc_out_i32((int32_t)(((int32_t (*)(void *))c.fn)(c.env)));
+        tsc_out_ch('\n');
         tsc_env_release(c.env);
     }
-    printf("%ld\n", (long)((int32_t (*)(void *))kept.fn)(kept.env));
+    tsc_out_i32((int32_t)(((int32_t (*)(void *))kept.fn)(kept.env)));
+    tsc_out_ch('\n');
     tsc_closure b = kept;
     tsc_env_retain(b.env);
-    printf("%ld\n", (long)((int32_t (*)(void *))b.fn)(b.env));
+    tsc_out_i32((int32_t)(((int32_t (*)(void *))b.fn)(b.env)));
+    tsc_out_ch('\n');
     tsc_env_release(b.env);
     tsc_env_release(kept.env);
     return 0;

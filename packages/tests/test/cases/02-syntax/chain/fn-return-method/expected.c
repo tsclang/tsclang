@@ -19,6 +19,7 @@ User getUser(void) {
 int main(void) {
     TSC_INIT();
     User _chain_0 = getUser();
-    printf("%s\n", User_greet(&_chain_0).data);
+    tsc_out_string(User_greet(&_chain_0));
+    tsc_out_ch('\n');
     return 0;
 }

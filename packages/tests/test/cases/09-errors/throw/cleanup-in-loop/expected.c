@@ -26,7 +26,8 @@ void process(void) {
         }
         tsc_string_release(s);
     }
-    printf("%d\n", total);
+    tsc_out_i32(total);
+    tsc_out_ch('\n');
 }
 
 int main(void) {

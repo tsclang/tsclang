@@ -10,6 +10,7 @@ int32_t addOne_i32(int32_t x) {
 
 int main(void) {
     TSC_INIT();
-    printf("%d\n", square_i32(addOne_i32(3)));
+    tsc_out_i32(square_i32(addOne_i32(3)));
+    tsc_out_ch('\n');
     return 0;
 }

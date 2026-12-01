@@ -4,7 +4,8 @@ typedef struct { int _dummy; } Fmt;
 
 static void Fmt_format_inner(const Fmt *self, String s) {
     (void)self;
-    printf("%s\n", s.data);
+    tsc_out_string(s);
+    tsc_out_ch('\n');
 }
 
 static void Fmt_format_suffix(const Fmt *self, String v) {

@@ -30,7 +30,8 @@ static void process_poll(process_state *self) {
             self->raw = self->_await_0._result;
             self->copy = self->raw;
             tsc_string_retain(self->copy);
-            printf("%s\n", self->copy.data);
+            tsc_out_string(self->copy);
+            tsc_out_ch('\n');
             goto _cleanup;
         _cleanup:
             tsc_string_release(self->raw);

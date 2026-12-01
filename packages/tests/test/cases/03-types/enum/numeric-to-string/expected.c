@@ -6,6 +6,7 @@ static const char *Dir_names[] = { "North", "South" };
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", Dir_names[(int)Dir_North]);
+    tsc_out_str(Dir_names[(int)Dir_North]);
+    tsc_out_ch('\n');
     return 0;
 }

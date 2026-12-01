@@ -6,6 +6,7 @@ struct Node { int32_t value; Node * next; };
 int main(void) {
     TSC_INIT();
     Node a = { .value = 42, .next = NULL };
-    printf("%d\n", a.value);
+    tsc_out_i32(a.value);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -41,6 +41,7 @@ int main(void) {
     TSC_INIT();
     Result_i32_Err _res_3 = process_i32_i32_i32(1, 2, 3);
     if (!_res_3.ok) { tsc_panic("E409", _res_3.error._base.message); }
-    printf("%d\n", _res_3.value);
+    tsc_out_i32(_res_3.value);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -10,8 +10,11 @@ String grade_i32(int32_t score) {
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", grade_i32(10).data);
-    printf("%s\n", grade_i32(5).data);
-    printf("%s\n", grade_i32(3).data);
+    tsc_out_string(grade_i32(10));
+    tsc_out_ch('\n');
+    tsc_out_string(grade_i32(5));
+    tsc_out_ch('\n');
+    tsc_out_string(grade_i32(3));
+    tsc_out_ch('\n');
     return 0;
 }

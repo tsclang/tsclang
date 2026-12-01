@@ -1,11 +1,13 @@
 #include "runtime.h"
 
 static void _lambda_0_void(void *_env, void * v) {
-    printf("%d\n", v);
+    tsc_out_i32((int32_t)(uintptr_t)v);
+    tsc_out_ch('\n');
 }
 
 static void _lambda_1_void(void *_env, int32_t v, String _unused_1) {
-    printf("%d\n", v);
+    tsc_out_i32(v);
+    tsc_out_ch('\n');
 }
 
 static void _lambda_1_void_adapter(int32_t _p0, String _p1) {

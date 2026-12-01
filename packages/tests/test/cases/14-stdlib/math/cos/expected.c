@@ -3,6 +3,7 @@
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_dtoa((double)(cos(0.0))));
+    tsc_out_f64((double)(cos(0.0)));
+    tsc_out_ch('\n');
     return 0;
 }

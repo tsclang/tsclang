@@ -8,9 +8,12 @@ int main(void) {
     const String s = STR_LIT("ab1cd2ef3");
     TscRegex r = tsc_regex_compile(STR_LIT("."));
     Array_Array_string matches = tsc_regex_match_all(&r, s);
-    printf("%zu\n", matches.length);
-    printf("%s\n", matches.data[0].data[0].data);
-    printf("%s\n", matches.data[1].data[0].data);
+    tsc_out_u64((uint64_t)matches.length);
+    tsc_out_ch('\n');
+    tsc_out_string(matches.data[0].data[0]);
+    tsc_out_ch('\n');
+    tsc_out_string(matches.data[1].data[0]);
+    tsc_out_ch('\n');
     tsc_regex_free(&r);
     tsc_string_release(s);
     return 0;

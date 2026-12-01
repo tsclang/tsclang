@@ -23,7 +23,8 @@ Result_void_Err process(void) {
         }
         tsc_string_release(b);
     }
-    printf("%s\n", a.data);
+    tsc_out_string(a);
+    tsc_out_ch('\n');
         _result = (Result_void_Err){.ok = true};
         goto cleanup;
     cleanup:
@@ -36,7 +37,8 @@ int main(void) {
     Result_void_Err _res_1 = process();
     if (!_res_1.ok) {
         Err e = _res_1.error;
-        printf("%s\n", e._base.message.data);
+        tsc_out_string(e._base.message);
+        tsc_out_ch('\n');
     }
     return 0;
 }

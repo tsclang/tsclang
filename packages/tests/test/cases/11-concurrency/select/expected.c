@@ -13,9 +13,11 @@ int main(void) {
     { opt_i32 _sel_a = tsc_channel_try_receive_i32(ch1._inner); if (_sel_a.has_value) { result.a = _sel_a.value; result._arm = 0; } }
     if (result._arm < 0) { opt_i32 _sel_b = tsc_channel_try_receive_i32(ch2._inner); if (_sel_b.has_value) { result.b = _sel_b.value; result._arm = 1; } }
     if (result._arm == 0) {
-        printf("%d\n", result.a);
+        tsc_out_i32(result.a);
+        tsc_out_ch('\n');
     } else if (result._arm == 1) {
-        printf("%d\n", result.b);
+        tsc_out_i32(result.b);
+        tsc_out_ch('\n');
     }
     tsc_channel_release_i32(ch2._inner);
     tsc_channel_release_i32(ch1._inner);

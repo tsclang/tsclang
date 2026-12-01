@@ -28,7 +28,8 @@ void _tsc_main(void) {
     tsc_closure inc = {.env = inc_env, .fn = (void*)_closure_1_fn};
     ((int32_t (*)(void *))inc.fn)(inc.env);
     ((int32_t (*)(void *))inc.fn)(inc.env);
-    printf("%d\n", env->count);
+    tsc_out_i32(env->count);
+    tsc_out_ch('\n');
     tsc_env_release(inc_env);
     tsc_env_release(env);
 }

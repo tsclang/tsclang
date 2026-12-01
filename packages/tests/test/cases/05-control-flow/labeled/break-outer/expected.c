@@ -16,6 +16,7 @@ int main(void) {
         i++;
     }
     outer_break:;
-    printf("%s\n", (found) ? "true" : "false");
+    tsc_out_bool(found);
+    tsc_out_ch('\n');
     return 0;
 }

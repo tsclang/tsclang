@@ -5,6 +5,7 @@ int main(void) {
     int8_t x = 5;
     int8_t y = 3;
     int8_t a = x & y;
-    printf("%d\n", (int)a);
+    tsc_out_i32((int32_t)a);
+    tsc_out_ch('\n');
     return 0;
 }

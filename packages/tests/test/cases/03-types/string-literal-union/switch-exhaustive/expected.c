@@ -8,10 +8,10 @@ int main(void) {
     const Dir d = Dir_south;
     switch (d) {
         case Dir_north:
-            printf("N\n");
+            tsc_out_str("N\n");
             break;
         case Dir_south:
-            printf("S\n");
+            tsc_out_str("S\n");
             break;
     }
     return 0;

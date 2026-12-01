@@ -19,7 +19,9 @@ int main(void) {
     TSC_INIT();
     tsc_closure add5 = {.env = NULL, .fn = (void*)_lambda_0_i32};
     tsc_closure add10 = {.env = NULL, .fn = (void*)_lambda_1_i32};
-    printf("%d\n", ((int32_t (*)(void *))add5.fn)(add5.env));
-    printf("%d\n", ((int32_t (*)(void *))add10.fn)(add10.env));
+    tsc_out_i32(((int32_t (*)(void *))add5.fn)(add5.env));
+    tsc_out_ch('\n');
+    tsc_out_i32(((int32_t (*)(void *))add10.fn)(add10.env));
+    tsc_out_ch('\n');
     return 0;
 }

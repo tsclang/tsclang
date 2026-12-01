@@ -18,6 +18,7 @@ static Wrapper_i32 Wrapper_i32_new(int32_t val) {
 int main(void) {
     TSC_INIT();
     Wrapper_i32 w = Wrapper_i32_new(99);
-    printf("%d\n", w.inner.value);
+    tsc_out_i32(w.inner.value);
+    tsc_out_ch('\n');
     return 0;
 }

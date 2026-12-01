@@ -14,7 +14,8 @@ int main(void) {
     tsc_string_retain(a.label);
     Item b = {.label = a.label};
     memset(&a, 0, sizeof(Item));
-    printf("%s\n", b.label.data);
+    tsc_out_string(b.label);
+    tsc_out_ch('\n');
     Item_free(&b);
     Item_free(&a);
     return 0;

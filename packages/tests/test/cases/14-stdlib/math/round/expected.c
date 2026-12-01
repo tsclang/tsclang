@@ -3,7 +3,9 @@
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_dtoa((double)(round(3.6))));
-    printf("%s\n", tsc_dtoa((double)(round(3.4))));
+    tsc_out_f64((double)(round(3.6)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(round(3.4)));
+    tsc_out_ch('\n');
     return 0;
 }

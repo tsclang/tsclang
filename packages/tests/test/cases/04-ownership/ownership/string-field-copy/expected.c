@@ -13,7 +13,8 @@ int main(void) {
     { String _tsc_tmp = STR_LIT("test"); tsc_string_retain(_tsc_tmp); tsc_string_release(h.data); h.data = _tsc_tmp; }
     tsc_string_retain(h.data);
     String d = h.data;
-    printf("%s\n", h.data.data);
+    tsc_out_string(h.data);
+    tsc_out_ch('\n');
     tsc_string_release(d);
     Holder_free(&h);
     return 0;

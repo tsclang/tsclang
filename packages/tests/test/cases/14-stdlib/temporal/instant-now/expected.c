@@ -4,6 +4,7 @@
 int main(void) {
     TSC_INIT();
     TscInstant now = tsc_instant_now();
-    printf("%s\n", (now.epochNanoseconds > 0) ? "true" : "false");
+    tsc_out_bool(now.epochNanoseconds > 0);
+    tsc_out_ch('\n');
     return 0;
 }

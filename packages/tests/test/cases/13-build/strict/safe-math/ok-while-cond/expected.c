@@ -20,6 +20,7 @@ int main(void) {
     _catch_0:
     count = -1;
     _catch_end_0:;
-    printf("%d\n", count);
+    tsc_out_i32(count);
+    tsc_out_ch('\n');
     return 0;
 }

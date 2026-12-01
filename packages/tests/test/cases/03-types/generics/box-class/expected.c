@@ -15,6 +15,7 @@ static int32_t Box_i32_get(Box_i32 *self) {
 int main(void) {
     TSC_INIT();
     Box_i32 b = Box_i32_new(42);
-    printf("%d\n", Box_i32_get(&b));
+    tsc_out_i32(Box_i32_get(&b));
+    tsc_out_ch('\n');
     return 0;
 }

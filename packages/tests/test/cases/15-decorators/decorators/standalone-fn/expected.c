@@ -1,13 +1,14 @@
 #include "runtime.h"
 
 void greet_inner_string(String name) {
-    printf("%s\n", name.data);
+    tsc_out_string(name);
+    tsc_out_ch('\n');
 }
 
 static void greet_string(String name) {
-    printf("before\n");
+    tsc_out_str("before\n");
     greet_inner_string(name);
-    printf("after\n");
+    tsc_out_str("after\n");
 }
 
 int main(void) {

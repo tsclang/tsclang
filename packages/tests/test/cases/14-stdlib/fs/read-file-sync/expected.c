@@ -4,7 +4,8 @@
 int main(void) {
     TSC_INIT();
     const String content = tsc_fs_read_sync(STR_LIT("./data.txt"));
-    printf("%s\n", content.data);
+    tsc_out_string(content);
+    tsc_out_ch('\n');
     tsc_string_release(content);
     return 0;
 }

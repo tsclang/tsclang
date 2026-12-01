@@ -7,9 +7,9 @@ int main(void) {
     TSC_INIT();
     opt_Point p = {false, 0};
     if (p.has_value) {
-        printf("yes\n");
+        tsc_out_str("yes\n");
     } else {
-        printf("no\n");
+        tsc_out_str("no\n");
     }
     return 0;
 }

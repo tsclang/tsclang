@@ -5,6 +5,7 @@ int main(void) {
     int32_t a = 42;
     double b = 3.14;
     double c = a + b;
-    printf("%s\n", tsc_dtoa((double)(c)));
+    tsc_out_f64((double)(c));
+    tsc_out_ch('\n');
     return 0;
 }

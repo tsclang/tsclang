@@ -13,6 +13,7 @@ int main(void) {
         }
         i = i + 1;
     }
-    printf("%d\n", sum);
+    tsc_out_i32(sum);
+    tsc_out_ch('\n');
     return 0;
 }

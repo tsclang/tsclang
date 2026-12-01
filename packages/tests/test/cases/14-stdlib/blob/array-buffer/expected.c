@@ -8,6 +8,7 @@ int main(void) {
     uint8_t _blob_data_0[] = {10, 20};
     const Blob b = {.data = _blob_data_0, .size = 2};
     const Buffer buf = {.data = b.data, .length = b.size};
-    printf("%zu\n", buf.length);
+    tsc_out_u64((uint64_t)buf.length);
+    tsc_out_ch('\n');
     return 0;
 }

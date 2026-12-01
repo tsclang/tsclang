@@ -5,8 +5,10 @@ int main(void) {
     String a = STR_LIT("hello");
     tsc_string_retain(a);
     String b = a;
-    printf("%s\n", a.data);
-    printf("%s\n", b.data);
+    tsc_out_string(a);
+    tsc_out_ch('\n');
+    tsc_out_string(b);
+    tsc_out_ch('\n');
     tsc_string_release(b);
     tsc_string_release(a);
     return 0;

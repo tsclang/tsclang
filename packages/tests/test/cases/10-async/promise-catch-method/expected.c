@@ -15,6 +15,7 @@ int main(void) {
     const Promise_i32 p = { ._done = true, ._result = 42, ._ok = true };
     int32_t _catch_0 = p._ok ? p._result : _lambda_0_i32_adapter(p._error);
     const Promise_i32 p2 = (Promise_i32){._done = true, ._result = _catch_0, ._ok = true};
-    printf("%d\n", p2._result);
+    tsc_out_i32(p2._result);
+    tsc_out_ch('\n');
     return 0;
 }

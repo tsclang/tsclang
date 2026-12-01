@@ -8,7 +8,8 @@ int main(void) {
         if (i == 2) {
             continue;
         }
-        printf("%d\n", i);
+        tsc_out_i32(i);
+        tsc_out_ch('\n');
     }
     return 0;
 }

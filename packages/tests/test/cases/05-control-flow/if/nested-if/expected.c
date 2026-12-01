@@ -4,9 +4,9 @@ int main(void) {
     TSC_INIT();
     if (true) {
         if (false) {
-            printf("inner-then\n");
+            tsc_out_str("inner-then\n");
         } else {
-            printf("inner-else\n");
+            tsc_out_str("inner-else\n");
         }
     }
     return 0;

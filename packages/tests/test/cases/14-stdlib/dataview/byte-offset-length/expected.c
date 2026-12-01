@@ -8,7 +8,9 @@ int main(void) {
     uint8_t _buf_data_0[16] = {0};
     const Buffer buf = {.data = _buf_data_0, .length = 16};
     DataView dv = {.data = buf.data, .byte_offset = (size_t)(4), .byte_length = (size_t)(8)};
-    printf("%d\n", (size_t)dv.byte_offset);
-    printf("%d\n", (size_t)dv.byte_length);
+    tsc_out_i32((size_t)dv.byte_offset);
+    tsc_out_ch('\n');
+    tsc_out_i32((size_t)dv.byte_length);
+    tsc_out_ch('\n');
     return 0;
 }

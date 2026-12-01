@@ -15,8 +15,11 @@ int main(void) {
     TSC_INIT();
     tsc_closure fn = {.env = NULL, .fn = (void*)_lambda_0_void};
     ((void (*)(void *))fn.fn)(fn.env);
-    printf("%s\n", tsc_dtoa((double)(arr.data[0])));
-    printf("%s\n", tsc_dtoa((double)(arr.data[1])));
-    printf("%s\n", tsc_dtoa((double)(arr.data[2])));
+    tsc_out_f64((double)(arr.data[0]));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(arr.data[1]));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(arr.data[2]));
+    tsc_out_ch('\n');
     return 0;
 }

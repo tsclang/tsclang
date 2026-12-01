@@ -14,8 +14,10 @@ int main(void) {
     user.age = 30;
     const String *name = &user.name;
     const int32_t *age = &user.age;
-    printf("%s\n", name->data);
-    printf("%d\n", *age);
+    tsc_out_str(name->data);
+    tsc_out_ch('\n');
+    tsc_out_i32(*age);
+    tsc_out_ch('\n');
     User_free(&user);
     return 0;
 }

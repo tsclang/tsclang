@@ -42,6 +42,7 @@ int main(void) {
     int32_t _arr_data_1[] = {1, 5, 3, 8, 2};
     Array_i32 arr = (Array_i32){.data = _arr_data_1, .length = 5, .capacity = 5};
     Array_i32 result = filterAbove_Array_i32_i32(arr, 3);
-    printf("%s\n", tsc_array_join_i32(result, STR_LIT(", ")).data);
+    tsc_out_string(tsc_array_join_i32(result, STR_LIT(", ")));
+    tsc_out_ch('\n');
     return 0;
 }

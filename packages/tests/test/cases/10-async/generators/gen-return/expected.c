@@ -26,7 +26,8 @@ int main(void) {
     limited_state g = {0};
     limited_result r = limited_next(&g, 3);
     while (!r.done) {
-        printf("%d\n", r.value);
+        tsc_out_i32(r.value);
+        tsc_out_ch('\n');
         r = limited_next(&g, 3);
     }
     return 0;

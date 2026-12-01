@@ -7,8 +7,10 @@ int main(void) {
     Box *a = tsc_arc_alloc(sizeof(Box));
     a->v = 1;
     Box *w = a;
-    printf("%s\n", (w != NULL) ? "true" : "false");
-    printf("%s\n", (a == NULL) ? "true" : "false");
+    tsc_out_bool(w != NULL);
+    tsc_out_ch('\n');
+    tsc_out_bool(a == NULL);
+    tsc_out_ch('\n');
     tsc_arc_release(a);
     return 0;
 }

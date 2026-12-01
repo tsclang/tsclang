@@ -8,6 +8,7 @@ int main(void) {
     a.value = 42;
     Node b = a;
     a = (Node){0};
-    printf("%d\n", b.value);
+    tsc_out_i32(b.value);
+    tsc_out_ch('\n');
     return 0;
 }

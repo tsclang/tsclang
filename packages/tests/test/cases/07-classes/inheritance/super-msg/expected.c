@@ -11,6 +11,7 @@ static MyError MyError_new(String msg) {
 int main(void) {
     TSC_INIT();
     MyError _err_0 = MyError_new(STR_LIT("oops"));
-    printf("%s\n", _err_0._base.message.data);
+    tsc_out_string(_err_0._base.message);
+    tsc_out_ch('\n');
     return 0;
 }

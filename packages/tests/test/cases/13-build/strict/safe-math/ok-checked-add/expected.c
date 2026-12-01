@@ -13,6 +13,7 @@ int main(void) {
     _catch_0:
     q = 0;
     _catch_end_0:;
-    printf("%d\n", q);
+    tsc_out_i32(q);
+    tsc_out_ch('\n');
     return 0;
 }

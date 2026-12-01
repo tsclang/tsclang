@@ -24,10 +24,12 @@ int main(void) {
     TSC_INIT();
     gen_state g = {0};
     gen_result r1 = gen_next(&g, STR_LIT("ok"));
-    printf("%s\n", r1.value.data);
+    tsc_out_string(r1.value);
+    tsc_out_ch('\n');
     gen_result r2 = gen_next(&g, STR_LIT("ok"));
     String _tmp_0 = tsc_bool_to_string(r2.done);
-    printf("%s\n", _tmp_0.data);
+    tsc_out_string(_tmp_0);
+    tsc_out_ch('\n');
     tsc_string_release(_tmp_0);
     return 0;
 }

@@ -3,7 +3,8 @@
 typedef struct { String name; } _pick_name;
 
 void logName__pick_name(_pick_name obj) {
-    printf("%s\n", obj.name.data);
+    tsc_out_string(obj.name);
+    tsc_out_ch('\n');
 }
 
 int main(void) {

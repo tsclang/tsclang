@@ -14,7 +14,9 @@ static Cell c = { .v = 1 };
 int main(void) {
     TSC_INIT();
     tsc_closure f = {.env = NULL, .fn = (void*)_lambda_0_f64};
-    printf("%s\n", tsc_dtoa((double)(((double (*)(void *))f.fn)(f.env))));
-    printf("%s\n", tsc_dtoa((double)(c.v)));
+    tsc_out_f64((double)(((double (*)(void *))f.fn)(f.env)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(c.v));
+    tsc_out_ch('\n');
     return 0;
 }

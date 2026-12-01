@@ -6,6 +6,7 @@ int32_t add_i32_i32(int32_t a, int32_t b) {
 
 int main(void) {
     TSC_INIT();
-    printf("%d\n", add_i32_i32(3, 4));
+    tsc_out_i32(add_i32_i32(3, 4));
+    tsc_out_ch('\n');
     return 0;
 }

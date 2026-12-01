@@ -8,7 +8,9 @@ int main(void) {
     p.x = 10;
     p.y = 20;
     const Point ro = p;
-    printf("%d\n", ro.x);
-    printf("%d\n", ro.y);
+    tsc_out_i32(ro.x);
+    tsc_out_ch('\n');
+    tsc_out_i32(ro.y);
+    tsc_out_ch('\n');
     return 0;
 }

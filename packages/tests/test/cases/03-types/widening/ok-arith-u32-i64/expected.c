@@ -5,6 +5,7 @@ int main(void) {
     uint32_t a = 1U;
     int64_t b = 2LL;
     int64_t c = (int64_t)a + b;
-    printf("%lld\n", (long long)c);
+    tsc_out_i64(c);
+    tsc_out_ch('\n');
     return 0;
 }

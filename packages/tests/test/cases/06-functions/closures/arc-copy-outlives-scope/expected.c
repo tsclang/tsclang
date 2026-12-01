@@ -43,7 +43,8 @@ int main(void) {
     for (double i = 0; i < 100; i++) {
         tsc_array_push_f64(&sink, i);
     }
-    printf("%s\n", tsc_dtoa((double)(((double (*)(void *))kept.fn)(kept.env))));
+    tsc_out_f64((double)(((double (*)(void *))kept.fn)(kept.env)));
+    tsc_out_ch('\n');
     tsc_array_free_f64(&sink);
     tsc_env_release(kept.env);
     return 0;

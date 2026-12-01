@@ -20,9 +20,9 @@ static const Shape_vtable _Circle_Shape_vtable = {
 
 void describe_Shape(Shape s) {
     if (s.vtable == &_Circle_Shape_vtable) {
-        printf("circle\n");
+        tsc_out_str("circle\n");
     } else {
-        printf("rect\n");
+        tsc_out_str("rect\n");
     }
 }
 

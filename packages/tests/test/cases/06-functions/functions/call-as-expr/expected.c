@@ -7,6 +7,7 @@ int32_t double_i32(int32_t x) {
 int main(void) {
     TSC_INIT();
     const int32_t result = double_i32(21);
-    printf("%d\n", result);
+    tsc_out_i32(result);
+    tsc_out_ch('\n');
     return 0;
 }

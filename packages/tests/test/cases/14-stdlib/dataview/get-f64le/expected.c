@@ -12,6 +12,7 @@ int main(void) {
     memcpy((void*)(dv.data + dv.byte_offset + 0), &_dv_1, 8);
     (void)0;
     double _dv_2 = {0}; memcpy(&_dv_2, (dv.data + dv.byte_offset + 0), 8);
-    printf("%s\n", tsc_dtoa((double)((double)_dv_2)));
+    tsc_out_f64((double)((double)_dv_2));
+    tsc_out_ch('\n');
     return 0;
 }

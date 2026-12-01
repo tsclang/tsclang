@@ -5,6 +5,7 @@ int main(void) {
     int32_t x = 7;
     double y = 3.0;
     x = (int32_t)(((int32_t)(x)) & ((int32_t)(y)));
-    printf("%d\n", x);
+    tsc_out_i32(x);
+    tsc_out_ch('\n');
     return 0;
 }

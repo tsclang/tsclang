@@ -17,7 +17,8 @@ static void run_poll(run_state *self) {
             tsc_read_all_poll(&self->_await_0);
             if (!self->_await_0._done) return;
             self->data = self->_await_0._result;
-            printf("%zu\n", self->data.length);
+            tsc_out_u64((uint64_t)self->data.length);
+            tsc_out_ch('\n');
             goto _cleanup;
         _cleanup:
             tsc_array_free_u8(&self->data);

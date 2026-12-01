@@ -9,6 +9,7 @@ int32_t factorial_i32(int32_t n) {
 
 int main(void) {
     TSC_INIT();
-    printf("%d\n", factorial_i32(5));
+    tsc_out_i32(factorial_i32(5));
+    tsc_out_ch('\n');
     return 0;
 }

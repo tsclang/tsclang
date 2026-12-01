@@ -9,7 +9,8 @@ int main(void) {
     tsc_map_set_string_i32(&m, STR_LIT("b"), 2);
     opt_ref_i32 v = tsc_map_get_ref_string_i32(&m, STR_LIT("a"));
     if (v.has_value) {
-        printf("%d\n", *v.value);
+        tsc_out_i32(*v.value);
+        tsc_out_ch('\n');
     }
     return 0;
 }

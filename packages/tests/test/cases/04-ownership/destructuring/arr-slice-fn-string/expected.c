@@ -9,7 +9,9 @@ int main(void) {
     String _lit_0[] = {STR_LIT("Alice"), STR_LIT("Bob"), STR_LIT("Carol")};
     Array_string src = {.data = _lit_0, .length = 3, .capacity = 3};
     Array_string rest = takeNames_ref_Array_string(&src);
-    printf("%s\n", rest.data[0].data);
-    printf("%s\n", src.data[0].data);
+    tsc_out_string(rest.data[0]);
+    tsc_out_ch('\n');
+    tsc_out_string(src.data[0]);
+    tsc_out_ch('\n');
     return 0;
 }

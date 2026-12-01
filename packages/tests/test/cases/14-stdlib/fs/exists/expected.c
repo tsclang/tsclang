@@ -13,7 +13,8 @@ static void run_poll(run_state *self) {
             tsc_fs_exists_poll(&self->_await_0);
             if (!self->_await_0._done) return;
             bool ok = self->_await_0._result;
-            printf("%s\n", (ok) ? "true" : "false");
+            tsc_out_bool(ok);
+            tsc_out_ch('\n');
             self->_done = true;
             return;
     }

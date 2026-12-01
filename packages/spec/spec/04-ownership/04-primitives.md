@@ -124,7 +124,7 @@ static double _closure_0_fn(_closure_0_env *env, double x) { return env->base + 
 int main(void) {
     double base = 10;
     _closure_0 add = {.env = {.base = base}, .fn = _closure_0_fn};
-    printf("%g\n", add.fn(&add.env, 5));  // 15
+    tsc_out_f64((double)(add.fn(&add.env, 5)));  // 15
 }
 ```
 

@@ -29,7 +29,7 @@ static void main_poll(main_state *self) {
             if (!self->_await_0._done) return;
             if (!self->_await_0._result.ok) {
                 (void)self->_await_0._result.error;
-                printf("caught\n");
+                tsc_out_str("caught\n");
                 self->_done = true;
                 return;
             }

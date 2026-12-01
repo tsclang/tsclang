@@ -11,6 +11,7 @@ int main(void) {
     (dv.data + dv.byte_offset + 0)[0] = (uint8_t)0xFF;
     (dv.data + dv.byte_offset + 1)[0] = (uint8_t)0xFF;
     int16_t _dv_1 = {0}; memcpy(&_dv_1, (dv.data + dv.byte_offset + 0), 2);
-    printf("%d\n", (int)(int16_t)_dv_1);
+    tsc_out_i32((int32_t)(int16_t)_dv_1);
+    tsc_out_ch('\n');
     return 0;
 }

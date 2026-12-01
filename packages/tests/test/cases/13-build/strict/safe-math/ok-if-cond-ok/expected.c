@@ -15,7 +15,8 @@ int main(void) {
     _catch_0:
     { String _tsc_tmp = STR_LIT("error"); tsc_string_release(msg); msg = _tsc_tmp; }
     _catch_end_0:;
-    printf("%s\n", msg.data);
+    tsc_out_string(msg);
+    tsc_out_ch('\n');
     tsc_string_release(msg);
     return 0;
 }

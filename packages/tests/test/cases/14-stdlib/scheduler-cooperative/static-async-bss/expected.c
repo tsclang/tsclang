@@ -5,7 +5,7 @@ typedef struct { int32_t _state; int _result; bool _done; } ledBlink_state;
 static void ledBlink_poll(ledBlink_state *self) {
     switch (self->_state) {
         case 0:
-            printf("blink\n");
+            tsc_out_str("blink\n");
             self->_done = true;
             return;
     }

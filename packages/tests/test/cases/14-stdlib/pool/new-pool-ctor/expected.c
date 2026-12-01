@@ -39,8 +39,10 @@ int main(void) {
     Result_opt_ref_Sensor_TscError _res_1 = makeSensor_i32_i32(1, 36);
     if (_res_1.ok) {
         opt_ref_Sensor x = _res_1.value;
-        printf("%ld\n", (long)x.value->id);
-        printf("%ld\n", (long)x.value->temp);
+        tsc_out_i32((int32_t)(x.value->id));
+        tsc_out_ch('\n');
+        tsc_out_i32((int32_t)(x.value->temp));
+        tsc_out_ch('\n');
     } else {
         (void)_res_1.error;
     }

@@ -9,7 +9,8 @@ static Counter Counter_new(int32_t c) {
 }
 
 static void Counter_inc(Counter *self) {
-    printf("%d\n", self->count);
+    tsc_out_i32(self->count);
+    tsc_out_ch('\n');
 }
 
 int main(void) {

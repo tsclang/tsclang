@@ -11,6 +11,7 @@ static const int32_t base = 10;
 int main(void) {
     TSC_INIT();
     tsc_closure add = {.env = NULL, .fn = (void*)_lambda_0_i32};
-    printf("%d\n", ((int32_t (*)(void *, int32_t))add.fn)(add.env, 5));
+    tsc_out_i32(((int32_t (*)(void *, int32_t))add.fn)(add.env, 5));
+    tsc_out_ch('\n');
     return 0;
 }

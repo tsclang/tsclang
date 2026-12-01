@@ -38,15 +38,18 @@ static inline void tsc_unknown_drop(tsc_unknown *self) { if (self->vtable && sel
 
 void check_unknown(tsc_unknown val) {
     if (val.type_id == 1) {
-        printf("%s\n", tsc_dtoa((double)(tsc_unknown_get_i32(&val) + 1)));
+        tsc_out_f64((double)(tsc_unknown_get_i32(&val) + 1));
+        tsc_out_ch('\n');
     }
     if (val.type_id == 6) {
         String _tmp_0 = tsc_string_to_upper(tsc_unknown_get_string(&val));
-        printf("%s\n", _tmp_0.data);
+        tsc_out_string(_tmp_0);
+        tsc_out_ch('\n');
         tsc_string_release(_tmp_0);
     }
     if (val.type_id == 4) {
-        printf("%s\n", tsc_dtoa((double)(tsc_unknown_get_f64(&val) * 2)));
+        tsc_out_f64((double)(tsc_unknown_get_f64(&val) * 2));
+        tsc_out_ch('\n');
     }
 }
 

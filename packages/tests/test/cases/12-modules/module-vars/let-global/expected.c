@@ -10,6 +10,7 @@ int main(void) {
     TSC_INIT();
     inc();
     inc();
-    printf("%d\n", count);
+    tsc_out_i32(count);
+    tsc_out_ch('\n');
     return 0;
 }

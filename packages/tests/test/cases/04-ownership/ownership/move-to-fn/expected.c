@@ -3,7 +3,8 @@
 typedef struct { String data; } Buffer;
 
 void consume_Buffer(Buffer buf) {
-    printf("%s\n", buf.data.data);
+    tsc_out_string(buf.data);
+    tsc_out_ch('\n');
 }
 
 static void Buffer_free(Buffer *self) {

@@ -17,7 +17,9 @@ static const char *b_Color_toString(b_Color v) {
 
 int main(void) {
     TSC_INIT();
-    printf("%d\n", (int)a_Color_Red);
-    printf("%d\n", (int)b_Color_Red);
+    tsc_out_i32((int32_t)a_Color_Red);
+    tsc_out_ch('\n');
+    tsc_out_i32((int32_t)b_Color_Red);
+    tsc_out_ch('\n');
     return 0;
 }

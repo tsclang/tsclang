@@ -12,6 +12,7 @@ int main(void) {
     TSC_INIT();
     String _lit_0[] = {STR_LIT("abc"), STR_LIT("def"), STR_LIT("ghi")};
     Array_string arr = {.data = _lit_0, .length = 3, .capacity = 3};
-    printf("%s\n", tsc_array_every_string(arr, _lambda_0_bool_adapter) ? "true" : "false");
+    tsc_out_bool(tsc_array_every_string(arr, _lambda_0_bool_adapter));
+    tsc_out_ch('\n');
     return 0;
 }

@@ -3,6 +3,7 @@
 int main(void) {
     TSC_INIT();
     const uint8_t nl = 10U;
-    printf("%u\n", (unsigned)nl);
+    tsc_out_u32((unsigned)nl);
+    tsc_out_ch('\n');
     return 0;
 }

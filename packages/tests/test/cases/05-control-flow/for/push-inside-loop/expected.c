@@ -8,7 +8,8 @@ int main(void) {
     for (double i = 0; i < 5; i++) {
         tsc_array_push_f64(&total, i * 2);
     }
-    printf("%zu\n", total.length);
+    tsc_out_u64((uint64_t)total.length);
+    tsc_out_ch('\n');
     tsc_array_free_f64(&total);
     return 0;
 }

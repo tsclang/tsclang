@@ -26,10 +26,11 @@ int main(void) {
     }
     opt_ref_Gem g = _pool_1;
     g.value->value = 42;
-    printf("%ld\n", (long)g.value->value);
+    tsc_out_i32((int32_t)(g.value->value));
+    tsc_out_ch('\n');
     goto _catch_end_0;
     _catch_0:
-    printf("pool full\n");
+    tsc_out_str("pool full\n");
     _catch_end_0:;
     return 0;
 }

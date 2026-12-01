@@ -32,7 +32,8 @@ int main(void) {
     Result_opt_ref_Spark_TscError _res_1 = create();
     if (_res_1.ok) {
         opt_ref_Spark x = _res_1.value;
-        printf("%ld\n", (long)x.value->active);
+        tsc_out_i32((int32_t)(x.value->active));
+        tsc_out_ch('\n');
     } else {
         (void)_res_1.error;
     }

@@ -7,8 +7,11 @@ int main(void) {
     opt_f64 a = tsc_try_parse_f64(STR_LIT("3.14"));
     opt_f64 b = tsc_try_parse_f64(STR_LIT("0xFF"));
     opt_f64 c = tsc_try_parse_f64(STR_LIT("abc"));
-    printf("%s\n", tsc_dtoa((double)(a.value)));
-    printf("%s\n", tsc_dtoa((double)(b.value)));
-    printf("%s\n", c.has_value ? "some" : "null");
+    tsc_out_f64((double)(a.value));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(b.value));
+    tsc_out_ch('\n');
+    tsc_out_str(c.has_value ? "some" : "null");
+    tsc_out_ch('\n');
     return 0;
 }

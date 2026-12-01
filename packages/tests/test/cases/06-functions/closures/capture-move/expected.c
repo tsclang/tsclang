@@ -14,6 +14,7 @@ int main(void) {
     TSC_INIT();
     d.value = 42;
     tsc_closure getVal = {.env = NULL, .fn = (void*)_lambda_0_i32};
-    printf("%d\n", ((int32_t (*)(void *))getVal.fn)(getVal.env));
+    tsc_out_i32(((int32_t (*)(void *))getVal.fn)(getVal.env));
+    tsc_out_ch('\n');
     return 0;
 }

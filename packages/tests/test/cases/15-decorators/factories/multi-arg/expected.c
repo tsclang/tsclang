@@ -4,7 +4,8 @@ typedef struct { int _dummy; } Calc;
 
 static void Calc_set_inner(const Calc *self, int32_t x) {
     (void)self;
-    printf("%d\n", x);
+    tsc_out_i32(x);
+    tsc_out_ch('\n');
 }
 
 static void Calc_set(const Calc *self, int32_t x) {

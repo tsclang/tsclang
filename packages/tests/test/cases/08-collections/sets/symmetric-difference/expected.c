@@ -9,6 +9,7 @@ int main(void) {
     tsc_set_add_i32(&b, 2);
     tsc_set_add_i32(&b, 3);
     TscSet_i32 c = tsc_set_symmetric_difference_i32(a, b);
-    printf("%d\n", c.size);
+    tsc_out_i32(c.size);
+    tsc_out_ch('\n');
     return 0;
 }

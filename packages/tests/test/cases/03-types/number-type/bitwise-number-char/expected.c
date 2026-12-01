@@ -6,7 +6,9 @@ int main(void) {
     char c = 97U;
     double a = (double)(((int32_t)(x)) & ((int32_t)(c)));
     char b = (double)(((int32_t)(c)) & ((int32_t)(x)));
-    printf("%s\n", tsc_dtoa((double)(a)));
-    printf("%c\n", b);
+    tsc_out_f64((double)(a));
+    tsc_out_ch('\n');
+    tsc_out_ch(b);
+    tsc_out_ch('\n');
     return 0;
 }

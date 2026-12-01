@@ -10,6 +10,21 @@ int main(void) {
     const int32_t f = 2147483647;
     const uint32_t g = 4294967295U;
     const int64_t h = 9223372036854775807LL;
-    printf("%d %d %u %d %u %d %u %lld\n", (int)a, (int)b, (unsigned)c, (int)d, (unsigned)e, f, g, (long long)h);
+    tsc_out_i32((int32_t)a);
+    tsc_out_ch(' ');
+    tsc_out_i32((int32_t)b);
+    tsc_out_ch(' ');
+    tsc_out_u32((unsigned)c);
+    tsc_out_ch(' ');
+    tsc_out_i32((int32_t)d);
+    tsc_out_ch(' ');
+    tsc_out_u32((unsigned)e);
+    tsc_out_ch(' ');
+    tsc_out_i32(f);
+    tsc_out_ch(' ');
+    tsc_out_u32(g);
+    tsc_out_ch(' ');
+    tsc_out_i64(h);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -6,6 +6,7 @@ int main(void) {
     TSC_INIT();
     double _arr_data_0[] = {1, 2, 3};
     Array_f64 arr = (Array_f64){.data = _arr_data_0, .length = 3, .capacity = 3};
-    printf("%s\n", tsc_dtoa((double)(arr.data[0])));
+    tsc_out_f64((double)(arr.data[0]));
+    tsc_out_ch('\n');
     return 0;
 }

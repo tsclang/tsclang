@@ -17,7 +17,8 @@ static void run_poll(run_state *self) {
             tsc_read_line_poll(&self->_await_0);
             if (!self->_await_0._done) return;
             self->line = self->_await_0._result;
-            printf("%s\n", self->line.data);
+            tsc_out_string(self->line);
+            tsc_out_ch('\n');
             goto _cleanup;
         _cleanup:
             tsc_string_release(self->line);

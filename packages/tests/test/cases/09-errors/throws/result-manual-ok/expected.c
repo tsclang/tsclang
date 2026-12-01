@@ -11,7 +11,8 @@ int main(void) {
     TSC_INIT();
     const Result_string_Err result = read();
     if (result.ok) {
-        printf("%s\n", result.value.data);
+        tsc_out_string(result.value);
+        tsc_out_ch('\n');
     }
     return 0;
 }

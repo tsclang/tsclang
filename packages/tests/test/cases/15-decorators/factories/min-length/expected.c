@@ -5,13 +5,14 @@ typedef struct { int _dummy; } Validator;
 static void Validator_check_inner(const Validator *self, String s) {
     (void)self;
     String _tmp_0 = tsc_string_concat(STR_LIT("ok: "), s);
-    printf("%s\n", _tmp_0.data);
+    tsc_out_string(_tmp_0);
+    tsc_out_ch('\n');
     tsc_string_release(_tmp_0);
 }
 
 static void Validator_check(const Validator *self, String s) {
     if (s.length < 3) {
-        printf("too short\n");
+        tsc_out_str("too short\n");
     } else {
         Validator_check_inner(self, s);
     }

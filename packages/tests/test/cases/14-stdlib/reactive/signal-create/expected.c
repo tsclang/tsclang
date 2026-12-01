@@ -6,6 +6,7 @@ typedef struct { int32_t _value; void (**_effects)(void); size_t _effect_count; 
 int main(void) {
     TSC_INIT();
     Signal_i32 count = tsc_signal_create_i32(0);
-    printf("%d\n", tsc_signal_get_i32(&count));
+    tsc_out_i32(tsc_signal_get_i32(&count));
+    tsc_out_ch('\n');
     return 0;
 }

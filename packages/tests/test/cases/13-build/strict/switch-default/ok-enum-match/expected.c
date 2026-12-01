@@ -14,6 +14,7 @@ int main(void) {
         case Color_Blue: val = 3; break;
         default: break;
     }
-    printf("%s\n", tsc_dtoa((double)(val)));
+    tsc_out_f64((double)(val));
+    tsc_out_ch('\n');
     return 0;
 }

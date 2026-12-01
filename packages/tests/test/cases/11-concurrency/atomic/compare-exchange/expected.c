@@ -10,7 +10,9 @@ int main(void) {
     const bool ok = atomic_compare_exchange_strong_explicit(
         &a.value, &_expected_0, 10,
         memory_order_acq_rel, memory_order_acquire);
-    printf("%s\n", (ok) ? "true" : "false");
-    printf("%d\n", atomic_load_explicit(&a.value, memory_order_acquire));
+    tsc_out_bool(ok);
+    tsc_out_ch('\n');
+    tsc_out_i32(atomic_load_explicit(&a.value, memory_order_acquire));
+    tsc_out_ch('\n');
     return 0;
 }

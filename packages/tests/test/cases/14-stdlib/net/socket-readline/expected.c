@@ -26,7 +26,8 @@ static void run_poll(run_state *self) {
             tsc_socket_readline_poll(&self->_await_1);
             if (!self->_await_1._done) return;
             self->line = self->_await_1._result;
-            printf("%s\n", self->line.data);
+            tsc_out_string(self->line);
+            tsc_out_ch('\n');
             tsc_socket_close(&self->sock);
             goto _cleanup;
         _cleanup:

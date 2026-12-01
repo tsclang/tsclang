@@ -26,7 +26,7 @@ int main(void) {
     TSC_INIT();
     Result_void_ErrA_ErrB _res_0 = fail();
     if (!_res_0.ok) {
-        printf("caught\n");
+        tsc_out_str("caught\n");
     }
     return 0;
 }

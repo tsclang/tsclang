@@ -5,10 +5,10 @@ int main(void) {
     int32_t x = 1;
     switch (x) {
         case 1:
-            printf("one\n");
+            tsc_out_str("one\n");
             break;
         default:
-            printf("other\n");
+            tsc_out_str("other\n");
     }
     return 0;
 }

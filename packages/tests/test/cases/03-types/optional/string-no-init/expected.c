@@ -3,6 +3,7 @@
 int main(void) {
     TSC_INIT();
     String s = STR_LIT("");
-    printf("%s\n", s.data);
+    tsc_out_string(s);
+    tsc_out_ch('\n');
     return 0;
 }

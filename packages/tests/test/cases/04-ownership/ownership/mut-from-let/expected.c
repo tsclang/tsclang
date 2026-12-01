@@ -11,6 +11,7 @@ int main(void) {
     int32_t _lit_0[] = {1, 2, 3};
     Array_i32 nums = {.data = _lit_0, .length = 3, .capacity = 3};
     fill_mut_Array_i32(&nums);
-    printf("%d\n", nums.data[0]);
+    tsc_out_i32(nums.data[0]);
+    tsc_out_ch('\n');
     return 0;
 }

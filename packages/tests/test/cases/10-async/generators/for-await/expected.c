@@ -34,7 +34,8 @@ case_1:
                 nums_result _nr_0 = nums_next(&self->_gen_0);
                 if (_nr_0.done) { self->_done = true; return; }
                 const int32_t n = _nr_0.value;
-                printf("%d\n", n);
+                tsc_out_i32(n);
+                tsc_out_ch('\n');
                 goto case_1;
         }
     }

@@ -8,8 +8,11 @@ int main(void) {
     double _arr_data_0[] = {1.5, 2.7, 3.9};
     Array_f64 src = (Array_f64){.data = _arr_data_0, .length = 3, .capacity = 3};
     Array_i32 copy = tsc_array_cast_f64_i32(src);
-    printf("%d\n", copy.data[0]);
-    printf("%d\n", copy.data[1]);
-    printf("%d\n", copy.data[2]);
+    tsc_out_i32(copy.data[0]);
+    tsc_out_ch('\n');
+    tsc_out_i32(copy.data[1]);
+    tsc_out_ch('\n');
+    tsc_out_i32(copy.data[2]);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -4,8 +4,10 @@ typedef struct { int32_t *data; size_t length; size_t capacity; } Array_i32;
 
 void process_Array_i32(Array_i32 arr) {
     Array_i32 sub = tsc_array_slice_i32(arr, 0, 2);
-    printf("%d\n", arr.data[0]);
-    printf("%d\n", sub.data[1]);
+    tsc_out_i32(arr.data[0]);
+    tsc_out_ch('\n');
+    tsc_out_i32(sub.data[1]);
+    tsc_out_ch('\n');
     tsc_array_free_i32(&sub);
 }
 

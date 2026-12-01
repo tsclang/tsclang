@@ -8,6 +8,7 @@ int main(void) {
     TSC_INIT();
     const double x = 1.5;
     const double y = 2.5;
-    printf("%s\n", tsc_dtoa((double)(add_f64_f64(x, y))));
+    tsc_out_f64((double)(add_f64_f64(x, y)));
+    tsc_out_ch('\n');
     return 0;
 }

@@ -4,6 +4,7 @@
 int main(void) {
     TSC_INIT();
     const bool haspath = tsc_env_has(STR_LIT("PATH"));
-    printf("%s\n", (haspath) ? "true" : "false");
+    tsc_out_bool(haspath);
+    tsc_out_ch('\n');
     return 0;
 }

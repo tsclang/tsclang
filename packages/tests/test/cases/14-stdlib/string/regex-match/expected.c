@@ -8,7 +8,8 @@ int main(void) {
     TscRegex r = tsc_regex_compile(STR_LIT("(\\w+)"));
     opt_Array_string m = tsc_regex_match(&r, STR_LIT("hello"));
     if (m.has_value) {
-        printf("%s\n", m.value.data[0].data);
+        tsc_out_string(m.value.data[0]);
+        tsc_out_ch('\n');
     }
     tsc_regex_free(&r);
     return 0;

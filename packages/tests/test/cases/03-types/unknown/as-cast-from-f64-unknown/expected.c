@@ -40,7 +40,8 @@ int main(void) {
     TSC_INIT();
     tsc_unknown x = tsc_unknown_from_f64(42);
     const double val = tsc_unknown_get_f64(&x);
-    printf("%s\n", tsc_dtoa((double)(val)));
+    tsc_out_f64((double)(val));
+    tsc_out_ch('\n');
     tsc_unknown_drop(&x);
     return 0;
 }

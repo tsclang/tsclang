@@ -24,6 +24,7 @@ int main(void) {
         tsc_string_release(s);
     }
     outer_break:;
-    printf("%d\n", sum);
+    tsc_out_i32(sum);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -21,6 +21,7 @@ int main(void) {
     Counter c = Counter_new();
     Counter_increment(&c);
     Counter_increment(&c);
-    printf("%d\n", Counter_getCount(&c));
+    tsc_out_i32(Counter_getCount(&c));
+    tsc_out_ch('\n');
     return 0;
 }

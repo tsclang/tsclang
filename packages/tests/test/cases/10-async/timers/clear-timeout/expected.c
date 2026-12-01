@@ -1,7 +1,7 @@
 #include "runtime.h"
 
 static void _lambda_0_void(void *_env) {
-    printf("never\n");
+    tsc_out_str("never\n");
 }
 
 static void _lambda_0_void_adapter(void) { _lambda_0_void(((void *)0)); }

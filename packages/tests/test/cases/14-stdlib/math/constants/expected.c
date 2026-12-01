@@ -3,7 +3,9 @@
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_dtoa((double)(M_PI)));
-    printf("%s\n", tsc_dtoa((double)(M_E)));
+    tsc_out_f64((double)(M_PI));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(M_E));
+    tsc_out_ch('\n');
     return 0;
 }

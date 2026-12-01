@@ -51,7 +51,8 @@ String unwrap_unknown(tsc_unknown val) {
 int main(void) {
     TSC_INIT();
     tsc_unknown u = wrap_string(STR_LIT("test"));
-    printf("%s\n", unwrap_unknown(u).data);
+    tsc_out_string(unwrap_unknown(u));
+    tsc_out_ch('\n');
     tsc_unknown_drop(&u);
     return 0;
 }

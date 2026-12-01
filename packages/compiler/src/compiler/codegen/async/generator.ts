@@ -148,7 +148,8 @@ export function emitGeneratorFunc(ctx: CodeGenContext, node: FuncDecl) {
 
     // Set up generator self context (let vars promoted)
     const genPromoted = new Set(letFields.map((f: FieldInfo) => f.name));
-    ctx._selfCtx = { promoted: genPromoted, inlined: new Map(), stringFields, classFreeFields, hasCleanup };
+    const genPromotedTypes = new Map(letFields.map((f: FieldInfo) => [f.name, f.ctype]));
+    ctx._selfCtx = { promoted: genPromoted, promotedTypes: genPromotedTypes, inlined: new Map(), stringFields, classFreeFields, hasCleanup };
 
     const nextLines = ctx._buildGenNext(body, yieldType, resultType, hasThrows, resultCt);
 

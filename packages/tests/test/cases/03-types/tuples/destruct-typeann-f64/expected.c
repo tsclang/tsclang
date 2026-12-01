@@ -11,7 +11,9 @@ int main(void) {
     TSC_INIT();
     const double x = getPair()._0;
     const bool y = getPair()._1;
-    printf("%s\n", tsc_dtoa((double)(x)));
-    printf("%s\n", (y) ? "true" : "false");
+    tsc_out_f64((double)(x));
+    tsc_out_ch('\n');
+    tsc_out_bool(y);
+    tsc_out_ch('\n');
     return 0;
 }

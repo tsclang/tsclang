@@ -18,7 +18,8 @@ static int32_t Person_getAge(const Person *self) {
 }
 
 void greet_Named(Named n) {
-    printf("%s\n", n.vtable->getName(n.self).data);
+    tsc_out_string(n.vtable->getName(n.self));
+    tsc_out_ch('\n');
 }
 
 static void Person_free(Person *self) {

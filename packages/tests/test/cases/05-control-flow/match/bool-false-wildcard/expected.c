@@ -6,6 +6,7 @@ int main(void) {
     String label = {0};
     if (!flag) { label = STR_LIT("off"); }
     else { label = STR_LIT("on"); }
-    printf("%s\n", label.data);
+    tsc_out_string(label);
+    tsc_out_ch('\n');
     return 0;
 }

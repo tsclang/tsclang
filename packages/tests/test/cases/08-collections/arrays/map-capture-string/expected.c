@@ -42,6 +42,7 @@ int main(void) {
     int32_t _arr_data_1[] = {1, 2, 3};
     Array_i32 arr = (Array_i32){.data = _arr_data_1, .length = 3, .capacity = 3};
     Array_i32 result = scaleItems_Array_i32_i32(arr, 10);
-    printf("%s\n", tsc_array_join_i32(result, STR_LIT(", ")).data);
+    tsc_out_string(tsc_array_join_i32(result, STR_LIT(", ")));
+    tsc_out_ch('\n');
     return 0;
 }

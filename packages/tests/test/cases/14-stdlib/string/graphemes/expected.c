@@ -10,7 +10,8 @@ int main(void) {
         const String g = _g_0;
         count = (int32_t)((uint32_t)count + (uint32_t)1);
     }
-    printf("%d\n", count);
+    tsc_out_i32(count);
+    tsc_out_ch('\n');
     tsc_string_release(s);
     return 0;
 }

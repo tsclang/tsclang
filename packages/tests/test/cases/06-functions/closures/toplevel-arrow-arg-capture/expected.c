@@ -19,6 +19,7 @@ int main(void) {
     int32_t _arr_data_0[] = {1, 2, 3};
     Array_i32 arr = (Array_i32){.data = _arr_data_0, .length = 3, .capacity = 3};
     tsc_array_foreach_i32(arr, _lambda_0_void_adapter);
-    printf("%d\n", total);
+    tsc_out_i32(total);
+    tsc_out_ch('\n');
     return 0;
 }

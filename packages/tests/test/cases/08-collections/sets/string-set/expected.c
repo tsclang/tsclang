@@ -6,8 +6,11 @@ int main(void) {
     tsc_set_add_string(&s, STR_LIT("hello"));
     tsc_set_add_string(&s, STR_LIT("world"));
     tsc_set_add_string(&s, STR_LIT("hello"));
-    printf("%zu\n", s.size);
-    printf("%s\n", tsc_set_has_string(&s, STR_LIT("hello")) ? "true" : "false");
-    printf("%s\n", tsc_set_has_string(&s, STR_LIT("foo")) ? "true" : "false");
+    tsc_out_u64((uint64_t)s.size);
+    tsc_out_ch('\n');
+    tsc_out_bool(tsc_set_has_string(&s, STR_LIT("hello")));
+    tsc_out_ch('\n');
+    tsc_out_bool(tsc_set_has_string(&s, STR_LIT("foo")));
+    tsc_out_ch('\n');
     return 0;
 }

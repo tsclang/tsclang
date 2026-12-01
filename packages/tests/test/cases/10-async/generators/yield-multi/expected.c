@@ -25,10 +25,13 @@ int main(void) {
     TSC_INIT();
     multi_state g = {0};
     multi_result _r_0 = multi_next(&g);
-    printf("%s\n", _r_0.value.data);
+    tsc_out_string(_r_0.value);
+    tsc_out_ch('\n');
     multi_result _r_1 = multi_next(&g);
-    printf("%s\n", _r_1.value.data);
+    tsc_out_string(_r_1.value);
+    tsc_out_ch('\n');
     multi_result _r_2 = multi_next(&g);
-    printf("%s\n", _r_2.value.data);
+    tsc_out_string(_r_2.value);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -8,7 +8,8 @@ int main(void) {
     AtomicArray_i32 arr = {.length = 4, .data = calloc(4, sizeof(_Atomic int32_t))};
     atomic_store_explicit(&arr.data[0], 42, memory_order_release);
     const int32_t v = atomic_load_explicit(&arr.data[0], memory_order_acquire);
-    printf("%d\n", v);
+    tsc_out_i32(v);
+    tsc_out_ch('\n');
     free(arr.data);
     return 0;
 }

@@ -12,9 +12,10 @@ Result_i32_IOError risky(void) {
 void caller(void) {
     Result_i32_IOError r = risky();
     if (!r.ok) {
-        printf("error\n");
+        tsc_out_str("error\n");
     } else {
-        printf("%d\n", r.value);
+        tsc_out_i32(r.value);
+        tsc_out_ch('\n');
     }
 }
 

@@ -5,7 +5,7 @@ typedef struct { int32_t _state; int _result; bool _done; } task_state;
 static void task_poll(task_state *self) {
     switch (self->_state) {
         case 0:
-            printf("tick\n");
+            tsc_out_str("tick\n");
             self->_done = true;
             return;
     }

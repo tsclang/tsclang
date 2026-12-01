@@ -9,7 +9,8 @@ int main(void) {
     tsc_channel_send_i32(ch._inner, 2);
     tsc_channel_close_i32(ch._inner);
     while (!tsc_channel_is_empty_i32(ch._inner)) {
-        printf("%d\n", tsc_channel_receive_i32(ch._inner));
+        tsc_out_i32(tsc_channel_receive_i32(ch._inner));
+        tsc_out_ch('\n');
     }
     tsc_channel_release_i32(ch._inner);
     return 0;

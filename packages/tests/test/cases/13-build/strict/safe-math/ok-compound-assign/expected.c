@@ -11,6 +11,7 @@ int main(void) {
     _catch_0:
     z = 0;
     _catch_end_0:;
-    printf("%d\n", z);
+    tsc_out_i32(z);
+    tsc_out_ch('\n');
     return 0;
 }

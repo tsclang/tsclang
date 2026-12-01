@@ -5,8 +5,11 @@ int main(void) {
     const char a = 65;
     const char b = 66U;
     const uint8_t c = 67U;
-    printf("%c\n", a);
-    printf("%c\n", b);
-    printf("%u\n", (unsigned)c);
+    tsc_out_ch(a);
+    tsc_out_ch('\n');
+    tsc_out_ch(b);
+    tsc_out_ch('\n');
+    tsc_out_u32((unsigned)c);
+    tsc_out_ch('\n');
     return 0;
 }

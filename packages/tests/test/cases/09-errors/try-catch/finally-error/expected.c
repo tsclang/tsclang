@@ -14,8 +14,8 @@ int main(void) {
     Result_void_AppError _res_0 = fail();
     if (!_res_0.ok) {
         (void)_res_0.error;
-        printf("caught\n");
+        tsc_out_str("caught\n");
     }
-    printf("finally\n");
+    tsc_out_str("finally\n");
     return 0;
 }

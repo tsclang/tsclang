@@ -47,7 +47,8 @@ int main(void) {
     Point p = {0};
     p.x = 1.0;
     tsc_unknown x = tsc_unknown_from_Point(p);
-    printf("%s\n", (x.type_id == 8) ? "true" : "false");
+    tsc_out_bool(x.type_id == 8);
+    tsc_out_ch('\n');
     tsc_unknown_drop(&x);
     return 0;
 }

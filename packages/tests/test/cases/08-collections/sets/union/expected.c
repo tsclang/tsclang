@@ -11,6 +11,7 @@ int main(void) {
     tsc_set_add_i32(&b, 4);
     tsc_set_add_i32(&b, 5);
     TscSet_i32 c = tsc_set_union_i32(a, b);
-    printf("%d\n", c.size);
+    tsc_out_i32(c.size);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -7,7 +7,7 @@ int main(void) {
     int32_t _arr_data_0[] = {1, 2, 3};
     Array_i32 arr = (Array_i32){.data = _arr_data_0, .length = 3, .capacity = 3};
     if (1) {
-        printf("always\n");
+        tsc_out_str("always\n");
     }
     return 0;
 }

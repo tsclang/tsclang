@@ -26,8 +26,10 @@ int main(void) {
         if (arr.data[_i_3] > _max_2) _max_2 = arr.data[_i_3];
     }
     d32_t mx = _max_2;
-    printf("%s\n", tsc_dec_dtoa((int64_t)(mn), 10000, 4));
-    printf("%s\n", tsc_dec_dtoa((int64_t)(mx), 10000, 4));
+    tsc_out_dec((int64_t)(mn), 10000, 4);
+    tsc_out_ch('\n');
+    tsc_out_dec((int64_t)(mx), 10000, 4);
+    tsc_out_ch('\n');
     tsc_array_free_d32(&arr);
     return 0;
 }

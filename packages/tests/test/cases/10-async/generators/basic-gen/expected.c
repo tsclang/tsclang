@@ -25,10 +25,13 @@ int main(void) {
     TSC_INIT();
     counter_state gen = {0};
     counter_result _r_0 = counter_next(&gen, 1);
-    printf("%d\n", _r_0.value);
+    tsc_out_i32(_r_0.value);
+    tsc_out_ch('\n');
     counter_result _r_1 = counter_next(&gen, 1);
-    printf("%d\n", _r_1.value);
+    tsc_out_i32(_r_1.value);
+    tsc_out_ch('\n');
     counter_result _r_2 = counter_next(&gen, 1);
-    printf("%d\n", _r_2.value);
+    tsc_out_i32(_r_2.value);
+    tsc_out_ch('\n');
     return 0;
 }

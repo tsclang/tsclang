@@ -16,6 +16,7 @@ int32_t _ext_Point_manhattanDistance(Point _self) {
 int main(void) {
     TSC_INIT();
     Point p = Point_new(3, 4);
-    printf("%d\n", _ext_Point_manhattanDistance(p));
+    tsc_out_i32(_ext_Point_manhattanDistance(p));
+    tsc_out_ch('\n');
     return 0;
 }

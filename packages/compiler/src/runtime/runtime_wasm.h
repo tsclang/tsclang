@@ -131,15 +131,12 @@ typedef struct {
 typedef struct { void *self; const Writer_vtable *vtable; } Writer;
 #endif
 
-static size_t _tsc_wasm_write(void *self, const uint8_t *buf, size_t len) {
-    (void)self;
-    _wasm_log((const char *)buf, (int32_t)len);
-    return len;
-}
-static const Writer_vtable _tsc_wasm_wvtable = { _tsc_wasm_write };
-static const Writer _tsc_wasm_writer = { NULL, &_tsc_wasm_wvtable };
-static const Writer *tsc_console_out = &_tsc_wasm_writer;
-static const Writer *tsc_console_err = &_tsc_wasm_writer;
+// Sinks are pointers; NULL means the env.log default (single wasm channel).
+// Kept as plain pointers + inline dispatch (no static Writer objects): unused
+// static data would still be emitted and drag the _wasm_log import into
+// linkers that never call console output.
+static const Writer *tsc_console_out = NULL;
+static const Writer *tsc_console_err = NULL;
 
 // JS-compatible double formatting (same algorithm as runtime.h)
 static inline int tsc_format_double(char *buf, size_t sz, double v) {
@@ -190,10 +187,12 @@ static inline const char *tsc_dec_dtoa(int64_t v, int32_t scale, int32_t decimal
 }
 
 static inline void _tsc_wout(const void *buf, size_t len) {
-    tsc_console_out->vtable->write(tsc_console_out->self, (const uint8_t *)buf, len);
+    if (tsc_console_out) tsc_console_out->vtable->write(tsc_console_out->self, (const uint8_t *)buf, len);
+    else _wasm_log((const char *)buf, (int32_t)len);
 }
 static inline void _tsc_werr(const void *buf, size_t len) {
-    tsc_console_err->vtable->write(tsc_console_err->self, (const uint8_t *)buf, len);
+    if (tsc_console_err) tsc_console_err->vtable->write(tsc_console_err->self, (const uint8_t *)buf, len);
+    else _wasm_log((const char *)buf, (int32_t)len);
 }
 
 static inline void tsc_out_str(const char *s) { _tsc_wout(s, strlen(s)); }
@@ -226,7 +225,7 @@ static inline void tsc_err_dec(int64_t raw, int32_t scale, int32_t decimals) {
 }
 
 // Retarget console sinks; NULL restores the env.log default
-static inline void tsc_console_bind(const Writer *w) { tsc_console_out = (w != NULL) ? w : &_tsc_wasm_writer; }
-static inline void tsc_console_bind_err(const Writer *w) { tsc_console_err = (w != NULL) ? w : &_tsc_wasm_writer; }
+static inline void tsc_console_bind(const Writer *w) { tsc_console_out = w; }
+static inline void tsc_console_bind_err(const Writer *w) { tsc_console_err = w; }
 
 #endif /* TSCLANG_RUNTIME_WASM_H */

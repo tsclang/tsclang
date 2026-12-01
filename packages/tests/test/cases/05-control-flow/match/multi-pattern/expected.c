@@ -6,6 +6,7 @@ int main(void) {
     String s = {0};
     if (n == 1 || n == 2 || n == 3) { s = STR_LIT("low"); }
     else { s = STR_LIT("high"); }
-    printf("%s\n", s.data);
+    tsc_out_string(s);
+    tsc_out_ch('\n');
     return 0;
 }

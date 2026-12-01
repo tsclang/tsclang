@@ -12,8 +12,10 @@ int main(void) {
     User u = {0};
     { String _tsc_tmp = STR_LIT("Alice"); tsc_string_retain(_tsc_tmp); tsc_string_release(u.name); u.name = _tsc_tmp; }
     u.age = 30;
-    printf("%s\n", u.name.data);
-    printf("%d\n", u.age);
+    tsc_out_string(u.name);
+    tsc_out_ch('\n');
+    tsc_out_i32(u.age);
+    tsc_out_ch('\n');
     User_free(&u);
     return 0;
 }

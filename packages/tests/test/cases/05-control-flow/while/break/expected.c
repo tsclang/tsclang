@@ -7,7 +7,8 @@ int main(void) {
         if (i == 2) {
             break;
         }
-        printf("%d\n", i);
+        tsc_out_i32(i);
+        tsc_out_ch('\n');
         i++;
     }
     return 0;

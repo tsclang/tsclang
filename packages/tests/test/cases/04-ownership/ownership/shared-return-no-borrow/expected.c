@@ -13,7 +13,8 @@ int main(void) {
     x->value = 42;
     const Node *s = share_arc_Node(x);
     x->value = 99;
-    printf("%d\n", x->value);
+    tsc_out_i32(x->value);
+    tsc_out_ch('\n');
     tsc_arc_release(x);
     return 0;
 }

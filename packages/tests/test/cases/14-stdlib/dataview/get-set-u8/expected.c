@@ -9,6 +9,7 @@ int main(void) {
     const Buffer buf = {.data = _buf_data_0, .length = 4};
     DataView dv = {.data = buf.data, .byte_offset = (size_t)(0), .byte_length = (size_t)(buf.length)};
     (dv.data + dv.byte_offset + 0)[0] = (uint8_t)0xFF;
-    printf("%u\n", (unsigned)(uint8_t)(dv.data + dv.byte_offset + 0)[0]);
+    tsc_out_u32((unsigned)(uint8_t)(dv.data + dv.byte_offset + 0)[0]);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -4,6 +4,7 @@
 int main(void) {
     TSC_INIT();
     TscZonedDateTime zdt = tsc_zoned_datetime_now(STR_LIT("UTC"));
-    printf("%s\n", zdt.timeZone.data);
+    tsc_out_string(zdt.timeZone);
+    tsc_out_ch('\n');
     return 0;
 }

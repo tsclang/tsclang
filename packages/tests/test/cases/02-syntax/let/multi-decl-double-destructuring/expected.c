@@ -10,6 +10,7 @@ int main(void) {
     double _obj_y = 2;
     double x = _obj_x;
     int32_t a = arr.data[0];
-    printf("%s\n", tsc_dtoa((double)(x + a)));
+    tsc_out_f64((double)(x + a));
+    tsc_out_ch('\n');
     return 0;
 }

@@ -12,8 +12,10 @@ int main(void) {
     Array_i32 arr = {.data = _lit_0, .length = 3, .capacity = 3};
     const int32_t first = arr.data[0];
     Array_i32 rest = tsc_array_slice_i32(arr, 1, (int32_t)arr.length);
-    printf("%zu\n", len_ref_Array_i32(&arr));
-    printf("%d\n", first);
+    tsc_out_u64((uint64_t)len_ref_Array_i32(&arr));
+    tsc_out_ch('\n');
+    tsc_out_i32(first);
+    tsc_out_ch('\n');
     tsc_array_free_i32(&rest);
     return 0;
 }

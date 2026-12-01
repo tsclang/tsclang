@@ -18,8 +18,10 @@ static void run_poll(run_state *self) {
             if (!self->_await_0._done) return;
             if (!self->_await_0._result.ok) { self->_done = true; return; }
             self->res = self->_await_0._result.value;
-            printf("%s\n", (self->res.ok) ? "true" : "false");
-            printf("%d\n", self->res.status);
+            tsc_out_bool(self->res.ok);
+            tsc_out_ch('\n');
+            tsc_out_i32(self->res.status);
+            tsc_out_ch('\n');
             self->_done = true;
             return;
     }

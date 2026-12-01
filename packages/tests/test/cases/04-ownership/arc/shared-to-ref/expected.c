@@ -10,7 +10,8 @@ int main(void) {
     TSC_INIT();
     Node *x = tsc_arc_alloc(sizeof(Node));
     x->value = 42;
-    printf("%d\n", view_ref_Node(x));
+    tsc_out_i32(view_ref_Node(x));
+    tsc_out_ch('\n');
     tsc_arc_release(x);
     return 0;
 }

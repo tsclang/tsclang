@@ -7,7 +7,8 @@ int main(void) {
     Node *a = tsc_arc_alloc(sizeof(Node));
     a->value = 42;
     Node *b = tsc_arc_retain(a);
-    printf("%d\n", b->value);
+    tsc_out_i32(b->value);
+    tsc_out_ch('\n');
     tsc_arc_release(b);
     tsc_arc_release(a);
     return 0;

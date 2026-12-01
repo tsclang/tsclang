@@ -40,9 +40,10 @@ int main(void) {
     TSC_INIT();
     tsc_unknown x = tsc_unknown_from_f64(42);
     if (x.type_id != 6) {
-        printf("not string\n");
+        tsc_out_str("not string\n");
     } else {
-        printf("%s\n", tsc_unknown_get_string(&x).data);
+        tsc_out_string(tsc_unknown_get_string(&x));
+        tsc_out_ch('\n');
     }
     tsc_unknown_drop(&x);
     return 0;

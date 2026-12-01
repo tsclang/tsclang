@@ -11,13 +11,16 @@ int main(void) {
     const bool ok1 = atomic_compare_exchange_strong_explicit(
         &arr.data[0], &_expected_0, 20,
         memory_order_acq_rel, memory_order_acquire);
-    printf("%s\n", (ok1) ? "true" : "false");
+    tsc_out_bool(ok1);
+    tsc_out_ch('\n');
     int32_t _expected_1 = 10;
     const bool ok2 = atomic_compare_exchange_strong_explicit(
         &arr.data[0], &_expected_1, 30,
         memory_order_acq_rel, memory_order_acquire);
-    printf("%s\n", (ok2) ? "true" : "false");
-    printf("%d\n", atomic_load_explicit(&arr.data[0], memory_order_acquire));
+    tsc_out_bool(ok2);
+    tsc_out_ch('\n');
+    tsc_out_i32(atomic_load_explicit(&arr.data[0], memory_order_acquire));
+    tsc_out_ch('\n');
     free(arr.data);
     return 0;
 }

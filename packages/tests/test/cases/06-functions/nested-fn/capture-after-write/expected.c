@@ -16,7 +16,8 @@ void _tsc_main(void) {
     tsc_closure get = {.env = env, .fn = (void*)_nested_1_get};
     env->base = 0;
     env->base = 10;
-    printf("%d\n", ((int32_t (*)(void *))get.fn)(get.env));
+    tsc_out_i32(((int32_t (*)(void *))get.fn)(get.env));
+    tsc_out_ch('\n');
     tsc_env_release(env);
 }
 

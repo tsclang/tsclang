@@ -6,6 +6,7 @@ int main(void) {
     TSC_INIT();
     int32_t _lit_0[] = {1, 2, 3};
     Array_i32 arr = {.data = _lit_0, .length = 3, .capacity = 3};
-    printf("%d\n", arr.data[arr.length - 1]);
+    tsc_out_i32(arr.data[arr.length - 1]);
+    tsc_out_ch('\n');
     return 0;
 }

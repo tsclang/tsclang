@@ -12,7 +12,9 @@ int main(void) {
     TSC_INIT();
     uint8_t _lit_0[] = {10, 20, 30};
     Array_u8 arr = {.data = _lit_0, .length = 3, .capacity = 3};
-    printf("%u\n", (unsigned)tsc_array_at_u8(arr, 0));
-    printf("%u\n", (unsigned)tsc_array_at_u8(arr, -1));
+    tsc_out_u32((unsigned)tsc_array_at_u8(arr, 0));
+    tsc_out_ch('\n');
+    tsc_out_u32((unsigned)tsc_array_at_u8(arr, -1));
+    tsc_out_ch('\n');
     return 0;
 }

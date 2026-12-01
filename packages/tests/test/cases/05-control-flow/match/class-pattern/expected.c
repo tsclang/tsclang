@@ -38,6 +38,7 @@ int main(void) {
         a = w * h;
     }
     else { a = 0.0; }
-    printf("%s\n", tsc_dtoa((double)(a)));
+    tsc_out_f64((double)(a));
+    tsc_out_ch('\n');
     return 0;
 }

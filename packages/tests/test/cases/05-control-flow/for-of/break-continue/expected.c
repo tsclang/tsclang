@@ -10,7 +10,8 @@ int main(void) {
         const int32_t item = arr.data[_i_0];
         if (item == 3) continue;
         if (item == 5) break;
-        printf("%d\n", item);
+        tsc_out_i32(item);
+        tsc_out_ch('\n');
     }
     return 0;
 }

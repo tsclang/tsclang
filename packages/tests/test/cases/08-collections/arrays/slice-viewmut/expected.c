@@ -9,8 +9,11 @@ int main(void) {
     Array_i32 arr = (Array_i32){.data = _arr_data_0, .length = 5, .capacity = 5};
     MutSlice_i32 ms = (MutSlice_i32){ .ptr = arr.data + (0), .length = (size_t)(3) - (0) };
     ms.ptr[1] = 99;
-    printf("%d\n", arr.data[1]);
-    printf("%d\n", ms.ptr[0]);
-    printf("%d\n", ms.ptr[2]);
+    tsc_out_i32(arr.data[1]);
+    tsc_out_ch('\n');
+    tsc_out_i32(ms.ptr[0]);
+    tsc_out_ch('\n');
+    tsc_out_i32(ms.ptr[2]);
+    tsc_out_ch('\n');
     return 0;
 }

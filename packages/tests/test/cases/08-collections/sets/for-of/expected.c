@@ -8,7 +8,8 @@ int main(void) {
     tsc_set_add_i32(&s, 30);
     for (size_t _i_0 = 0; _i_0 < s.size; _i_0++) {
         const int32_t v = s._vals[_i_0];
-        printf("%d\n", v);
+        tsc_out_i32(v);
+        tsc_out_ch('\n');
     }
     return 0;
 }

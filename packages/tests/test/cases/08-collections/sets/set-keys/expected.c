@@ -9,6 +9,7 @@ int main(void) {
     tsc_set_add_i32(&s, 20);
     tsc_set_add_i32(&s, 30);
     Array_i32 k = tsc_set_values_i32(s);
-    printf("%zu\n", k.length);
+    tsc_out_u64((uint64_t)k.length);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -7,8 +7,11 @@ int main(void) {
     double a = (double)(((int32_t)(x)) & ((int32_t)(b)));
     bool c = (double)(((int32_t)(b)) & ((int32_t)(x)));
     double d = (double)(((int32_t)(x)) & ((int32_t)(true)));
-    printf("%s\n", tsc_dtoa((double)(a)));
-    printf("%s\n", (c) ? "true" : "false");
-    printf("%s\n", tsc_dtoa((double)(d)));
+    tsc_out_f64((double)(a));
+    tsc_out_ch('\n');
+    tsc_out_bool(c);
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(d));
+    tsc_out_ch('\n');
     return 0;
 }

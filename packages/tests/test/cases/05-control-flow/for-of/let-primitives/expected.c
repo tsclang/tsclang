@@ -9,7 +9,8 @@ int main(void) {
     for (size_t _i_0 = 0; _i_0 < arr.length; _i_0++) {
         int32_t item = arr.data[_i_0];
         item = item + 1;
-        printf("%d\n", item);
+        tsc_out_i32(item);
+        tsc_out_ch('\n');
     }
     return 0;
 }

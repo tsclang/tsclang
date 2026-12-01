@@ -10,6 +10,7 @@ static int32_t _lambda_0_i32(void *_env, int32_t n) {
 int main(void) {
     TSC_INIT();
     tsc_closure factorial = {.env = NULL, .fn = (void*)_lambda_0_i32};
-    printf("%d\n", ((int32_t (*)(void *, int32_t))factorial.fn)(factorial.env, 5));
+    tsc_out_i32(((int32_t (*)(void *, int32_t))factorial.fn)(factorial.env, 5));
+    tsc_out_ch('\n');
     return 0;
 }

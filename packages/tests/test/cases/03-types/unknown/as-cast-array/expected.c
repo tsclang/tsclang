@@ -56,8 +56,10 @@ int main(void) {
     tsc_unknown x = tsc_unknown_from_Array_f64((Array_f64){.data = _arr_data_0, .length = 3, .capacity = 3});
     if (x.type_id == 7) {
         Array_i32 arr = *tsc_unknown_get_Array_i32(&x);
-        printf("%d\n", arr.data[0]);
-        printf("%d\n", arr.data[1]);
+        tsc_out_i32(arr.data[0]);
+        tsc_out_ch('\n');
+        tsc_out_i32(arr.data[1]);
+        tsc_out_ch('\n');
     }
     tsc_unknown_drop(&x);
     return 0;

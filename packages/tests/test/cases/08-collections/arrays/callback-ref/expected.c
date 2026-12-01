@@ -1,7 +1,8 @@
 #include "runtime.h"
 
 static void _lambda_0_void(void *_env, String *s) {
-    printf("%s\n", s->data);
+    tsc_out_str(s->data);
+    tsc_out_ch('\n');
 }
 
 static void _lambda_0_void_adapter(String * _p0) {

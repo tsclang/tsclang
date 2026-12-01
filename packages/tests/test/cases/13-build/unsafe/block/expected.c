@@ -5,7 +5,8 @@ int main(void) {
     int32_t x = 10;
     {
         int32_t *ptr = &x;
-        printf("%d\n", *ptr);
+        tsc_out_i32(*ptr);
+        tsc_out_ch('\n');
     }
     return 0;
 }

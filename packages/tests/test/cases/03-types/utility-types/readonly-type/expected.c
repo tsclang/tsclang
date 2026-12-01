@@ -11,7 +11,8 @@ static void ReadonlyUser_free(ReadonlyUser *self) {
 int main(void) {
     TSC_INIT();
     ReadonlyUser u = { .name = STR_LIT("Bob"), .age = 25 };
-    printf("%s\n", u.name.data);
+    tsc_out_string(u.name);
+    tsc_out_ch('\n');
     ReadonlyUser_free(&u);
     return 0;
 }

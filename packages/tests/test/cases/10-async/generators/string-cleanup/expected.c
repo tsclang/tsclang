@@ -24,6 +24,7 @@ int main(void) {
     TSC_INIT();
     greet_state g = {0};
     greet_result r = greet_next(&g, STR_LIT("hi"));
-    printf("%s\n", r.value.data);
+    tsc_out_string(r.value);
+    tsc_out_ch('\n');
     return 0;
 }

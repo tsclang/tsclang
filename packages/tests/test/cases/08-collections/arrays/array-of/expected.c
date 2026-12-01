@@ -10,8 +10,11 @@ int main(void) {
     int32_t _of_0_data[] = {_of_0_0, _of_0_1, _of_0_2};
     Array_i32 _of_0 = {.data = _of_0_data, .length = 3, .capacity = 3};
     Array_i32 arr = _of_0;
-    printf("%zu\n", arr.length);
-    printf("%d\n", arr.data[0]);
-    printf("%d\n", arr.data[2]);
+    tsc_out_u64((uint64_t)arr.length);
+    tsc_out_ch('\n');
+    tsc_out_i32(arr.data[0]);
+    tsc_out_ch('\n');
+    tsc_out_i32(arr.data[2]);
+    tsc_out_ch('\n');
     return 0;
 }

@@ -16,6 +16,7 @@ int main(void) {
     cnt.value = 0;
     increment_mut_Counter(&cnt);
     increment_mut_Counter(&cnt);
-    printf("%d\n", read_ref_Counter(&cnt));
+    tsc_out_i32(read_ref_Counter(&cnt));
+    tsc_out_ch('\n');
     return 0;
 }

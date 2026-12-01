@@ -41,10 +41,12 @@ int main(void) {
     {
         tsc_unknown x = tsc_unknown_from_string(STR_LIT("hello"));
         if (x.type_id == 6) {
-            printf("%s\n", tsc_unknown_get_string(&x).data);
+            tsc_out_string(tsc_unknown_get_string(&x));
+            tsc_out_ch('\n');
         }
         tsc_unknown_drop(&x);
     }
-    printf("%s\n", tsc_dtoa(99.0));
+    tsc_out_f64(99.0);
+    tsc_out_ch('\n');
     return 0;
 }

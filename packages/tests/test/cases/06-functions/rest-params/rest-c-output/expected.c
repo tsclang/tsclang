@@ -11,6 +11,7 @@ int32_t join_i32(int32_t sep, int32_t *nums, int32_t nums_count) {
 int main(void) {
     TSC_INIT();
     int32_t _rest_0[] = {10, 20, 30};
-    printf("%d\n", join_i32(0, _rest_0, 3));
+    tsc_out_i32(join_i32(0, _rest_0, 3));
+    tsc_out_ch('\n');
     return 0;
 }

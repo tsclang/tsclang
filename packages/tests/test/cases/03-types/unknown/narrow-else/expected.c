@@ -40,9 +40,11 @@ int main(void) {
     TSC_INIT();
     tsc_unknown x = tsc_unknown_from_f64(42);
     if (x.type_id == 4) {
-        printf("%s\n", tsc_dtoa((double)(tsc_unknown_get_f64(&x) * 2)));
+        tsc_out_f64((double)(tsc_unknown_get_f64(&x) * 2));
+        tsc_out_ch('\n');
     } else {
-        printf("%s\n", tsc_dtoa(0.0));
+        tsc_out_f64(0.0);
+        tsc_out_ch('\n');
     }
     tsc_unknown_drop(&x);
     return 0;

@@ -12,8 +12,10 @@ int main(void) {
     for (size_t _i_0 = 0; _i_0 < _entries_0.length; _i_0++) {
         const String k = _entries_0.data[_i_0].key;
         const int32_t v = _entries_0.data[_i_0].value;
-        printf("%s\n", k.data);
-        printf("%d\n", v);
+        tsc_out_string(k);
+        tsc_out_ch('\n');
+        tsc_out_i32(v);
+        tsc_out_ch('\n');
     }
     return 0;
 }

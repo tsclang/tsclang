@@ -3,6 +3,7 @@
 int main(void) {
     TSC_INIT();
     bool b = false;
-    printf("%s\n", (b) ? "true" : "false");
+    tsc_out_bool(b);
+    tsc_out_ch('\n');
     return 0;
 }

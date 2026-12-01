@@ -9,6 +9,7 @@ typedef struct {
 int main(void) {
     TSC_INIT();
     HashMap_string_i32 m = {.capacity = 64};
-    printf("%s\n", tsc_hashmap_has_string_i32(&m, STR_LIT("x")) ? "true" : "false");
+    tsc_out_bool(tsc_hashmap_has_string_i32(&m, STR_LIT("x")));
+    tsc_out_ch('\n');
     return 0;
 }

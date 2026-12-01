@@ -6,8 +6,11 @@ int main(void) {
     tsc_date_set_full_year(&d, 2024);
     tsc_date_set_month(&d, 2);
     tsc_date_set_date(&d, 20);
-    printf("%d\n", tsc_date_get_full_year(d));
-    printf("%d\n", tsc_date_get_month(d));
-    printf("%d\n", tsc_date_get_date(d));
+    tsc_out_i32(tsc_date_get_full_year(d));
+    tsc_out_ch('\n');
+    tsc_out_i32(tsc_date_get_month(d));
+    tsc_out_ch('\n');
+    tsc_out_i32(tsc_date_get_date(d));
+    tsc_out_ch('\n');
     return 0;
 }

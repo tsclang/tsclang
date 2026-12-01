@@ -8,6 +8,7 @@ double readEarly(void) {
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_dtoa((double)(readEarly())));
+    tsc_out_f64((double)(readEarly()));
+    tsc_out_ch('\n');
     return 0;
 }

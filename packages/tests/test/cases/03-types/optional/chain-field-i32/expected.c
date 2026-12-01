@@ -15,6 +15,7 @@ int main(void) {
     TSC_INIT();
     opt_Point p = {true, Point_new(10, 20)};
     opt_i32 x = p.has_value ? (opt_i32){true, p.value.x} : (opt_i32){false, 0};
-    printf("%d\n", x.value);
+    tsc_out_i32((int32_t)(x.value));
+    tsc_out_ch('\n');
     return 0;
 }

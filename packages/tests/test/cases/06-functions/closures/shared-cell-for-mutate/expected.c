@@ -33,7 +33,8 @@ void _tsc_main(void) {
         i = env->i;
         tsc_env_release(env);
     }
-    printf("%d\n", total);
+    tsc_out_i32(total);
+    tsc_out_ch('\n');
 }
 
 int main(void) {

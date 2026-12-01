@@ -6,7 +6,9 @@ int main(void) {
     char b = 98U;
     char r1 = a & b;
     char r2 = ~a;
-    printf("%c\n", r1);
-    printf("%c\n", r2);
+    tsc_out_ch(r1);
+    tsc_out_ch('\n');
+    tsc_out_ch(r2);
+    tsc_out_ch('\n');
     return 0;
 }

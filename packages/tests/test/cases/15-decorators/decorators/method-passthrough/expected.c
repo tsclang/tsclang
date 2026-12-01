@@ -4,7 +4,7 @@ typedef struct { int _dummy; } Foo;
 
 static void Foo_greet_inner(const Foo *self) {
     (void)self;
-    printf("hello\n");
+    tsc_out_str("hello\n");
 }
 
 static void Foo_greet(const Foo *self) {

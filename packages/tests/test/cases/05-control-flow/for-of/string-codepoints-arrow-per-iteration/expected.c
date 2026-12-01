@@ -41,7 +41,8 @@ int main(void) {
         tsc_env_release(env);
     }
     String _tmp_0 = tsc_string_format("%s %s %s", tsc_dtoa(((double (*)(void *))fs.data[0].fn)(fs.data[0].env)), tsc_dtoa(((double (*)(void *))fs.data[1].fn)(fs.data[1].env)), tsc_dtoa(((double (*)(void *))fs.data[2].fn)(fs.data[2].env)));
-    printf("%s\n", _tmp_0.data);
+    tsc_out_string(_tmp_0);
+    tsc_out_ch('\n');
     tsc_string_release(_tmp_0);
     tsc_array_free_tsc_closure(&fs);
     tsc_string_release(s);

@@ -5,6 +5,7 @@ int main(void) {
     float x = 5.0f;
     float y = 3.0f;
     float a = (float)(((int32_t)(x)) & ((int32_t)(y)));
-    printf("%s\n", tsc_dtoa((double)a));
+    tsc_out_f64((double)a);
+    tsc_out_ch('\n');
     return 0;
 }

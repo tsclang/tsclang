@@ -29,7 +29,8 @@ static int32_t _fn_adapter_1_decrement_i32(void *_env, int32_t _a0) {
 int main(void) {
     TSC_INIT();
     tsc_closure op = getOp_bool(true);
-    printf("%d\n", ((int32_t (*)(void *, int32_t))op.fn)(op.env, 10));
+    tsc_out_i32(((int32_t (*)(void *, int32_t))op.fn)(op.env, 10));
+    tsc_out_ch('\n');
     tsc_env_release(op.env);
     return 0;
 }

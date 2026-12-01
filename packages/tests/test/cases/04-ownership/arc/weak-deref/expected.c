@@ -9,7 +9,8 @@ int main(void) {
     Data *w = tsc_weak_create(d);
     Data *strong = tsc_weak_upgrade(w);
     if (strong != NULL) {
-        printf("%d\n", strong->x);
+        tsc_out_i32(strong->x);
+        tsc_out_ch('\n');
         tsc_arc_release(strong);
     }
     tsc_weak_release(w);

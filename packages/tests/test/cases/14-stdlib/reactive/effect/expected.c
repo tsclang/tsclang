@@ -7,7 +7,8 @@ static _closure_0_env _closure_0_captured;
 
 
 static void _closure_0_fn(void) {
-    printf("%d\n", tsc_signal_get_i32(_closure_0_captured.x));
+    tsc_out_i32(tsc_signal_get_i32(_closure_0_captured.x));
+    tsc_out_ch('\n');
 }
 
 int main(void) {

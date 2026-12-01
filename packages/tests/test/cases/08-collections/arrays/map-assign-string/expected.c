@@ -15,8 +15,10 @@ int main(void) {
     String _lit_0[] = {STR_LIT("hello"), STR_LIT("world")};
     Array_string arr = {.data = _lit_0, .length = 2, .capacity = 2};
     Array_string result = tsc_array_map_string_string(arr, _lambda_0_string_adapter);
-    printf("%s\n", result.data[0].data);
-    printf("%s\n", result.data[1].data);
+    tsc_out_string(result.data[0]);
+    tsc_out_ch('\n');
+    tsc_out_string(result.data[1]);
+    tsc_out_ch('\n');
     tsc_array_free_string(&result);
     return 0;
 }

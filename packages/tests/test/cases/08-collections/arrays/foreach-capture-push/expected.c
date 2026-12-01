@@ -16,7 +16,8 @@ static void _closure_1_destroy(void *_env) {
 }
 
 static void _closure_1_fn(_closure_1_env *env, int32_t x) {
-    printf("%d\n", (int32_t)((uint32_t)x * (uint32_t)env->_outer->factor));
+    tsc_out_i32((int32_t)((uint32_t)x * (uint32_t)env->_outer->factor));
+    tsc_out_ch('\n');
 }
 
 static _closure_1_env *_tsc_cb_env_1;

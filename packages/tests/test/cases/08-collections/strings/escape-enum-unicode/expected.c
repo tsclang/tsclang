@@ -5,6 +5,7 @@ static const char *Status_strings[] = { "а" };
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", Status_strings[(int)Status_Ok]);
+    tsc_out_str(Status_strings[(int)Status_Ok]);
+    tsc_out_ch('\n');
     return 0;
 }

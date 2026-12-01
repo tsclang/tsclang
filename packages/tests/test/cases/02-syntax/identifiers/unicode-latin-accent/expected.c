@@ -3,6 +3,7 @@
 int main(void) {
     TSC_INIT();
     double cafu00e9 = 5.0;
-    printf("%s\n", tsc_dtoa((double)(cafu00e9)));
+    tsc_out_f64((double)(cafu00e9));
+    tsc_out_ch('\n');
     return 0;
 }

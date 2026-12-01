@@ -24,7 +24,8 @@ tsc_closure makeAdder_i32(int32_t n) {
 int main(void) {
     TSC_INIT();
     tsc_closure _clo_1 = makeAdder_i32(7);
-    printf("%d\n", ((int32_t (*)(void *))_clo_1.fn)(_clo_1.env));
+    tsc_out_i32(((int32_t (*)(void *))_clo_1.fn)(_clo_1.env));
+    tsc_out_ch('\n');
     tsc_env_release(_clo_1.env);
     return 0;
 }

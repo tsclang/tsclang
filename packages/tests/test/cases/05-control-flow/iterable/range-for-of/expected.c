@@ -31,7 +31,8 @@ int main(void) {
     opt_i32 _elem_0 = {0};
     while ((_elem_0 = Range_iter_next(&_iter_0)).has_value) {
         const int32_t x = _elem_0.value;
-        printf("%d\n", x);
+        tsc_out_i32(x);
+        tsc_out_ch('\n');
     }
     return 0;
 }

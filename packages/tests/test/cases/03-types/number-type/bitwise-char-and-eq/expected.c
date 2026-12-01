@@ -5,6 +5,7 @@ int main(void) {
     char c = 97U;
     int32_t x = 3;
     c &= x;
-    printf("%c\n", c);
+    tsc_out_ch(c);
+    tsc_out_ch('\n');
     return 0;
 }

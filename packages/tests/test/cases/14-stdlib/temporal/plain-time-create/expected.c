@@ -4,7 +4,9 @@
 int main(void) {
     TSC_INIT();
     TscPlainTime t = tsc_plain_time_from(14, 30, 0);
-    printf("%d\n", t.hour);
-    printf("%d\n", t.minute);
+    tsc_out_i32(t.hour);
+    tsc_out_ch('\n');
+    tsc_out_i32(t.minute);
+    tsc_out_ch('\n');
     return 0;
 }

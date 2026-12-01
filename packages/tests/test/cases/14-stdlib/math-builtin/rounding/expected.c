@@ -3,11 +3,17 @@
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_dtoa((double)(floor(2.7))));
-    printf("%s\n", tsc_dtoa((double)(ceil(2.1))));
-    printf("%s\n", tsc_dtoa((double)(round(2.5))));
-    printf("%s\n", tsc_dtoa((double)(round(2.4))));
-    printf("%s\n", tsc_dtoa((double)(trunc(2.9))));
-    printf("%s\n", tsc_dtoa((double)(trunc(-2.9))));
+    tsc_out_f64((double)(floor(2.7)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(ceil(2.1)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(round(2.5)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(round(2.4)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(trunc(2.9)));
+    tsc_out_ch('\n');
+    tsc_out_f64((double)(trunc(-2.9)));
+    tsc_out_ch('\n');
     return 0;
 }

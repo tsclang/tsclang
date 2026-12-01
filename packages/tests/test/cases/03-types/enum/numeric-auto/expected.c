@@ -6,7 +6,9 @@ static const char *Direction_names[] = { "North", "East", "South", "West" };
 
 int main(void) {
     TSC_INIT();
-    printf("%d\n", (int)Direction_North);
-    printf("%d\n", (int)Direction_West);
+    tsc_out_i32((int32_t)Direction_North);
+    tsc_out_ch('\n');
+    tsc_out_i32((int32_t)Direction_West);
+    tsc_out_ch('\n');
     return 0;
 }

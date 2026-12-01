@@ -17,7 +17,8 @@ static void run_poll(run_state *self) {
             tsc_fs_stat_poll(&self->_await_0);
             if (!self->_await_0._done) return;
             self->info = self->_await_0._result;
-            printf("%lld\n", (long long)self->info.size);
+            tsc_out_i64(self->info.size);
+            tsc_out_ch('\n');
             self->_done = true;
             return;
     }

@@ -10,7 +10,9 @@ String pick_string(String s) {
 
 int main(void) {
     TSC_INIT();
-    printf("%s\n", tsc_dtoa((double)(pick_f64(1))));
-    printf("%s\n", pick_string(STR_LIT("s")).data);
+    tsc_out_f64((double)(pick_f64(1)));
+    tsc_out_ch('\n');
+    tsc_out_string(pick_string(STR_LIT("s")));
+    tsc_out_ch('\n');
     return 0;
 }

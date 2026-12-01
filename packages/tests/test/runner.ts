@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { compileTsc, renderDiagnostic } from '@tsclang/compiler';
 import { PACKAGE_FILE, C_STANDARD_FLAG, GCC_WARN_FLAGS, GCC_LINK_FLAGS, DEFAULT_AVR_MCU, DEFAULT_AVR_FREQ, DEFAULT_CONSOLE_BAUD, TSC_DEFINES, RUNTIME_DIR, PROFILES_DIR, SIZE_OPTIMIZE_FLAG, WIN32_LINK_FLAGS, AVR_FLOAT_PRINTF_FLAGS, buildNdkCompileArgs } from '@tsclang/shared';
 import { normalizeC, toWslPath, toMsysPath, msys2Bash, bashLoginArgs, androidTargetFlagFor, buildAdbShellArgs, parseAdbRunOut, ndkClangTool, libuvDirsForTriple } from '@tsclang/test-engine';
+import { metaToOpts } from './lib/meta-opts.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..', '..', '..');
@@ -469,49 +470,7 @@ function readMeta(testDir) {
   } catch { return { flags: [], profile: null }; }
 }
 
-// Convert meta.json + flags.txt to codegen opts (bypasses CLI flag parsing)
-function metaToOpts(testDir) {
-  const opts = {};
-  const metaPath = join(testDir, 'meta.json');
-  let meta = {};
-  if (existsSync(metaPath)) {
-    try { meta = JSON.parse(readFileSync(metaPath, 'utf8')); } catch {}
-  }
-
-  // Also read tsc.package.json (some tests specify config here)
-  const pkgPath = join(testDir, PACKAGE_FILE);
-  if (existsSync(pkgPath)) {
-    try {
-      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
-      if (pkg.strict && !meta.strict) meta.strict = Array.isArray(pkg.strict) ? pkg.strict : [pkg.strict];
-    } catch {}
-  }
-
-  // Profile-based capabilities
-  if (meta.profile) {
-    const prof = loadProfile(meta.profile);
-    if (prof) {
-      opts.target = prof.target || meta.profile;
-      if (prof.allocator) opts.allocator = prof.allocator;
-      if (prof.async) opts.scheduler = prof.async;
-      if (prof.defaultNumber) opts.defaultNumber = prof.defaultNumber;
-      opts.capabilities = prof;
-    }
-  }
-
-  // Direct meta overrides
-  if (meta.target) opts.target = meta.target;
-  if (meta.defaultNumber) opts.defaultNumber = meta.defaultNumber;
-  if (meta.allocator) opts.allocator = meta.allocator;
-  if (meta.scheduler) opts.scheduler = meta.scheduler;
-  if (meta.ramSize) opts.ramSize = meta.ramSize;
-  if (meta.stackSize) opts.stackSize = meta.stackSize;
-  if (meta.optimize) opts.optimize = true;
-  if (meta.debug) opts.debugLines = true;
-  if (meta.strict) opts.strict = Array.isArray(meta.strict) ? meta.strict : [meta.strict];
-
-  return opts;
-}
+// meta.json → codegen opts lives in lib/meta-opts.ts (shared with regen.ts)
 
 // ---------------------------------------------------------------------------
 // .tsc tests — full compiler pipeline

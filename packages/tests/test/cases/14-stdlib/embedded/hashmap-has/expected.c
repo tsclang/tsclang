@@ -10,7 +10,9 @@ int main(void) {
     TSC_INIT();
     HashMap_string_i32 m = {.capacity = 8};
     tsc_hashmap_set_string_i32(&m, STR_LIT("k"), 1);
-    printf("%s\n", tsc_hashmap_has_string_i32(&m, STR_LIT("k")) ? "true" : "false");
-    printf("%s\n", tsc_hashmap_has_string_i32(&m, STR_LIT("z")) ? "true" : "false");
+    tsc_out_bool(tsc_hashmap_has_string_i32(&m, STR_LIT("k")));
+    tsc_out_ch('\n');
+    tsc_out_bool(tsc_hashmap_has_string_i32(&m, STR_LIT("z")));
+    tsc_out_ch('\n');
     return 0;
 }

@@ -8,7 +8,8 @@ int main(void) {
     tsc_array_push_i32(&arr, 1);
     tsc_array_push_i32(&arr, 2);
     tsc_array_push_i32(&arr, 3);
-    printf("%zu\n", arr.length);
+    tsc_out_u64((uint64_t)arr.length);
+    tsc_out_ch('\n');
     tsc_array_free_i32(&arr);
     return 0;
 }

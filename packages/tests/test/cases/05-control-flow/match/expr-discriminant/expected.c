@@ -15,6 +15,7 @@ int main(void) {
     if (_tsc_disc_0 == Color_Red) { name = STR_LIT("red"); }
     else if (_tsc_disc_0 == Color_Green) { name = STR_LIT("green"); }
     else { name = STR_LIT("blue"); }
-    printf("%s\n", name.data);
+    tsc_out_string(name);
+    tsc_out_ch('\n');
     return 0;
 }

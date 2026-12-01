@@ -13,8 +13,11 @@ int main(void) {
     String _lit_0[] = {STR_LIT("banana"), STR_LIT("fig"), STR_LIT("apple")};
     Array_string arr = {.data = _lit_0, .length = 3, .capacity = 3};
     tsc_array_sort_string(&arr, _lambda_0_usize_adapter);
-    printf("%s\n", arr.data[0].data);
-    printf("%s\n", arr.data[1].data);
-    printf("%s\n", arr.data[2].data);
+    tsc_out_string(arr.data[0]);
+    tsc_out_ch('\n');
+    tsc_out_string(arr.data[1]);
+    tsc_out_ch('\n');
+    tsc_out_string(arr.data[2]);
+    tsc_out_ch('\n');
     return 0;
 }
