@@ -431,6 +431,7 @@ class Context {
   _emittedHashMaps!: Set<string>;
   _emittedChannelTypes!: Set<string>;
   _emittedChannelTryFns!: Set<string>;
+  _staticChannelCount!: number;
   _emittedStaticMaps!: Set<string>;
   _emittedMapStructs!: Set<string>;
   _emittedMapEntries!: Set<string>;
@@ -739,6 +740,7 @@ class Context {
     this._emittedHashMaps = new Set();
     this._emittedChannelTypes = new Set();
     this._emittedChannelTryFns = new Set();
+    this._staticChannelCount = 0;
     this._emittedStaticMaps = new Set();
     this._emittedMapStructs = new Set(['string_i32']);
     this._emittedMapEntries = new Set();

@@ -1,0 +1,8 @@
+const ch = new Channel<u8>(4);
+ch.trySend(7);
+ch.trySend(9);
+const a = ch.tryReceive();
+if (a != null) {
+    console.log(a);
+}
+console.log(ch.length);

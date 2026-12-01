@@ -624,6 +624,24 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
             ctx.addTop(`typedef struct { TscChannel_${ident} *_inner; } ${chanType};`);
             ctx.addTop('');
           }
+          // Static/embedded profile: channel storage lives in BSS, no heap.
+          // The capacity must be a compile-time integer literal.
+          if (ctx._allocatorName === 'static') {
+            const capArg = init.args?.[0]?.expr;
+            const capNum = capArg?.kind === 'Literal' && capArg.litType === 'number' ? Number(capArg.value) : NaN;
+            if (!Number.isInteger(capNum) || capNum <= 0) {
+              throw ctx.errorCode('E301', null, { detail: `new Channel<${innerCtype}>(cap) requires a positive integer literal capacity when allocator is "static" (static storage, no heap)` });
+            }
+            const cap = capNum;
+            const slot = ctx._staticChannelCount++;
+            const ring = `_tsc_ch_ring_${ident}_${slot}`;
+            const data = `_tsc_ch_data_${ident}_${slot}`;
+            ctx.addTop(`static ${innerCtype} ${data}[${cap}];`);
+            ctx.addTop(`static TscChannel_${ident} ${ring};`);
+            p(`${chanType} ${name} = { ._inner = tsc_channel_init_${ident}(&${ring}, ${data}, ${cap}) };`);
+            ctx.define(name, { ctype: chanType, varKind, _isChannel: true, _channelInner: innerCtype, _channelIdent: ident });
+            return;
+          }
           const capC = init.args?.[0] ? ctx.exprToC(init.args[0].expr, lines, depth) : '0';
           p(`${chanType} ${name} = { ._inner = tsc_channel_create_${ident}(${capC}) };`);
           ctx.define(name, { ctype: chanType, varKind, _isChannel: true, _channelInner: innerCtype, _channelIdent: ident });

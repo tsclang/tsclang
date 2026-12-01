@@ -3789,14 +3789,13 @@ static inline bool tsc_thread_done(tsc_thread_t t) {
 #endif /* TSC_EMBEDDED */
 
 /* -------------------------------------------------------------------------
- * Channel runtime РІР‚вЂќ bounded SPSC ring buffer, single-threaded tests only.
+ * Channel runtime - bounded SPSC ring buffer, single-threaded tests only.
  * For multi-threaded use, add mutex guards around send/receive.
  * ------------------------------------------------------------------------- */
-#ifndef TSC_EMBEDDED
-/* TSC_CHANNEL_DEF(T, TNAME): defines TscChannel_TNAME struct and all operations.
- * try_receive uses a GCC statement-expression so it can reference opt_TNAME
- * which is defined in the generated .c file after #include "runtime.h". */
-#define TSC_CHANNEL_DEF(T, TNAME) \
+/* TSC_CHANNEL_BODY(T, TNAME): channel type + all heap-free operations.
+ * The backing array hangs off _data: desktop tsc_channel_create_TNAME
+ * mallocs it; embedded code passes static storage to tsc_channel_init_TNAME. */
+#define TSC_CHANNEL_BODY(T, TNAME) \
 typedef struct { \
     T      *_data; \
     size_t  _cap; \
@@ -3805,19 +3804,13 @@ typedef struct { \
     bool    _closed; \
 } TscChannel_##TNAME; \
 \
-static inline TscChannel_##TNAME *tsc_channel_create_##TNAME(size_t cap) { \
-    TscChannel_##TNAME *ch = (TscChannel_##TNAME *)_tsc_xmalloc(sizeof(TscChannel_##TNAME)); \
-    ch->_data   = (T *)_tsc_xmalloc(cap * sizeof(T)); \
+static inline TscChannel_##TNAME *tsc_channel_init_##TNAME(TscChannel_##TNAME *ch, T *data, size_t cap) { \
+    ch->_data   = data; \
     ch->_cap    = cap; \
     ch->_len    = 0; \
     ch->_head   = 0; \
     ch->_closed = false; \
     return ch; \
-} \
-static inline void tsc_channel_release_##TNAME(TscChannel_##TNAME *ch) { \
-    if (!ch) return; \
-    free(ch->_data); \
-    free(ch); \
 } \
 static inline bool tsc_channel_try_send_##TNAME(TscChannel_##TNAME *ch, T val) { \
     if (!ch || ch->_closed || ch->_len >= ch->_cap) return false; \
@@ -3836,7 +3829,7 @@ static inline T tsc_channel_receive_##TNAME(TscChannel_##TNAME *ch) { \
     ch->_len--; \
     return _v_; \
 } \
-/* try_receive: GCC statement-expression so opt_TNAME (from generated file) is in scope */ \
+/* pop used by try_receive paths (runtime macros + generated functions) */ \
 static inline void _tsc_ch_pop_##TNAME(TscChannel_##TNAME *ch, T *out) { \
     *out = ch->_data[ch->_head]; \
     ch->_head = (ch->_head + 1) % ch->_cap; \
@@ -3858,7 +3851,34 @@ static inline size_t tsc_channel_capacity_##TNAME(TscChannel_##TNAME *ch) { \
     return ch ? ch->_cap : 0; \
 }
 
-/* tsc_channel_try_receive_TNAME: must be a macro so opt_TNAME is resolved at call site */
+#ifndef TSC_EMBEDDED
+/* Heap-backed create/release for one channel type. */
+#define TSC_CHANNEL_HEAP_OPS(T, TNAME) \
+static inline TscChannel_##TNAME *tsc_channel_create_##TNAME(size_t cap) { \
+    TscChannel_##TNAME *ch = (TscChannel_##TNAME *)_tsc_xmalloc(sizeof(TscChannel_##TNAME)); \
+    return tsc_channel_init_##TNAME(ch, (T *)_tsc_xmalloc(cap * sizeof(T)), cap); \
+} \
+static inline void tsc_channel_release_##TNAME(TscChannel_##TNAME *ch) { \
+    if (!ch) return; \
+    free(ch->_data); \
+    free(ch); \
+}
+/* TSC_CHANNEL_DEF(T, TNAME): full heap-backed channel, for generated code.
+ * NB: T must not be a macro (macro arguments used without ## get expanded,
+ * so `bool` would expand to `_Bool` mid-body). Element types emitted by the
+ * compiler (structs, uint8_t, ...) are typedefs/keywords and are safe. */
+#define TSC_CHANNEL_DEF(T, TNAME) \
+TSC_CHANNEL_BODY(T, TNAME) \
+TSC_CHANNEL_HEAP_OPS(T, TNAME)
+#else
+/* Embedded channels: no heap. Generated code provides static storage and
+ * calls tsc_channel_init_TNAME; create/release are absent on purpose -
+ * referencing them must be a compile error, not a silent malloc. */
+#define TSC_CHANNEL_DEF(T, TNAME) TSC_CHANNEL_BODY(T, TNAME)
+#endif
+
+/* tsc_channel_try_receive_TNAME: must be a macro so opt_TNAME is resolved at call site.
+ * GCC statement-expression; heap-free and ISR-safe - available on all targets. */
 #define tsc_channel_try_receive_i32(ch) ({ \
     TscChannel_i32 *_c_ = (ch); \
     opt_i32 _r_ = {false, 0}; \
@@ -3884,13 +3904,22 @@ static inline size_t tsc_channel_capacity_##TNAME(TscChannel_##TNAME *ch) { \
     _r_; \
 })
 
-/* Instantiate structs + non-try functions for common types */
-TSC_CHANNEL_DEF(int32_t, i32)
-TSC_CHANNEL_DEF(int64_t, i64)
-TSC_CHANNEL_DEF(double,  f64)
-TSC_CHANNEL_DEF(bool,    bool)
-
-#endif /* TSC_EMBEDDED */
+/* Instantiate structs + non-try functions for common types.
+ * Direct BODY/HEAP_OPS calls (not the DEF composer): a macro-name element
+ * type like `bool` expands to `_Bool` when passed through a macro parameter
+ * used without ##, which would desynchronize the generated identifiers
+ * (TscChannel__Bool vs TscChannel_bool). Direct calls with ##-only TNAME
+ * keep the names stable. */
+TSC_CHANNEL_BODY(int32_t, i32)
+TSC_CHANNEL_BODY(int64_t, i64)
+TSC_CHANNEL_BODY(double,  f64)
+TSC_CHANNEL_BODY(_Bool,   bool)
+#ifndef TSC_EMBEDDED
+TSC_CHANNEL_HEAP_OPS(int32_t, i32)
+TSC_CHANNEL_HEAP_OPS(int64_t, i64)
+TSC_CHANNEL_HEAP_OPS(double,  f64)
+TSC_CHANNEL_HEAP_OPS(_Bool,   bool)
+#endif
 
 /* -------------------------------------------------------------------------
  * Async event loop РІР‚вЂќ simple synchronous stub for desktop targets

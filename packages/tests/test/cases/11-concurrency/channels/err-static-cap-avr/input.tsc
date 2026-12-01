@@ -1,0 +1,2 @@
+const n: u8 = 4;
+const ch = new Channel<u8>(n);
