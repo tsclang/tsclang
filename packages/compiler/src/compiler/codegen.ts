@@ -430,6 +430,7 @@ class Context {
   _emittedTasksStructs!: Set<string>;
   _emittedHashMaps!: Set<string>;
   _emittedChannelTypes!: Set<string>;
+  _emittedChannelTryFns!: Set<string>;
   _emittedStaticMaps!: Set<string>;
   _emittedMapStructs!: Set<string>;
   _emittedMapEntries!: Set<string>;
@@ -737,6 +738,7 @@ class Context {
     this._emittedTasksStructs = new Set();
     this._emittedHashMaps = new Set();
     this._emittedChannelTypes = new Set();
+    this._emittedChannelTryFns = new Set();
     this._emittedStaticMaps = new Set();
     this._emittedMapStructs = new Set(['string_i32']);
     this._emittedMapEntries = new Set();
@@ -1670,6 +1672,7 @@ class Context {
   }
 
   addTop(line: string) { this._output.addTop(line); }
+  addTypeDecl(line: string) { this._output.addTypeDecl(line); }
   addLambda(line: string) { this._output.addLambda(line); }
   addLate(line: string) { this._output.addLate(line); }
 

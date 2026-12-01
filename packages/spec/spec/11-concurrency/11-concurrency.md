@@ -187,6 +187,7 @@ Channel_i32 ch = { ._inner = tsc_channel_create_i32(10) };
 tsc_channel_send_i32(ch._inner, 42);
 tsc_channel_release_i32(ch._inner);
 ```
+Для не-скалярных `T` (структуры, `u8`, …) компилятор лениво инстанцирует `TSC_CHANNEL_DEF(T, TNAME)` в typedef-секции генерируемого файла — до обёртки `Channel_TNAME`. `tryReceive` для таких типов — генерируемая `static inline`-функция, возвращающая `opt_T` (переносимая; без GCC statement-expression). Четыре встроенных скаляра (`i32/i64/f64/bool`) остаются на runtime-макросах из `runtime.h`.
 
 ### select
 

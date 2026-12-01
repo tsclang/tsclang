@@ -2,6 +2,7 @@ import type { CodeGenContext } from '../../codegen.js';
 import type { Expression, TypeAnn, TypeRef, VarDecl, ObjectField, Call, Block, Literal } from '@tsclang/ast';
 import type { SymbolInfo } from '@tsclang/ast';
 import { resolveDecimalBase } from '../types/decimal.js';
+import { RUNTIME_CHANNEL_IDENTS } from '../types/helpers.js';
 import { _isInteriorMutableCollection } from '../misc/emit-helpers.js';
 const PRIMITIVE_IDENTS = new Set(['i8','i16','i32','i64','u8','u16','u32','u64','f32','f64','d8','d16','d32','d64','boolean','usize']);
 
@@ -614,6 +615,12 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           const chanType = `Channel_${ident}`;
           if (!ctx._emittedChannelTypes.has(chanType)) {
             ctx._emittedChannelTypes.add(chanType);
+            // Instantiate the channel runtime for non-builtin element types;
+            // runtime.h already covers i32/i64/f64/bool. Goes into the typedefs
+            // section so it precedes the Channel_T wrapper below.
+            if (!RUNTIME_CHANNEL_IDENTS.has(ident)) {
+              ctx.addTypeDecl(`TSC_CHANNEL_DEF(${innerCtype}, ${ident})`);
+            }
             ctx.addTop(`typedef struct { TscChannel_${ident} *_inner; } ${chanType};`);
             ctx.addTop('');
           }

@@ -1,5 +1,6 @@
 import type { Call, Argument, Arrow } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
+import { RUNTIME_CHANNEL_IDENTS } from '../types/helpers.js';
 const ORDERING_MAP = {
   'LoadOrdering.Acquire': 'memory_order_acquire',
   'LoadOrdering.SeqCst': 'memory_order_seq_cst',
@@ -192,12 +193,27 @@ export function _dispatchConcurrency(ctx: CodeGenContext, node: Call, lines: str
           return `tsc_channel_receive_${ident}(${inner_name})`;
         }
         if (callee.prop === 'tryReceive') {
-          // Returns opt_T вЂ” emit typedef
+          // Returns opt_T — emit typedef
           const optType = `opt_${ident}`;
           if (!ctx._emittedOptStructs.has(optType)) {
             ctx._emittedOptStructs.add(optType);
             ctx.addTop(`typedef struct { bool has_value; ${inner3} value; } ${optType};`);
             ctx.addTop('');
+          }
+          // runtime.h covers try_receive for i32/i64/f64/bool via statement-expression
+          // macros (GCC-only); other element types get a plain portable function here.
+          if (!RUNTIME_CHANNEL_IDENTS.has(ident) && !ctx._emittedChannelTryFns.has(ident)) {
+            ctx._emittedChannelTryFns.add(ident);
+            const zeroInit = inner3.endsWith('*') ? 'NULL' : `(${inner3}){0}`;
+            ctx.addTop([
+              `static inline opt_${ident} tsc_channel_try_receive_${ident}(TscChannel_${ident} *ch) {`,
+              `    opt_${ident} _r_;`,
+              `    _r_.has_value = false;`,
+              `    _r_.value = ${zeroInit};`,
+              `    if (ch && ch->_len > 0) { _tsc_ch_pop_${ident}(ch, &_r_.value); _r_.has_value = true; }`,
+              `    return _r_;`,
+              `}`,
+            ].join('\n'));
           }
           return `tsc_channel_try_receive_${ident}(${inner_name})`;
         }

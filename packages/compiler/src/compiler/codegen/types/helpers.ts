@@ -58,6 +58,11 @@ export function cTypeToIdent(ctx: CodeGenContext, ctype: string) {
     return m[ctype] ?? ctype.replace(/[^a-zA-Z0-9]/g, '_');
 }
 
+/* Channel element types already instantiated in runtime.h (TSC_CHANNEL_DEF +
+ * try_receive statement-expression macros). Any other element type gets its
+ * TSC_CHANNEL_DEF and try_receive function emitted lazily by codegen. */
+export const RUNTIME_CHANNEL_IDENTS = new Set(['i32', 'i64', 'f64', 'bool']);
+
 export function ctypeToTsName(ctx: CodeGenContext, ctype: string) {
     const m: Record<string, string> = {
       'int8_t': 'i8', 'int16_t': 'i16', 'int32_t': 'i32', 'int64_t': 'i64',

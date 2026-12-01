@@ -52,6 +52,15 @@ export class OutputBuffer {
     }
   }
 
+  // Push a declaration into the typedefs section, bypassing addTop's
+  // prefix routing. For lines that must land among the type declarations
+  // (e.g. TSC_CHANNEL_DEF(T, T) instantiations) though they do not start
+  // with `typedef`/`struct`.
+  addTypeDecl(line: string): void {
+    this.typedefs.push(line);
+    this._lastAddedToTypedefs = true;
+  }
+
   addLambda(line: string): void {
     this.lambdaLines.push(line);
   }

@@ -1,0 +1,20 @@
+class Msg {
+    code: u16;
+    down: boolean;
+    constructor(code: u16, down: boolean) {
+        this.code = code;
+        this.down = down;
+    }
+}
+
+const ch = new Channel<Msg>(2);
+ch.trySend(new Msg(4, true));
+const m = ch.receive();
+if (m.down) {
+    console.log("down: ", m.code);
+}
+ch.trySend(new Msg(5, false));
+const r = ch.tryReceive();
+if (r != null) {
+    console.log("r: ", r.code);
+}
