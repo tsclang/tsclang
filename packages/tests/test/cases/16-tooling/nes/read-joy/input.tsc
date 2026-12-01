@@ -1,0 +1,10 @@
+import { readJoy1, PAD_A, PAD_START } from "std/nes";
+
+let padState: u8 = 0;
+
+function readInput(): void {
+    padState = readJoy1();
+    if (padState & PAD_A) {
+        padState = PAD_START;
+    }
+}

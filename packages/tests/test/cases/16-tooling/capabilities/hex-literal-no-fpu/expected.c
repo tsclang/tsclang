@@ -1,4 +1,4 @@
-#include "runtime.h"
+#include "runtime_nes.h"
 
 int main(void) {
     TSC_INIT();

@@ -1,0 +1,2 @@
+import { readJoy1 } from "std/nes";
+readJoy1();

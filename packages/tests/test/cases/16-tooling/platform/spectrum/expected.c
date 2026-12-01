@@ -1,4 +1,4 @@
-#include "runtime.h"
+#include "runtime_spectrum.h"
 
 static uint8_t border = 0U;
 

@@ -558,7 +558,22 @@ typedef struct MathError {
  * ------------------------------------------------------------------------- */
 static double _tsc_t0 = 0.0;
 
-#ifdef _WIN32
+#if defined(TSC_NES)
+/* NES (#329): no RTC — the clock is the frame counter. _tsc_init warms the
+ * PPU up (2 VBlanks, the canonical NES start sequence); _tsc_frame is then
+ * incremented from the game's NMI handler (~60Hz). PPU_* come from
+ * runtime_nes.h, which declares the hardware before including this core. */
+static volatile uint16_t _tsc_frame = 0;
+static inline void _tsc_init(void) {
+    PPU_CTRL = 0x00;
+    PPU_MASK = 0x00;
+    while (!(PPU_STATUS & 0x80)) {}
+    while (!(PPU_STATUS & 0x80)) {}
+}
+static inline double tsc_performance_now(void) {
+    return (double)_tsc_frame * (1000.0 / 60.0); /* ~16.67ms per frame */
+}
+#elif defined(_WIN32)
 static LARGE_INTEGER _tsc_qpc_freq;
 static LARGE_INTEGER _tsc_qpc_start;
 
@@ -3606,9 +3621,15 @@ static inline bool tsc_graphemes_next(TscGraphemeIter *it, String *out) {
     size_t len = (size_t)(it->_cp._p - start);
 #ifdef TSC_EMBEDDED
     char *buf = _tsc_str_alloc(len + 1);
+    /* _progmem is only ever set on __AVR__ (tsc_codepoints); the grapheme
+     * buffer path used to read pgm_read_byte under plain TSC_EMBEDDED, which
+     * broke non-AVR embedded targets (nes, #329). */
+#ifdef __AVR__
     if (it->_cp._progmem) {
         for (size_t i = 0; i < len; i++) buf[i] = (char)pgm_read_byte((const uint8_t*)&start[i]);
-    } else {
+    } else
+#endif
+    {
         memcpy(buf, start, len);
     }
 #else
@@ -4083,6 +4104,52 @@ static const Writer_vtable _tsc_semihost_wvtable = { _tsc_semihost_write };
 static const Writer _tsc_semihost_writer = { NULL, &_tsc_semihost_wvtable };
 static const Writer *tsc_console_out = &_tsc_semihost_writer;
 static const Writer *tsc_console_err = &_tsc_semihost_writer;
+#define _tsc_console_streams_lazy() ((void)0)
+#elif defined(TSC_GENESIS) && defined(SGDK)
+/* genesis + SGDK (#329): console output goes to kprintf — the VDP debug
+ * plane SGDK tools can read. Chunks are NUL-terminated because kprintf is
+ * not a byte sink; long writes are truncated at the buffer edge. */
+#include <genesis.h>
+static size_t _tsc_sgdk_write(void *self, const uint8_t *buf, size_t len) {
+    (void)self;
+    char tmp[128];
+    size_t n = len < sizeof(tmp) - 1 ? len : sizeof(tmp) - 1;
+    for (size_t i = 0; i < n; i++) tmp[i] = (char)buf[i];
+    tmp[n] = '\0';
+    kprintf("%s", tmp);
+    return len;
+}
+static const Writer_vtable _tsc_sgdk_wvtable = { _tsc_sgdk_write };
+static const Writer _tsc_sgdk_writer = { NULL, &_tsc_sgdk_wvtable };
+static const Writer *tsc_console_out = &_tsc_sgdk_writer;
+static const Writer *tsc_console_err = &_tsc_sgdk_writer;
+#define _tsc_console_streams_lazy() ((void)0)
+#elif defined(TSC_SPECTRUM) && defined(Z88DK)
+/* spectrum + z88dk (#329): console output through the z88dk stdio, which
+ * maps putchar to the ROM RST 10h print routine. */
+static size_t _tsc_z88dk_write(void *self, const uint8_t *buf, size_t len) {
+    (void)self;
+    for (size_t i = 0; i < len; i++) putchar((int)buf[i]);
+    return len;
+}
+static const Writer_vtable _tsc_z88dk_wvtable = { _tsc_z88dk_write };
+static const Writer _tsc_z88dk_writer = { NULL, &_tsc_z88dk_wvtable };
+static const Writer *tsc_console_out = &_tsc_z88dk_writer;
+static const Writer *tsc_console_err = &_tsc_z88dk_writer;
+#define _tsc_console_streams_lazy() ((void)0)
+#elif defined(TSC_NES) || defined(TSC_GENESIS) || defined(TSC_SPECTRUM)
+/* retro default — honest discard (#329, PLAN-IO 7.3): these targets have no
+ * stdout; console output is dropped and that is documented spec behavior,
+ * not a silent failure. Bind a real Writer (PPU text, LCD, UART) with
+ * console.bind()/tsc_console_bind for actual output. */
+static size_t _tsc_discard_write(void *self, const uint8_t *buf, size_t len) {
+    (void)self; (void)buf;
+    return len;
+}
+static const Writer_vtable _tsc_discard_wvtable = { _tsc_discard_write };
+static const Writer _tsc_discard_writer = { NULL, &_tsc_discard_wvtable };
+static const Writer *tsc_console_out = &_tsc_discard_writer;
+static const Writer *tsc_console_err = &_tsc_discard_writer;
 #define _tsc_console_streams_lazy() ((void)0)
 #else
 static size_t _tsc_file_write(void *self, const uint8_t *buf, size_t len) {

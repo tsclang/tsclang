@@ -1,4 +1,4 @@
-#include "runtime.h"
+#include "runtime_nes.h"
 
 typedef struct { uint8_t a; int64_t b; uint8_t c; } BadLayout;
 

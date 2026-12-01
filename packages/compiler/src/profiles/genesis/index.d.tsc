@@ -10,4 +10,5 @@ declare platform {
     posix: true
     strtoll: true
     toolchain: "m68k-elf-gcc"
+    runtimeHeader: "runtime_genesis.h"
 }

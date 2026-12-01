@@ -261,6 +261,7 @@
 | **std/reactive** | `Signal<T>`, `effect`, `computed` — реактивный граф зависимостей. |
 | **std/libc** | Базовые C bindings (printf, malloc, memcpy и др.); subset определяется platform profile. |
 | **std/avr** | AVR-специфичные утилиты: ADC, PWM, sleep, watchdog. |
+| **std/nes** | NES-контроллеры: `readJoy1`/`readJoy2` + маски `PAD_*` (nes-only, #329). |
 | **std/embedded** | Общие embedded утилиты поверх `std/hal`: `HashMap<K,V,N>` (struct-of-arrays, djb2+linear probing), `StaticMap` (perfect hash switch), `Tasks<N>` (кооперативный планировщик), `pointer<T>` (raw-указатель), `Volatile<T>` (MMIO-регистры), `MMIO` через `declare const`. |
 | **HAL реализация в platform profile** | Как platform profile предоставляет конкретные реализации интерфейсов `std/hal`. |
 

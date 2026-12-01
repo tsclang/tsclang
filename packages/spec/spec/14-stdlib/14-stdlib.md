@@ -164,7 +164,7 @@ process.env    // env API: .get(key), .has(key) — не Map, итерация �
 
 Полный список методов `console`: `log`, `info` (alias `log`), `warn`, `error`, `debug`, `trace`, `time`, `timeLog`, `timeEnd`, `bind`, `bindErr`. Вызов любого другого метода (`console.foo()`) — compile error `E416`: опечатка не должна молча деградировать в лог (#328).
 
-**Компиляция** (PLAN-IO.md L2): `console.*` не использует `printf` — кодген эмитит типизированное семейство `tsc_out_str/_string/_ch/_bool/_i32/_u32/_i64/_u64/_f64/_dec` (для `console.error`/`warn` — зеркальное `tsc_err_*`), которое пишет в глобальный `Writer*`-синк платформы (desktop — stdout/stderr, AVR — UART, wasm — env.log). `console.time/timeLog/timeEnd(label)` → `tsc_console_time/_log/_end(STR_LIT(label))`. Соседние литеральные куски мержатся в один вызов; завершающий `\n` вливается в последний литерал. Ретаргет из кода на TSC — `console.bind(writer)` / `console.bindErr(writer)` ( Writer из `std/io`; `null` возвращает дефолтный транспорт платформы); stdout байт-в-байт совместим с прежним `printf`-выводом.
+**Компиляция** (PLAN-IO.md L2): `console.*` не использует `printf` — кодген эмитит типизированное семейство `tsc_out_str/_string/_ch/_bool/_i32/_u32/_i64/_u64/_f64/_dec` (для `console.error`/`warn` — зеркальное `tsc_err_*`), которое пишет в глобальный `Writer*`-синк платформы (desktop — stdout/stderr, AVR — UART, wasm — env.log). Retro-дефолты честные (#329, PLAN-IO 7.3): `nes` — документированный discard (вывода нет, запись считается успешной); `genesis` с `-DSGDK` — `kprintf` (VDP debug plane), без макроса — discard; `spectrum` с `-DZ88DK` — z88dk stdio (ROM print), без макроса — discard. Для реального вывода на retro — `console.bind(writer)` со своим Writer (PPU text, LCD). `console.time/timeLog/timeEnd(label)` → `tsc_console_time/_log/_end(STR_LIT(label))`. Соседние литеральные куски мержатся в один вызов; завершающий `\n` вливается в последний литерал. Ретаргет из кода на TSC — `console.bind(writer)` / `console.bindErr(writer)` ( Writer из `std/io`; `null` возвращает дефолтный транспорт платформы); stdout байт-в-байт совместим с прежним `printf`-выводом.
 
 На **wasm** `String` — каноническая форма `{data, length, capacity, _refcount}` (как в `runtime.h`), литералы — `STR_LIT(...)`; JS-импорты (`env.log`, `random_seed`, `time_now`) под не-wasm компиляцией (host compile-check раннера) заменяются стабами в том же `runtime_wasm.h` (#328).
 
@@ -584,6 +584,7 @@ await writeAll(w, bytes);
 | `std/embedded` | ❌ | ✅ | ✅ | Низкоуровневый доступ: `Volatile<T>`, `pointer<T>(addr)` |
 | `std/sync` | ❌ | ✅ | ✅ | атомики без ОС (spin-lock, barrier) |
 | `std/avr` | ❌ | ✅ | ✅ | AVR-specific (GPIO, UART, etc.) |
+| `std/nes` | ❌ | ❌ | ❌ | NES-only: `readJoy1`/`readJoy2` + `PAD_*` (#329) |
 
 **Легенда:** ✅ — полная поддержка, 🟡 — частичная поддержка, ❌ — недоступно
 
@@ -1912,6 +1913,41 @@ while (true) {
 ```
 error: std/avr is not available on target "desktop"
   this module requires platform: avr
+```
+
+## std/nes
+
+NES-specific модуль — доступен только на платформе `nes` (#329). Пилот retro-ввода: опрос контроллеров через регистр `$4016`/`$4017` (strobe + сдвиг 8 бит). Реализация живёт в `runtime_nes.h`, который nes-профиль подставляет через `runtimeHeader` — импорт только регистрирует имена в языке.
+
+```typescript
+import { readJoy1, readJoy2, PAD_A, PAD_B, PAD_SELECT, PAD_START,
+         PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT } from "std/nes"
+
+readJoy1(): u8        // состояние порта 1 (бит на кнопку, из масок PAD_*)
+readJoy2(): u8        // состояние порта 2
+```
+
+`PAD_*` — константы-маски (`u8`): `PAD_A 0x80`, `PAD_B 0x40`, `PAD_SELECT 0x20`, `PAD_START 0x10`, `PAD_UP 0x08`, `PAD_DOWN 0x04`, `PAD_LEFT 0x02`, `PAD_RIGHT 0x01`. Проверка кнопки — побитовым И.
+
+```typescript
+import { readJoy1, PAD_A, PAD_START } from "std/nes"
+
+let padState: u8 = 0
+
+function readInput(): void {
+    padState = readJoy1()
+    if (padState & PAD_A) {
+        padState = PAD_START
+    }
+}
+```
+
+Компилируется в вызовы C-функций `readJoy1()`/`readJoy2()` и использование `#define`-масок из `runtime_nes.h` — деклараций в генерируемом C не появляется. Неизвестное имя из `std/nes` не регистрируется — использование даёт обычный `E419` (unknown identifier).
+
+На других платформах импорт из `std/nes` — ошибка компилятора:
+
+```
+error[E300]: 'std/nes' requires the nes platform target
 ```
 
 ## std/embedded

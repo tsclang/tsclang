@@ -116,6 +116,14 @@ export const STDLIB_MODULES: Record<string, StdlibModule> = {
   'std/stack': {
     handler: '_handleStdStack',
   },
+
+  // NES controller — the pilot retro input (#329). No include entry: the
+  // functions and masks live in runtime_nes.h, which the nes profile already
+  // emits via runtimeHeader; the import only registers the language names.
+  'std/nes': {
+    handler: '_handleStdNes',
+    platformCheck: 'nes-only',
+  },
 };
 
 const _LIBC_VARIADIC = new Set([
@@ -135,6 +143,16 @@ const _AVR_FUNC_MAP = {
 const _AVR_RETURN_TYPES = {
   digitalRead: 'bool', serialAvailable: 'bool', serialRead: 'uint8_t',
 };
+
+// std/nes exports (#329): readJoy1/2 are static inline functions in
+// runtime_nes.h, PAD_* are its #define masks — C names map 1:1.
+const _NES_FUNCS: Record<string, string> = {
+  readJoy1: 'uint8_t', readJoy2: 'uint8_t',
+};
+const _NES_CONSTS = [
+  'PAD_A', 'PAD_B', 'PAD_SELECT', 'PAD_START',
+  'PAD_UP', 'PAD_DOWN', 'PAD_LEFT', 'PAD_RIGHT',
+];
 
 export function resolveImportName(source: string, rawName: string | ImportName) {
   const mod = STDLIB_MODULES[source];
@@ -161,6 +179,10 @@ export function handleStdlibImport(ctx: CodeGenContext, node: Import) {
     }
     if (ctx._isWasmBare()) {
       throw ctx.errorCode('E300', null, { detail: `'${node.source}' is not available on wasm targets` });
+    }
+  } else if (mod.platformCheck === 'nes-only') {
+    if (ctx._targetName !== 'nes') {
+      throw ctx.errorCode('E300', null, { detail: `'${node.source}' requires the nes platform target` });
     }
   }
 
@@ -216,6 +238,20 @@ export const STDLIB_HANDLERS: Record<string, (ctx: CodeGenContext, node: Import)
       } else {
         ctx.define(name, { ctype: '_avr_' + name, varKind: 'const', _isAvrObj: true, _avrName: name });
       }
+    }
+  },
+
+  _handleStdNes(ctx, node) {
+    for (const n of (node.names ?? [])) {
+      const name = typeof n === 'object' ? n.name : n;
+      if (_NES_FUNCS[name]) {
+        ctx.define(name, { ctype: _NES_FUNCS[name], funcName: name, varKind: 'const', _suppressVoidWarning: true });
+      } else if (_NES_CONSTS.includes(name)) {
+        // funcName renders the bare C identifier; the value is the #define
+        // from runtime_nes.h (the profile already emits that include).
+        ctx.define(name, { ctype: 'uint8_t', funcName: name, varKind: 'const' });
+      }
+      // Unknown names stay unregistered — using them raises E419.
     }
   },
 

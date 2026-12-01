@@ -1,4 +1,4 @@
-#include "runtime.h"
+#include "runtime_nes.h"
 
 static uint16_t frameCount = 0U;
 

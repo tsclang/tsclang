@@ -1,4 +1,4 @@
-#include "runtime.h"
+#include "runtime_nes.h"
 
 uint8_t addrOf_usize(uint16_t ptr) {
     return 0;

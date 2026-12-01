@@ -87,7 +87,7 @@ usize: "u64", unaligned_access: true, os: true, posix: true, strtoll: true
 | `toolchain` | `string` | — | Имя компилятора (`"avr-gcc"`, `"cc65"`, `"arm-none-eabi-gcc"`). Capability профиля, не переопределяется в `builds.*`. Потребляется: переопределяет имя компилятора для `--emit binary` (вместо `gcc`); резолвится через кеш платформ → PATH (см. 13-build). |
 | `toolchainFile` | `string` | — | Путь к CMake toolchain file внутри пакета (без `./`). Потребляется: `--emit cmake` пишет `set(CMAKE_TOOLCHAIN_FILE <путь>)` до `project()`; относительный путь резолвится от каталога профиля (пакет платформы — рядом с `index.d.tsc`). |
 | `include` | `string` | `"include"` если директория существует | Путь к директории с C-заголовками внутри пакета. Потребляется: `-I <путь>` в прямых спавнах компилятора (`--emit binary`/`wasm`/`hex`) и `include_directories(<путь>)` в `--emit cmake`. |
-| `runtimeHeader` | `string` | — (см. ниже) | Имя C-runtime хедера, который codegen пишет в `#include` первой строкой генерируемого C. Дефолты: `runtime.h`; для target `wasm` — `runtime_wasm.h`. Только простое имя файла (`runtime_spectrum.h`) — компоненты пути запрещены (значение попадает в генерируемый C как есть). Хедер резолвится через include-path сборки: runtime-директория компилятора, `include` пакета платформы (#277). |
+| `runtimeHeader` | `string` | — (см. ниже) | Имя C-runtime хедера, который codegen пишет в `#include` первой строкой генерируемого C. Дефолты: `runtime.h`; для target `wasm` — `runtime_wasm.h`. Built-in retro-профили задают свои (`nes` → `runtime_nes.h`, `genesis` → `runtime_genesis.h`, `spectrum` → `runtime_spectrum.h`, #329) — это тонкие платформенные слои: declare-имя (`TSC_NES` и т.п.), MMIO-регистры и периферийные хелперы до include, затем `#include "runtime.h"` общего ядра (один контракт String/console/Writer/timers на все платформы, платформенные ветки — по `TSC_*`-макросам). Только простое имя файла (`runtime_spectrum.h`) — компоненты пути запрещены (значение попадает в генерируемый C как есть). Хедер резолвится через include-path сборки: runtime-директория компилятора, `include` пакета платформы (#277). |
 
 ### Hardware
 
@@ -120,7 +120,7 @@ usize: "u64", unaligned_access: true, os: true, posix: true, strtoll: true
 | `os` | `boolean` | `true` | Доступна ли ОС. `false` → `import "std/fs"`, `"std/net"`, `"std/ws"` → compile error. |
 | `posix` | `boolean` | `true` | Доступна ли POSIX API. `false` → `clock_gettime`, `CLOCK_MONOTONIC` недоступны; performance.now() → 0. |
 | `strtoll` | `boolean` | `true` | Доступна ли `strtoll()`. `false` → используется `strtol()` (32-bit only). |
-| `console_uart` | `boolean` | — | Есть ли UART для console output. `true` → `stdout` подключён к UART через `fdev_setup_stream`. |
+| `console_uart` | `boolean` | — | Есть ли UART для console output. `true` → console-синк (`tsc_out_*`/`tsc_err_*`) и `process.std*` работают через UART-Writer (USART0 на AVR, semihosting на ARM; #326, #327). |
 | `console_baud` | `number` | `9600` | Скорость UART в бодах. Только при `console_uart: true`. |
 
 ### Runtime level (выводится из `async`, не отдельное поле)
@@ -159,10 +159,10 @@ usize: "u64", unaligned_access: true, os: true, posix: true, strtoll: true
 | `async: "state_machine"` | Async через C switch-based state machine |
 | `async: "libuv"` | Async через libuv event loop |
 | `os: false` | Запрещает `import "std/fs"`, `"std/net"`, `"std/ws"` |
-| `posix: false` | `clock_gettime` / `CLOCK_MONOTONIC` недоступны; CLI передаёт `-DTSC_NO_POSIX`; `performance.now()` → 0 |
+| `posix: false` | `clock_gettime` / `CLOCK_MONOTONIC` недоступны; CLI передаёт `-DTSC_NO_POSIX`; `performance.now()` деталь платформы: тик-счётчик (`runtime.h`), на `nes` — счётчик NMI-фреймов (~16.67 мс на кадр, #329) |
 | `strtoll: false` | `strtoll()` недоступна; CLI передаёт `-DTSC_NO_STRTOLL`; runtime использует `strtol()` |
-| `console_uart: true` | CLI передаёт `-DTSC_CONSOLE_UART` + `-DTSC_CONSOLE_BAUD=N`; `TSC_INIT()` подключает `stdout` к UART |
-| `console_uart: false` / не задано | `printf` компилируется, но вывод никуда не идёт (stdout не подключён) |
+| `console_uart: true` | CLI передаёт `-DTSC_CONSOLE_UART` + `-DTSC_CONSOLE_BAUD=N`; console-синк — UART-Writer (`tsc_out_*`/`tsc_err_*` пишут в USART) |
+| `console_uart: false` / не задано | Дефолт console-синка определяется платформенным runtime-хедером (#329): desktop/wasm — стандартные потоки платформы; `nes` — документированный **discard** (stdout нет, запись считается успешной — это спекированное поведение, не тихая потеря); `genesis` с `-DSGDK` — `kprintf`, `spectrum` с `-DZ88DK` — z88dk stdio, без toolchain-макросов — discard. Ретаргет — `console.bind(writer)` из TSC |
 | `runtimeHeader` задан | Генерируемый C начинается с `#include "<runtimeHeader>"` вместо дефолтного `runtime.h` (`runtime_wasm.h` для target wasm). Выбор файла, а не уровня — уровень runtime по-прежнему выводится из `async` |
 | `usize: "u16"` | `usize` → `uint16_t` |
 | `stack_size` задан | Проверяет call graph, рекурсия → ошибка с подсказкой про `@stack` |

@@ -10,4 +10,5 @@ declare platform {
     posix: false
     strtoll: false
     toolchain: "sjasmplus"
+    runtimeHeader: "runtime_spectrum.h"
 }

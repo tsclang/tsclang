@@ -10,4 +10,5 @@ declare platform {
     posix: false
     strtoll: false
     toolchain: "cc65"
+    runtimeHeader: "runtime_nes.h"
 }

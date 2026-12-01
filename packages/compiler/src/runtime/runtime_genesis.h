@@ -1,6 +1,13 @@
 // TSClang Genesis runtime — Sega Genesis / Mega Drive (SGDK / m68k-elf-gcc)
 // Target: TSC_GENESIS (GCC m68k, C11, 64KB RAM)
-// No heap; no async; console.log → VDP debug plane.
+//
+// Thin platform layer (#329): declares the VDP/Z80 hardware, then pulls the
+// shared core (runtime.h) with TSC_EMBEDDED (no heap, static strings). The
+// genesis profile points codegen at this header via runtimeHeader.
+//
+// Console default is honest: with -DSGDK output goes to kprintf (the VDP
+// debug plane); without a toolchain console the output is a documented
+// discard — bind a Writer via console.bind for anything else.
 
 #pragma once
 #ifndef TSCLANG_RUNTIME_GENESIS_H
@@ -8,10 +15,10 @@
 
 #include <stdint.h>
 #include <stdbool.h>
-#include <string.h>
+#include <stddef.h>
 
-// No libuv
-#define TSC_NO_LIBUV 1
+#define TSC_GENESIS 1
+#define TSC_EMBEDDED 1
 
 // VDP registers (memory-mapped I/O)
 #define VDP_CTRL   (*(volatile uint16_t *)0xC00004)
@@ -19,30 +26,8 @@
 #define Z80_BUSREQ (*(volatile uint16_t *)0xA11100)
 #define Z80_RESET  (*(volatile uint16_t *)0xA11200)
 
-// console.log → SGDK kprintf or no-op
-#ifdef SGDK
-#  include <genesis.h>
-#  define tsc_log(s)  kprintf("%s\n", s)
-#else
-#  define tsc_log(s)  ((void)(s))
-#endif
-
-// No-heap String
-typedef struct { const char *ptr; int32_t len; } String;
-
-static inline String tsc_str_from(const char *lit) {
-    return (String){ .ptr = lit, .len = (int32_t)strlen(lit) };
-}
-
-// Panic/throw
-_Noreturn static inline void tsc_throw(const char *code, const char *msg) { tsc_log(code); tsc_log(msg); while(1); }
-_Noreturn static inline void tsc_panic(const char *code, const char *msg) { tsc_log(code); tsc_log(msg); while(1); }
-
-// TSC_INIT: Genesis hardware init
-#ifdef SGDK
-#  define TSC_INIT()  do { VDP_init(); } while(0)
-#else
-#  define TSC_INIT()  do {} while(0)
-#endif
+// Shared core: String, tsc_out_* family, Writer + console.bind, timers —
+// with the SGDK kprintf / discard console branches for TSC_GENESIS.
+#include "runtime.h"
 
 #endif /* TSCLANG_RUNTIME_GENESIS_H */
