@@ -543,6 +543,7 @@ uint32_t tsc_DataView_getU32(DataView* dv, size_t offset, bool little_endian) {
 ```typescript
 // await-форма (desktop; требует async-контекст)
 const line = await process.stdin.readLine()   // string | null (null = EOF)
+if (line == null) { /* EOF */ } else { console.log(line) }  // else сужает до string
 const all  = await process.stdin.readAll()    // u8[]
 
 await process.stdout.write("hello")

@@ -1,0 +1,19 @@
+import { process } from "std/io";
+
+// readLine EOF contract: string | null — null means EOF before any byte.
+// stdin.txt is "hello\n": the first readLine returns "hello", the second
+// hits EOF at offset 0 and must narrow to null.
+async function main(): Promise<void> {
+    const first = await process.stdin.readLine();
+    if (first == null) {
+        console.log("unexpected eof");
+    } else {
+        console.log(first);
+    }
+    const second = await process.stdin.readLine();
+    if (second == null) {
+        console.log("eof");
+    } else {
+        console.log(second);
+    }
+}

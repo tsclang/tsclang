@@ -3,7 +3,7 @@
 
 typedef struct {
     int32_t _state; bool _done;
-    String line;
+    opt_String line;
     TscReadLineAwaitable _await_0;
 } main_state;
 
@@ -16,12 +16,13 @@ static void main_poll(main_state *self) {
         case 1:
             tsc_read_line_poll(&self->_await_0);
             if (!self->_await_0._done) return;
-            self->line = self->_await_0._result;
-            tsc_out_string(self->line);
+            self->line = tsc_read_line_take(&self->_await_0);
+            if (!self->line.has_value) {
+            tsc_out_str("eof\n");
+            } else {
+            tsc_out_string(self->line.value);
             tsc_out_ch('\n');
-            goto _cleanup;
-        _cleanup:
-            tsc_string_release(self->line);
+            }
             self->_done = true;
             return;
     }

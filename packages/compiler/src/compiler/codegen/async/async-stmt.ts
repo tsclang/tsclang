@@ -131,10 +131,15 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           lines.push(`${I}${ai.resultCType} ${s.name} = self->_await_${awaitIdx}._result.value;`);
         }
       } else if (ai.resultCType) {
+        // takeFn: the awaitable's _result is not the final value (readLine
+        // folds its _eof flag into opt_String, #331 step B)
+        const rhs = ai.takeFn
+          ? `${ai.takeFn}(&self->_await_${awaitIdx})`
+          : `self->_await_${awaitIdx}._result`;
         if (ctx._selfCtx!.promoted.has(s.name)) {
-          lines.push(`${I}self->${s.name} = self->_await_${awaitIdx}._result;`);
+          lines.push(`${I}self->${s.name} = ${rhs};`);
         } else {
-          lines.push(`${I}${ai.resultCType} ${s.name} = self->_await_${awaitIdx}._result;`);
+          lines.push(`${I}${ai.resultCType} ${s.name} = ${rhs};`);
         }
       }
       // Define var in scope so subsequent expressions can infer its type

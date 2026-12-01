@@ -57,7 +57,7 @@ typedef struct { int32_t port; }                                   TscHttpServer
 | `await net.connect(host, port)` | `tsc_net_connect_async(host, port)` / `tsc_net_connect_poll` | ✓ |
 | `sock.close()` | `tsc_socket_close(&sock)` | ✓ |
 | `await sock.write(data)` | `tsc_socket_write_async(&sock, data)` / `tsc_socket_write_poll` | ✓ |
-| `await sock.readLine()` | `tsc_socket_readline_async(&sock)` / `tsc_socket_readline_poll` | ✓ |
+| `await sock.readLine()` | `tsc_socket_readline_async(&sock)` / `tsc_socket_readline_poll` / `tsc_socket_readline_take` → `opt_String` (null = EOF) | ✓ |
 | `await sock.readAll()` | `tsc_socket_readall_async(&sock)` / `tsc_socket_readall_poll` | ✓ |
 | `new HttpServer(port)` | `tsc_http_server_create(port)` | ✓ |
 | `server.get(path, h)` | `tsc_http_server_get(&s, path, h)` | ✓ |

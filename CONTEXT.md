@@ -515,3 +515,19 @@ Spec: `09-errors/09-errors.md` → «Manual Result handling (assignment)».
 
 - Прогоны фазы 7 (2026-12-02): 02(161) 03(564) 04(134) 05(61) 06(139) 07(49) 08(257) 09(59) 10(86+1s) 11(50) 12(28) 13(205+4s) 14(324+3s) 15(25) 16(50) book(6) = 2198 green / 8 skipped.
 
+
+## 23. #331 — честный async + исполнение ввода (фаза 8 PLAN-IO)
+
+**Шаг A — инкрементальные poll (io.h):** awaitable'ы несут собственный прогресс: init НЕ делает I/O (только malloc/копирование аргументов), poll продвигает передачу ровно одним vtable-вызовом (readLine — 1 байт, readAll — read в хвост + рост x2, writeAll/write_str — один write, pipe — «дописать pending-чанк, иначе read-чанк»; AVR-чанк pipe 64 байта против 4096 desktop). `_done` при EOF/полном переносе. Удалены мёртвые sync-хелперы `_tsc_read_all`/`_tsc_read_line`. **Ограничение (документировано):** poll блокируется до доступности данных на блокирующих транспортах (desktop fds, AVR UART) — кооперативность между чанками, не select/IOCP. Эмиссия C-структур/функций не менялась → корпус не флипал.
+
+**stdin в раннере (унаследовано от #330):** `stdin.txt` в папке кейса → stdin бинарника ([R] desktop only; без файла — /dev/null). Кейсы [F]→[R]: read-all, write-all, write-str (+ expected.out); новые pipe-multiline и pipe-big (16×1025 байт = 4 чанка по 4096 — регресс прогресс-логики pipe). Канонический паттерн [R]-async: `async function main(): Promise<void>` → `while (!_main_sm._done) main_poll(&_main_sm);`.
+
+**Шаг B — readLine EOF `string | null` (opt_String):**
+- **takeFn-механика:** `AwaitInfo.takeFn` — когда пользовательский тип ≠ сырому `_result` (readLine: String + флаг `_eof` → opt_String). async-stmt.ts рендерит `opt_String line = tsc_read_line_take(&self->_await_0);` вместо `._result`. `opt_String {bool has_value; String value;}` — гвард `TSC_OPT_STRING_DEFINED` в io.h И net.h (socket-кейсы не включают io.h). socket.readLine — тот же контракт (`tsc_socket_readline_take`), спека обещала null с #326.
+- **Generic-фиксы opt-narrowing (попутные баги, найдены кейсом):** (а) `if (x == null) A else B` не сужал x в else — `==`/`===`-форма вообще не обрабатывалась (control-flow.ts ловил только `!=`); теперь narrowElseVar — как unknown-narrowing; (б) narrowVar не снимался на границе else → в else-ветке `x != null`-формы рендерился `.value` на пустом optional; (в) narrowed promoted-переменная: dispatch.ts строил `x.value` мимо promoted-механики → `first` без `self->` (undeclared); (г) печать не-narrowed opt_String → числовой fallback с кастом агрегата (невалидный C) → теперь `"data"/"null"` как у opt_string.
+- Реген ok-checked-cast (13-build): `===`-narrow улучшил эмиссию (`tsc_out_i32(result.value)` без каста-обёртки).
+- Кейсы: read-line-eof [R] (hello→eof, оба пути null-check), read-line и socket-readline переведены на канонический `if (line == null) … else console.log(line)`.
+
+**Спека:** 14-stdlib-io.md переписан (vtable Reader/Writer, awaitable-структуры с прогрессом, таблица функций c take, §Poll-семантика фазы 8, ограничения платформ, таблица тестов с видами), 10-async.md — раздел «Await ввода-вывода (std/io) — poll-семантика» (контракт + сгенерированный C + EOF), 14-stdlib-net.md (readline-строка с take/opt_String), 14-stdlib.md (пример null-check).
+
+- Прогоны фазы 8 (2026-12-02): 02(161) 03(564) 04(134) 05(61) 06(139) 07(49) 08(257) 09(59) 10(86+1s) 11(50) 12(28) 13(205+4s) 14(327+3s) 15(25) 16(50) book(6) = 2201 green / 8 skipped (+3 кейса: pipe-multiline, pipe-big, read-line-eof).

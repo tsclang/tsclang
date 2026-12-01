@@ -42,7 +42,10 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
           }
           if (sym2?.ctype?.startsWith('opt_')) {
             ctx._checkMoved(sym2, node, node.name);
-            return `${node.name}.value`;
+            // Promoted async/generator frame field: the value lives at
+            // self->name, the narrow unwraps one level below it
+            const base = ctx._selfCtx?.promoted?.has(node.name) ? `self->${node.name}` : node.name;
+            return `${base}.value`;
           }
         }
         // Function reference (not a func-ptr variable): use mangled name.

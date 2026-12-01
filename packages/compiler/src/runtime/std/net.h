@@ -52,6 +52,14 @@ typedef struct { bool _done; String _result; bool _eof; } TscSocketReadLineAwait
 typedef struct { bool _done; String _result; }            TscSocketReadAllAwaitable;
 typedef struct { bool _done; TscSocket _result; }         TscServerAcceptAwaitable;
 
+/* sock.readLine() shares the std/io readLine contract: string | null,
+ * null = EOF before any byte (#331 step B). Guarded: io.h owns the type
+ * when both headers are included. */
+#ifndef TSC_OPT_STRING_DEFINED
+#define TSC_OPT_STRING_DEFINED
+typedef struct { bool has_value; String value; } opt_String;
+#endif
+
 typedef struct { int32_t _fd; } TscUdpSocket;
 typedef struct { bool _done; }  TscUdpSendAwaitable;
 typedef struct { bool _done; }  TscUdpBindAwaitable;
@@ -158,6 +166,14 @@ static inline TscSocketReadLineAwaitable tsc_socket_readline_async(TscSocket *s)
     return (TscSocketReadLineAwaitable){ ._done = true, ._result = line, ._eof = eof };
 }
 static inline void tsc_socket_readline_poll(TscSocketReadLineAwaitable *a) { a->_done = true; }
+
+/* Extract the readLine result as an optional: null = EOF before any byte. */
+static inline opt_String tsc_socket_readline_take(TscSocketReadLineAwaitable *a) {
+    opt_String o;
+    o.has_value = !a->_eof;
+    o.value = a->_result;
+    return o;
+}
 
 static inline TscSocketReadAllAwaitable tsc_socket_readall_async(TscSocket *s) {
     return (TscSocketReadAllAwaitable){ ._done = true, ._result = _tsc_sock_readall((tsc_sock_t)s->_fd) };

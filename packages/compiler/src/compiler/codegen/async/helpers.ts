@@ -7,6 +7,10 @@ export interface AwaitInfo {
   pollFn?: string;
   initFn?: string;
   resultCType?: string | null;
+  // When the raw _result field is not the final value (readLine: _result is
+  // the String, the user-facing type is opt_String with the _eof flag folded
+  // in) — this runtime fn converts &awaitable → resultCType.
+  takeFn?: string;
   args?: Argument[];
   rawArgs?: string[];
   isResult?: boolean;
@@ -97,8 +101,11 @@ export function _awaitInfoOf(ctx: CodeGenContext, awaitNode: Await): AwaitInfo |
         const _streamFn = _streamProp === 'stdin' ? 'tsc_stdin()' :
                           _streamProp === 'stderr' ? 'tsc_stderr()' : 'tsc_stdout()';
         if (expr.callee.prop === 'readLine') {
+          // string | null: takeFn folds _eof into opt_String (null = EOF
+          // before any byte, #331 step B)
           return { kind: 'io-readline', stateType: 'TscReadLineAwaitable', pollFn: 'tsc_read_line_poll',
-                   initFn: 'tsc_read_line_async', resultCType: 'String', rawArgs: [_streamFn], args: [] };
+                   initFn: 'tsc_read_line_async', resultCType: 'opt_String', takeFn: 'tsc_read_line_take',
+                   rawArgs: [_streamFn], args: [] };
         }
         if (expr.callee.prop === 'write') {
           return { kind: 'io-writestr', stateType: 'TscWriteStrAwaitable', pollFn: 'tsc_write_str_poll',
@@ -120,9 +127,11 @@ export function _awaitInfoOf(ctx: CodeGenContext, awaitNode: Await): AwaitInfo |
         if (_sockCtype === 'TscSocket') {
           const _sp = expr.callee.prop;
           if (_sp === 'readLine') {
+            // string | null — same contract as std/io readLine (#331 step B)
             return { kind: 'net-socket-readline', stateType: 'TscSocketReadLineAwaitable',
                      pollFn: 'tsc_socket_readline_poll', initFn: 'tsc_socket_readline_async',
-                     resultCType: 'String', rawArgs: [`&self->${_sockName}`], args: [] };
+                     resultCType: 'opt_String', takeFn: 'tsc_socket_readline_take',
+                     rawArgs: [`&self->${_sockName}`], args: [] };
           }
           if (_sp === 'write') {
             return { kind: 'net-socket-write', stateType: 'TscSocketWriteAwaitable',

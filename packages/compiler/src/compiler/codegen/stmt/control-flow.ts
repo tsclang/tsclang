@@ -312,8 +312,9 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
         ctx._checkNoBareThrows(node.test);
         const isNullLit = (n: Expression) => (n.kind === 'Literal' && n.litType === 'null') || (n.kind === 'Ident' && n.name === 'null');
         let narrowVar: string | null = null;
+        let narrowElseVar: string | null = null;
         let upgradeReleaseVar: string | null = null;
-        if (node.test.kind === 'Binary' && (node.test.op === '!=' || node.test.op === '!==')) {
+        if (node.test.kind === 'Binary' && (node.test.op === '!=' || node.test.op === '!==' || node.test.op === '==' || node.test.op === '===')) {
           const nullSide = isNullLit(node.test.right) ? 'right' : isNullLit(node.test.left) ? 'left' : null;
           if (nullSide) {
             const optSide = nullSide === 'right' ? node.test.left : node.test.right;
@@ -321,8 +322,14 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
               const sym = ctx.lookup(optSide.name);
               // Pool opt_ref types: don't narrow (member access routed via .value-> in expr/dispatch.ts)
               const isPool = sym?.ctype?.startsWith('opt_ref_') && ctx.classes.get(sym.ctype.slice(8))?._isPool;
-              if (sym?.ctype?.startsWith('opt_') && !isPool) narrowVar = optSide.name;
-              else if (sym?.isArcUpgrade) upgradeReleaseVar = optSide.name;
+              if (sym?.ctype?.startsWith('opt_') && !isPool) {
+                // x != null → x is non-null in the then-block; x == null → x is
+                // non-null in the else-block (mirrors unknown-narrowing, #331)
+                if (node.test.op === '!=' || node.test.op === '!==') narrowVar = optSide.name;
+                else narrowElseVar = optSide.name;
+              } else if (sym?.isArcUpgrade && (node.test.op === '!=' || node.test.op === '!==')) {
+                upgradeReleaseVar = optSide.name;
+              }
             }
           }
         }
@@ -444,6 +451,11 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           ctx._narrowedUnknownVars.delete(unknownNarrowVar);
         }
         if (alt) {
+          // The then-narrow does not hold past the else boundary: in the else
+          // of `x != null` the optional may be empty (and vice versa for
+          // `x == null`, where the else is exactly the non-null side)
+          if (narrowVar) ctx._narrowedVars.delete(narrowVar);
+          if (narrowElseVar) ctx._narrowedVars.add(narrowElseVar);
           // Set up unknown narrowing for else-block
           if (unknownNarrowVar && unknownNarrowInElse) {
             ctx._narrowedVars.add(unknownNarrowVar);
@@ -480,6 +492,7 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             ctx._narrowedVars.delete(unknownNarrowVar);
             ctx._narrowedUnknownVars.delete(unknownNarrowVar);
           }
+          if (narrowElseVar) ctx._narrowedVars.delete(narrowElseVar);
         } else if (hasBraces) {
           p('}');
         }

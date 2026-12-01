@@ -374,6 +374,35 @@ async function bad2(): void {
 }
 ```
 
+### Await ввода-вывода (std/io) — poll-семантика
+
+`await` над std/io (`readLine`, `readAll`, `writeAll`, `write`, `pipe`) использует
+тот же контракт state machine, что и остальной async: `tsc_*_async` готовит
+состояние, `tsc_*_poll` продвигает операцию, `if (!_done) return` возвращает
+управление планировщику.
+
+Отличие от таймеров и сети: **poll инкрементален, но блокирующ**. Один вызов
+poll = один чанк транспорта (для `readLine` — один байт, для `pipe` — один
+read- или write-чанк). Между чанками state machine получает управление —
+кооперативность есть; но ожидание самих данных внутри чанка блокирует поток
+(desktop fds, AVR UART). Неблокирующее мультиплексирование (select/IOCP) —
+будущая работа; на практике это означает: пока `readLine` ждёт строку, другие
+async-функции в том же цикле не крутятся.
+
+```c
+/* сгенерированный C: await process.stdin.readLine() */
+self->_await_0 = tsc_read_line_async(tsc_stdin());   /* init: только malloc буфера */
+tsc_read_line_poll(&self->_await_0);                  /* один байт за вызов */
+if (!self->_await_0._done) return;                    /* ждём следующий poll */
+opt_String line = tsc_read_line_take(&self->_await_0); /* '\n' не включён; null = EOF */
+```
+
+EOF: `readLine` даёт `string | null` — `null`, если EOF наступил до первого
+байта (`tsc_read_line_take` сворачивает флаг `_eof` в optional); `if (line == null)`
+сужает в else-ветке до `String`. Пустая строка из потока — легальное значение,
+отличное от EOF. На AVR EOF нет — UART-чтение блокируется до первого байта.
+Подробности — `14-stdlib-io.md` §Poll-семантика.
+
 ### switch внутри async
 
 `switch` внутри `async`-функции компилируется в `if / else if / else` — **не** в C `switch`. Причина: внешний `switch(self->_state)` уже используется для state machine, и вложенный C `switch` конфликтует с `break`/`continue` внешних циклов.

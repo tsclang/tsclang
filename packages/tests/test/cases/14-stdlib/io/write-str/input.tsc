@@ -1,4 +1,5 @@
 import { process } from "std/io";
-async function run(): void {
+
+async function main(): Promise<void> {
     await process.stdout.write("hello\n");
 }

@@ -30,11 +30,45 @@ typedef struct { size_t (*write)(void *self, const uint8_t *buf, size_t len); } 
 typedef struct { void *self; const Writer_vtable *vtable; } Writer;
 #endif
 
-typedef struct { bool _done; }                            TscPipeAwaitable;
-typedef struct { bool _done; Array_u8 _result; }          TscReadAllAwaitable;
-typedef struct { bool _done; }                            TscWriteAllAwaitable;
-typedef struct { bool _done; String _result; bool _eof; } TscReadLineAwaitable;
-typedef struct { bool _done; }                            TscWriteStrAwaitable;
+/* Awaitables carry their own progress state: init never performs I/O, each
+ * poll moves exactly one vtable call (a read or a write chunk) and flips
+ * _done when the transfer is complete (PLAN-IO phase 8, issue #331).
+ * Note: a poll still BLOCKS until data is available on blocking transports
+ * (desktop fds, AVR UART) — cooperative between chunks, not poll-select. */
+typedef struct {
+    bool _done;
+    Reader _r; Writer _w;
+    size_t _off, _pending;          /* unwritten window in _tmp */
+#ifdef __AVR__
+    uint8_t _tmp[64];               /* AVR stack/RAM budget — keep chunks small */
+#else
+    uint8_t _tmp[4096];
+#endif
+} TscPipeAwaitable;
+typedef struct {
+    bool _done; Array_u8 _result;   /* grows x2 while polling */
+    Reader _r;
+} TscReadAllAwaitable;
+typedef struct {
+    bool _done;
+    Writer _w; const uint8_t *_buf; size_t _len, _pos;
+} TscWriteAllAwaitable;
+typedef struct {
+    bool _done; String _result; bool _eof;   /* _eof: EOF before any byte */
+    Reader _r; char *_acc; size_t _cap, _len;
+} TscReadLineAwaitable;
+typedef struct {
+    bool _done;
+    Writer _w; String _s; size_t _pos;
+} TscWriteStrAwaitable;
+
+/* readLine result contract: string | null — null when the reader hit EOF
+ * before any byte (#331 step B). Same has_value/value layout as opt_T in
+ * runtime.h; the guard lets net.h share the type when io.h was not included. */
+#ifndef TSC_OPT_STRING_DEFINED
+#define TSC_OPT_STRING_DEFINED
+typedef struct { bool has_value; String value; } opt_String;
+#endif
 
 /* -------------------------------------------------------------------------
  * Transport adapters
@@ -163,86 +197,132 @@ static inline void _tsc_write_str_bytes(Writer w, String s) {
     }
 }
 
-static inline Array_u8 _tsc_read_all(Reader r) {
-    size_t cap = 4096, len = 0;
-    uint8_t *buf = (uint8_t *)malloc(cap);
-    if (!buf) return (Array_u8){0};
-    for (;;) {
-        if (len == cap) {
-            cap *= 2;
-            uint8_t *nb = (uint8_t *)realloc(buf, cap);
-            if (!nb) { free(buf); return (Array_u8){0}; }
-            buf = nb;
-        }
-        size_t n = r.vtable->read(r.self, buf + len, cap - len);
-        if (n == 0) break;
-        len += n;
-    }
-    return (Array_u8){ .data = buf, .length = len, .capacity = cap };
-}
-
-static inline String _tsc_read_line(Reader r, bool *eof_out) {
-    size_t cap = 256, len = 0;
-    char *buf = (char *)malloc(cap);
-    if (!buf) { *eof_out = true; return (String){0}; }
-    bool got_eof = false;
-    for (;;) {
-        if (len == cap) {
-            cap *= 2;
-            char *nb = (char *)realloc(buf, cap);
-            if (!nb) { free(buf); *eof_out = true; return (String){0}; }
-            buf = nb;
-        }
-        uint8_t c;
-        size_t n = r.vtable->read(r.self, &c, 1);
-        if (n == 0) { got_eof = true; break; }
-        if (c == '\n') break;
-        buf[len++] = (char)c;
-    }
-    buf[len] = '\0';
-    *eof_out = got_eof && len == 0;
-    return (String){ .data = buf, .length = len, .capacity = cap };
-}
-
 /* -------------------------------------------------------------------------
- * Async variants (sync-over-async — honest polling arrives with PLAN-IO
- * phase 8; the awaited state machine contract stays identical)
+ * Async variants — incremental polling (PLAN-IO phase 8, #331).
+ * init prepares the state and never touches the stream; poll advances the
+ * transfer by exactly one vtable call. On blocking transports (desktop fds,
+ * AVR UART) a poll blocks until its chunk is available — cooperative between
+ * chunks; true non-blocking multiplexing is future work.
  * ------------------------------------------------------------------------- */
 static inline TscPipeAwaitable tsc_pipe_async(Reader r, Writer w) {
-#ifdef __AVR__
-    uint8_t tmp[64];      /* AVR stack is a few hundred bytes — keep chunks small */
-#else
-    uint8_t tmp[4096];
-#endif
-    for (;;) {
-        size_t n = r.vtable->read(r.self, tmp, sizeof(tmp));
-        if (n == 0) break;
-        w.vtable->write(w.self, tmp, n);
-    }
-    return (TscPipeAwaitable){ ._done = true };
+    TscPipeAwaitable a;
+    a._done = false; a._r = r; a._w = w; a._off = 0; a._pending = 0;
+    return a;
 }
-static inline void tsc_pipe_poll(TscPipeAwaitable *a) { a->_done = true; }
+static inline void tsc_pipe_poll(TscPipeAwaitable *a) {
+    if (a->_done) return;
+    if (a->_pending > 0) {                      /* drain the pending chunk first */
+        size_t n = a->_w.vtable->write(a->_w.self, a->_tmp + a->_off, a->_pending);
+        a->_off += n; a->_pending -= n;
+        return;
+    }
+    size_t n = a->_r.vtable->read(a->_r.self, a->_tmp, sizeof(a->_tmp));
+    if (n == 0) { a->_done = true; return; }    /* EOF */
+    a->_off = 0; a->_pending = n;
+}
 
 static inline TscReadAllAwaitable tsc_read_all_async(Reader r) {
-    return (TscReadAllAwaitable){ ._done = true, ._result = _tsc_read_all(r) };
+    TscReadAllAwaitable a;
+    size_t cap = 4096;
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    a._done = (buf == NULL);
+    a._result = buf ? (Array_u8){ .data = buf, .length = 0, .capacity = cap } : (Array_u8){0};
+    a._r = r;
+    return a;
 }
-static inline void tsc_read_all_poll(TscReadAllAwaitable *a) { a->_done = true; }
+static inline void tsc_read_all_poll(TscReadAllAwaitable *a) {
+    if (a->_done) return;
+    if (a->_result.length == a->_result.capacity) {   /* full: grow x2 */
+        size_t cap = a->_result.capacity * 2;
+        uint8_t *nb = (uint8_t *)realloc(a->_result.data, cap);
+        if (!nb) { a->_done = true; return; }         /* OOM: deliver what we have */
+        a->_result.data = nb; a->_result.capacity = cap;
+    }
+    size_t n = a->_r.vtable->read(a->_r.self, a->_result.data + a->_result.length,
+                                  a->_result.capacity - a->_result.length);
+    if (n == 0) { a->_done = true; return; }          /* EOF */
+    a->_result.length += n;
+}
 
 static inline TscWriteAllAwaitable tsc_write_all_async(Writer w, const uint8_t *buf, size_t len) {
-    w.vtable->write(w.self, buf, len);
-    return (TscWriteAllAwaitable){ ._done = true };
+    TscWriteAllAwaitable a;
+    a._done = (len == 0);
+    a._w = w; a._buf = buf; a._len = len; a._pos = 0;
+    return a;
 }
-static inline void tsc_write_all_poll(TscWriteAllAwaitable *a) { a->_done = true; }
+static inline void tsc_write_all_poll(TscWriteAllAwaitable *a) {
+    if (a->_done) return;
+    a->_pos += a->_w.vtable->write(a->_w.self, a->_buf + a->_pos, a->_len - a->_pos);
+    if (a->_pos >= a->_len) a->_done = true;
+}
 
 static inline TscReadLineAwaitable tsc_read_line_async(Reader r) {
-    bool eof = false;
-    String line = _tsc_read_line(r, &eof);
-    return (TscReadLineAwaitable){ ._done = true, ._result = line, ._eof = eof };
+    TscReadLineAwaitable a;
+    size_t cap = 256;
+    char *buf = (char *)malloc(cap);
+    a._done = (buf == NULL);
+    a._result = (String){0};
+    a._eof = (buf == NULL);
+    a._r = r;
+    a._acc = buf; a._cap = buf ? cap : 0; a._len = 0;
+    return a;
 }
-static inline void tsc_read_line_poll(TscReadLineAwaitable *a) { a->_done = true; }
+static inline void tsc_read_line_poll(TscReadLineAwaitable *a) {
+    if (a->_done) return;
+    uint8_t c;
+    size_t n = a->_r.vtable->read(a->_r.self, &c, 1);
+    bool eol = false;
+    if (n == 0) { eol = true; a->_eof = (a->_len == 0); }     /* EOF before any byte */
+    else if (c == '\n') { eol = true; }
+    else if (a->_len + 1 < a->_cap) { a->_acc[a->_len++] = (char)c; }
+    else {                                                     /* full: grow x2 */
+        size_t cap = a->_cap * 2;
+        char *nb = (char *)realloc(a->_acc, cap);
+        if (nb) { a->_acc = nb; a->_cap = cap; a->_acc[a->_len++] = (char)c; }
+        else { eol = true; }                                   /* OOM: deliver what we have */
+    }
+    if (!eol) return;
+    a->_done = true;
+    if (a->_acc) {
+        a->_acc[a->_len] = '\0';
+        a->_result = (String){ .data = a->_acc, .length = a->_len, .capacity = a->_cap };
+    }
+}
+
+/* Extract the readLine result as an optional: null = EOF before any byte.
+ * Call once the awaitable is _done. */
+static inline opt_String tsc_read_line_take(TscReadLineAwaitable *a) {
+    opt_String o;
+    o.has_value = !a->_eof;
+    o.value = a->_result;
+    return o;
+}
 
 static inline TscWriteStrAwaitable tsc_write_str_async(Writer w, String s) {
-    _tsc_write_str_bytes(w, s);
-    return (TscWriteStrAwaitable){ ._done = true };
+    TscWriteStrAwaitable a;
+    a._done = (s.length == 0);
+    a._w = w; a._s = s; a._pos = 0;
+    return a;
 }
-static inline void tsc_write_str_poll(TscWriteStrAwaitable *a) { a->_done = true; }
+static inline void tsc_write_str_poll(TscWriteStrAwaitable *a) {
+    if (a->_done) return;
+    if (a->_s.capacity != 0) {                 /* RAM string: one write call per poll */
+        size_t n = a->_w.vtable->write(a->_w.self,
+            (const uint8_t *)a->_s.data + a->_pos, a->_s.length - a->_pos);
+        a->_pos += n;
+    } else {                                   /* flash-backed (AVR STR_LIT): byte-wise */
+        uint8_t tmp[32];
+        size_t n = 0;
+        while (n < sizeof(tmp) && a->_pos < a->_s.length) {
+            tmp[n++] =
+#ifdef __AVR__
+                pgm_read_byte(&a->_s.data[a->_pos]);
+#else
+                (uint8_t)a->_s.data[a->_pos];
+#endif
+            a->_pos++;
+        }
+        if (n > 0) a->_w.vtable->write(a->_w.self, tmp, n);
+    }
+    if (a->_pos >= a->_s.length) a->_done = true;
+}

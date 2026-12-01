@@ -2,5 +2,9 @@ import { process } from "std/io";
 
 async function main(): Promise<void> {
     const line = await process.stdin.readLine();
-    console.log(line);
+    if (line == null) {
+        console.log("eof");
+    } else {
+        console.log(line);
+    }
 }

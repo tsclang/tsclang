@@ -1,5 +1,6 @@
 import { readAll, process } from "std/io";
-async function run(): void {
+
+async function main(): Promise<void> {
     const data = await readAll(process.stdin);
     console.log(data.length);
 }

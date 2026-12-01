@@ -12,7 +12,7 @@ int main(void) {
     if (!result.has_value) {
         tsc_out_str("overflow\n");
     } else {
-        tsc_out_i32((int32_t)(result.value));
+        tsc_out_i32(result.value);
         tsc_out_ch('\n');
     }
     return 0;

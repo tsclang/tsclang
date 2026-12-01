@@ -332,7 +332,8 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
           pushCall(`${pfx}str(${cexpr}.has_value ? "some" : "null")`);
           return;
         }
-        if (innerIdent === 'string') {
+        if (innerIdent === 'string' || innerIdent === 'String') {
+          // opt_String (readLine result, #331): print the inner string or null
           pushCall(`${pfx}str(${cexpr}.has_value ? ${cexpr}.value.data : "null")`);
           return;
         }
