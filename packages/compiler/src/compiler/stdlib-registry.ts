@@ -250,12 +250,18 @@ export const STDLIB_HANDLERS: Record<string, (ctx: CodeGenContext, node: Import)
         if (!ctx._emittedWriterVtable) {
           ctx._emittedWriterVtable = true;
           ctx._ensureArrayStruct('Array_u8', 'uint8_t');
+          // runtime.h owns the canonical Writer definition (console streams);
+          // this guarded block is the fallback for custom runtimeHeader builds.
+          // Direct typedefs.push: addTop routes plain lines to topLevel, which
+          // renders below typedefs and would split the guard open.
           ctx.typedefs.push('');
-          ctx.addTop('typedef struct {');
-          ctx.addTop('    size_t (*write)(void *self, const uint8_t *buf, size_t len);');
-          ctx.addTop('} Writer_vtable;');
-          ctx.addTop('typedef struct { void *self; const Writer_vtable *vtable; } Writer;');
-          ctx.addTop('');
+          ctx.typedefs.push('#ifndef TSC_WRITER_DEFINED');
+          ctx.typedefs.push('#define TSC_WRITER_DEFINED');
+          ctx.typedefs.push('typedef struct {');
+          ctx.typedefs.push('    size_t (*write)(void *self, const uint8_t *buf, size_t len);');
+          ctx.typedefs.push('} Writer_vtable;');
+          ctx.typedefs.push('typedef struct { void *self; const Writer_vtable *vtable; } Writer;');
+          ctx.typedefs.push('#endif');
         }
         ctx.classes.set('Writer', { isStruct: true, _isVtable: true, _vtableKind: 'Writer',
           fields: [{ name: 'self', ctype: 'void *' }, { name: 'vtable', ctype: 'const Writer_vtable *' }] });

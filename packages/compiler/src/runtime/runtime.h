@@ -4046,3 +4046,174 @@ static void _tsc_uv_idle_cb(uv_idle_t *h) {
 #endif /* TSC_SCHEDULER_LIBUV */
 
 #endif /* TSC_EMBEDDED */
+
+/* -------------------------------------------------------------------------
+ * Console streams: tsc_out / tsc_err family + global Writer sinks
+ * (PLAN-IO.md L2, phase 1; issue #324, epic #323)
+ *
+ * Typed helpers write through two global Writer pointers. Defaults per
+ * compile-time profile:
+ *   desktop & everything else: FILE* stdout/stderr (lazy init: stdout is
+ *     not a constant expression on msvc/mingw)
+ *   TSC_CONSOLE_UART + __AVR__: hardware UART (out and err share the
+ *     single UART; same newline translation as _tsc_uart_putchar)
+ * Retarget at runtime: tsc_console_bind(&w) / tsc_console_bind_err(&w);
+ * NULL restores the profile default.
+ * The codegen fallback emission of Writer (stdlib std/io) uses the same
+ * TSC_WRITER_DEFINED guard, so custom runtimeHeader builds still compile.
+ * ------------------------------------------------------------------------- */
+#ifndef TSC_WRITER_DEFINED
+#define TSC_WRITER_DEFINED
+typedef struct {
+    size_t (*write)(void *self, const uint8_t *buf, size_t len);
+} Writer_vtable;
+typedef struct { void *self; const Writer_vtable *vtable; } Writer;
+#endif
+
+/* --- manual integer -> decimal (no printf dependency, INT*_MIN safe) --- */
+static inline size_t _tsc_fmt_u32(char *buf, uint32_t v) {
+    char tmp[10];
+    size_t n = 0;
+    do { tmp[n++] = (char)('0' + (v % 10u)); v /= 10u; } while (v != 0);
+    for (size_t i = 0; i < n; i++) buf[i] = tmp[n - 1 - i];
+    buf[n] = '\0';
+    return n;
+}
+static inline size_t _tsc_fmt_i32(char *buf, int32_t v) {
+    /* Negate via unsigned accumulation: -(v+1)+1 avoids INT32_MIN UB */
+    uint32_t uv = (v < 0) ? (uint32_t)(-(v + 1)) + 1u : (uint32_t)v;
+    if (v < 0) { buf[0] = '-'; return _tsc_fmt_u32(buf + 1, uv) + 1; }
+    return _tsc_fmt_u32(buf, uv);
+}
+static inline size_t _tsc_fmt_u64(char *buf, uint64_t v) {
+    char tmp[20];
+    size_t n = 0;
+    do { tmp[n++] = (char)('0' + (v % 10u)); v /= 10u; } while (v != 0);
+    for (size_t i = 0; i < n; i++) buf[i] = tmp[n - 1 - i];
+    buf[n] = '\0';
+    return n;
+}
+static inline size_t _tsc_fmt_i64(char *buf, int64_t v) {
+    uint64_t uv = (v < 0) ? (uint64_t)(-(v + 1)) + 1u : (uint64_t)v;
+    if (v < 0) { buf[0] = '-'; return _tsc_fmt_u64(buf + 1, uv) + 1; }
+    return _tsc_fmt_u64(buf, uv);
+}
+
+/* --- default writers + global sinks --- */
+#if defined(TSC_CONSOLE_UART) && defined(__AVR__)
+static size_t _tsc_uart_write(void *self, const uint8_t *buf, size_t len) {
+    (void)self;
+    for (size_t i = 0; i < len; i++) {
+        uint8_t c = buf[i];
+        if (c == (uint8_t)'\n') {
+            while (!(UCSR0A & (1 << UDRE0))) {}
+            UDR0 = (uint8_t)'\r';
+        }
+        while (!(UCSR0A & (1 << UDRE0))) {}
+        UDR0 = c;
+    }
+    return len;
+}
+static const Writer_vtable _tsc_uart_wvtable = { _tsc_uart_write };
+static const Writer _tsc_uart_writer = { NULL, &_tsc_uart_wvtable };
+static const Writer *tsc_console_out = &_tsc_uart_writer;
+static const Writer *tsc_console_err = &_tsc_uart_writer;
+#define _tsc_console_streams_lazy() ((void)0)
+#else
+static size_t _tsc_file_write(void *self, const uint8_t *buf, size_t len) {
+    return fwrite(buf, 1, len, (FILE *)self);
+}
+static const Writer_vtable _tsc_file_wvtable = { _tsc_file_write };
+/* stdout/stderr are not constant expressions on some hosts (msvc, mingw):
+ * default writers are zero-initialized and filled in lazily on first use */
+static Writer _tsc_stdout_writer;
+static Writer _tsc_stderr_writer;
+static const Writer *tsc_console_out = NULL;
+static const Writer *tsc_console_err = NULL;
+static inline void _tsc_console_streams_lazy(void) {
+    if (tsc_console_out == NULL) {
+        _tsc_stdout_writer.self = (void *)stdout;
+        _tsc_stdout_writer.vtable = &_tsc_file_wvtable;
+        tsc_console_out = &_tsc_stdout_writer;
+    }
+    if (tsc_console_err == NULL) {
+        _tsc_stderr_writer.self = (void *)stderr;
+        _tsc_stderr_writer.vtable = &_tsc_file_wvtable;
+        tsc_console_err = &_tsc_stderr_writer;
+    }
+}
+#endif
+
+static inline void _tsc_wout(const void *buf, size_t len) {
+    _tsc_console_streams_lazy();
+    tsc_console_out->vtable->write(tsc_console_out->self, (const uint8_t *)buf, len);
+}
+static inline void _tsc_werr(const void *buf, size_t len) {
+    _tsc_console_streams_lazy();
+    tsc_console_err->vtable->write(tsc_console_err->self, (const uint8_t *)buf, len);
+}
+
+/* --- tsc_out_* / tsc_err_* family --- */
+static inline void tsc_out_str(const char *s) { _tsc_wout(s, strlen(s)); }
+static inline void tsc_out_mem(const uint8_t *buf, size_t len) { _tsc_wout(buf, len); }
+static inline void tsc_out_ch(char c) { _tsc_wout(&c, 1); }
+static inline void tsc_out_bool(bool b) { _tsc_wout(b ? "true" : "false", (size_t)(b ? 4 : 5)); }
+static inline void tsc_out_i32(int32_t v) { char b[12]; _tsc_wout(b, _tsc_fmt_i32(b, v)); }
+static inline void tsc_out_u32(uint32_t v) { char b[11]; _tsc_wout(b, _tsc_fmt_u32(b, v)); }
+static inline void tsc_out_i64(int64_t v) { char b[22]; _tsc_wout(b, _tsc_fmt_i64(b, v)); }
+static inline void tsc_out_u64(uint64_t v) { char b[21]; _tsc_wout(b, _tsc_fmt_u64(b, v)); }
+static inline void tsc_out_f64(double v) {
+    const char *s = tsc_dtoa(v);
+    _tsc_wout(s, strlen(s));
+}
+static inline void tsc_out_dec(int64_t raw, int32_t scale, int32_t decimals) {
+    const char *s = tsc_dec_dtoa(raw, scale, decimals);
+    _tsc_wout(s, strlen(s));
+}
+static inline void tsc_err_str(const char *s) { _tsc_werr(s, strlen(s)); }
+static inline void tsc_err_mem(const uint8_t *buf, size_t len) { _tsc_werr(buf, len); }
+static inline void tsc_err_ch(char c) { _tsc_werr(&c, 1); }
+static inline void tsc_err_bool(bool b) { _tsc_werr(b ? "true" : "false", (size_t)(b ? 4 : 5)); }
+static inline void tsc_err_i32(int32_t v) { char b[12]; _tsc_werr(b, _tsc_fmt_i32(b, v)); }
+static inline void tsc_err_u32(uint32_t v) { char b[11]; _tsc_werr(b, _tsc_fmt_u32(b, v)); }
+static inline void tsc_err_i64(int64_t v) { char b[22]; _tsc_werr(b, _tsc_fmt_i64(b, v)); }
+static inline void tsc_err_u64(uint64_t v) { char b[21]; _tsc_werr(b, _tsc_fmt_u64(b, v)); }
+static inline void tsc_err_f64(double v) {
+    const char *s = tsc_dtoa(v);
+    _tsc_werr(s, strlen(s));
+}
+static inline void tsc_err_dec(int64_t raw, int32_t scale, int32_t decimals) {
+    const char *s = tsc_dec_dtoa(raw, scale, decimals);
+    _tsc_werr(s, strlen(s));
+}
+
+/* --- runtime String values (literals on AVR live in PROGMEM) --- */
+#ifdef __AVR__
+static inline void _tsc_write_string(const Writer *w, String s) {
+    /* Mirrors tsc_print_str: capacity == 0 -> data in PROGMEM.
+     * Chunked so a custom Writer gets reasonable write sizes. */
+    uint8_t chunk[16];
+    size_t n = 0;
+    for (size_t i = 0; i < s.length; i++) {
+        chunk[n++] = (uint8_t)(s.capacity == 0 ? pgm_read_byte(s.data + i) : (uint8_t)s.data[i]);
+        if (n == sizeof(chunk)) { w->vtable->write(w->self, chunk, n); n = 0; }
+    }
+    if (n > 0) w->vtable->write(w->self, chunk, n);
+}
+#else
+static inline void _tsc_write_string(const Writer *w, String s) {
+    w->vtable->write(w->self, (const uint8_t *)s.data, s.length);
+}
+#endif
+static inline void tsc_out_string(String s) { _tsc_console_streams_lazy(); _tsc_write_string(tsc_console_out, s); }
+static inline void tsc_err_string(String s) { _tsc_console_streams_lazy(); _tsc_write_string(tsc_console_err, s); }
+
+/* Retarget console sinks; NULL restores the profile default */
+#if defined(TSC_CONSOLE_UART) && defined(__AVR__)
+static inline void tsc_console_bind(const Writer *w) { tsc_console_out = (w != NULL) ? w : &_tsc_uart_writer; }
+static inline void tsc_console_bind_err(const Writer *w) { tsc_console_err = (w != NULL) ? w : &_tsc_uart_writer; }
+#else
+/* NULL re-triggers lazy default init */
+static inline void tsc_console_bind(const Writer *w) { tsc_console_out = w; }
+static inline void tsc_console_bind_err(const Writer *w) { tsc_console_err = w; }
+#endif

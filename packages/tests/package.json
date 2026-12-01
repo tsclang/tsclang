@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "tsx test/runner.ts",
-    "test:v": "tsx test/runner.ts --verbose"
+    "test:v": "tsx test/runner.ts --verbose",
+    "test:runtime": "tsx test/runtime-smoke.ts"
   },
   "dependencies": {
     "@tsclang/compiler": "workspace:*",

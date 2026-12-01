@@ -11,6 +11,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <math.h>
 
 // No libuv (no POSIX event loop on WASM)
 #define TSC_NO_LIBUV 1
@@ -116,5 +117,116 @@ static inline void tsc_console_time_end(const char *label) {
 // printf → _wasm_log via snprintf buffer
 #define printf(...) do { char _tsc_buf[512]; snprintf(_tsc_buf, sizeof(_tsc_buf), __VA_ARGS__); tsc_wasm_puts(_tsc_buf); } while(0)
 #define fprintf(stream, ...) do { char _tsc_buf[512]; snprintf(_tsc_buf, sizeof(_tsc_buf), __VA_ARGS__); tsc_wasm_puts(_tsc_buf); } while(0)
+
+// -------------------------------------------------------------------------
+// Console streams: tsc_out / tsc_err family + global Writer sinks
+// (PLAN-IO.md L2, phase 1; issue #324, epic #323)
+// wasm has a single output channel (env.log): out and err share it.
+// -------------------------------------------------------------------------
+#ifndef TSC_WRITER_DEFINED
+#define TSC_WRITER_DEFINED
+typedef struct {
+    size_t (*write)(void *self, const uint8_t *buf, size_t len);
+} Writer_vtable;
+typedef struct { void *self; const Writer_vtable *vtable; } Writer;
+#endif
+
+static size_t _tsc_wasm_write(void *self, const uint8_t *buf, size_t len) {
+    (void)self;
+    _wasm_log((const char *)buf, (int32_t)len);
+    return len;
+}
+static const Writer_vtable _tsc_wasm_wvtable = { _tsc_wasm_write };
+static const Writer _tsc_wasm_writer = { NULL, &_tsc_wasm_wvtable };
+static const Writer *tsc_console_out = &_tsc_wasm_writer;
+static const Writer *tsc_console_err = &_tsc_wasm_writer;
+
+// JS-compatible double formatting (same algorithm as runtime.h)
+static inline int tsc_format_double(char *buf, size_t sz, double v) {
+    if (isnan(v)) { size_t n = 3; if (sz <= n) n = sz - 1; memcpy(buf, "NaN", n); buf[n] = '\0'; return (int)n; }
+    if (isinf(v)) {
+        if (v < 0) { size_t n = 9; if (sz <= n) n = sz - 1; memcpy(buf, "-Infinity", n); buf[n] = '\0'; return (int)n; }
+        else       { size_t n = 8; if (sz <= n) n = sz - 1; memcpy(buf, "Infinity", n); buf[n] = '\0'; return (int)n; }
+    }
+    if (v == 0) { buf[0] = '0'; buf[1] = '\0'; return 1; }
+    if (v == (double)(long long)v && fabs(v) < 1e15)
+        return snprintf(buf, sz, "%lld", (long long)v);
+    int n = snprintf(buf, sz, "%.17g", v);
+    for (int prec = 1; prec < 17; prec++) {
+        n = snprintf(buf, sz, "%.*g", prec, v);
+        if (strtod(buf, NULL) == v) break;
+    }
+    char *e = strchr(buf, 'e');
+    if (!e) e = strchr(buf, 'E');
+    if (e) {
+        char *sign_ptr = (e[1] == '+' || e[1] == '-') ? &e[1] : NULL;
+        char *digits = sign_ptr ? sign_ptr + 1 : e + 1;
+        char *first_nonzero = digits;
+        while (*first_nonzero == '0' && *(first_nonzero + 1) != '\0') first_nonzero++;
+        if (first_nonzero != digits) {
+            if (sign_ptr) memmove(sign_ptr + 1, first_nonzero, strlen(first_nonzero) + 1);
+            else          memmove(e + 1, first_nonzero, strlen(first_nonzero) + 1);
+            n = (int)strlen(buf);
+        }
+    }
+    return n;
+}
+
+// Single rotating buffer is enough: every tsc_out_f64 call writes before returning
+static inline const char *tsc_dtoa(double v) {
+    static char buf[32];
+    tsc_format_double(buf, 32, v);
+    return buf;
+}
+static inline const char *tsc_dec_dtoa(int64_t v, int32_t scale, int32_t decimals) {
+    static char buf[32];
+    int neg = v < 0;
+    uint64_t av = neg ? (uint64_t)(-(v + 1)) + 1 : (uint64_t)v;
+    uint64_t ipart = av / (uint64_t)scale;
+    uint64_t fpart = av % (uint64_t)scale;
+    snprintf(buf, 32, "%s%llu.%0*llu", neg ? "-" : "",
+             (unsigned long long)ipart, decimals, (unsigned long long)fpart);
+    return buf;
+}
+
+static inline void _tsc_wout(const void *buf, size_t len) {
+    tsc_console_out->vtable->write(tsc_console_out->self, (const uint8_t *)buf, len);
+}
+static inline void _tsc_werr(const void *buf, size_t len) {
+    tsc_console_err->vtable->write(tsc_console_err->self, (const uint8_t *)buf, len);
+}
+
+static inline void tsc_out_str(const char *s) { _tsc_wout(s, strlen(s)); }
+static inline void tsc_out_mem(const uint8_t *buf, size_t len) { _tsc_wout(buf, len); }
+static inline void tsc_out_string(String s) { _tsc_wout(s.ptr, (size_t)s.len); }
+static inline void tsc_out_ch(char c) { _tsc_wout(&c, 1); }
+static inline void tsc_out_bool(bool b) { _tsc_wout(b ? "true" : "false", (size_t)(b ? 4 : 5)); }
+static inline void tsc_out_i32(int32_t v) { char b[12]; snprintf(b, sizeof(b), "%d", v); _tsc_wout(b, strlen(b)); }
+static inline void tsc_out_u32(uint32_t v) { char b[11]; snprintf(b, sizeof(b), "%u", v); _tsc_wout(b, strlen(b)); }
+static inline void tsc_out_i64(int64_t v) { char b[22]; snprintf(b, sizeof(b), "%lld", (long long)v); _tsc_wout(b, strlen(b)); }
+static inline void tsc_out_u64(uint64_t v) { char b[21]; snprintf(b, sizeof(b), "%llu", (unsigned long long)v); _tsc_wout(b, strlen(b)); }
+static inline void tsc_out_f64(double v) { const char *s = tsc_dtoa(v); _tsc_wout(s, strlen(s)); }
+static inline void tsc_out_dec(int64_t raw, int32_t scale, int32_t decimals) {
+    const char *s = tsc_dec_dtoa(raw, scale, decimals);
+    _tsc_wout(s, strlen(s));
+}
+static inline void tsc_err_str(const char *s) { _tsc_werr(s, strlen(s)); }
+static inline void tsc_err_mem(const uint8_t *buf, size_t len) { _tsc_werr(buf, len); }
+static inline void tsc_err_string(String s) { _tsc_werr(s.ptr, (size_t)s.len); }
+static inline void tsc_err_ch(char c) { _tsc_werr(&c, 1); }
+static inline void tsc_err_bool(bool b) { _tsc_werr(b ? "true" : "false", (size_t)(b ? 4 : 5)); }
+static inline void tsc_err_i32(int32_t v) { char b[12]; snprintf(b, sizeof(b), "%d", v); _tsc_werr(b, strlen(b)); }
+static inline void tsc_err_u32(uint32_t v) { char b[11]; snprintf(b, sizeof(b), "%u", v); _tsc_werr(b, strlen(b)); }
+static inline void tsc_err_i64(int64_t v) { char b[22]; snprintf(b, sizeof(b), "%lld", (long long)v); _tsc_werr(b, strlen(b)); }
+static inline void tsc_err_u64(uint64_t v) { char b[21]; snprintf(b, sizeof(b), "%llu", (unsigned long long)v); _tsc_werr(b, strlen(b)); }
+static inline void tsc_err_f64(double v) { const char *s = tsc_dtoa(v); _tsc_werr(s, strlen(s)); }
+static inline void tsc_err_dec(int64_t raw, int32_t scale, int32_t decimals) {
+    const char *s = tsc_dec_dtoa(raw, scale, decimals);
+    _tsc_werr(s, strlen(s));
+}
+
+// Retarget console sinks; NULL restores the env.log default
+static inline void tsc_console_bind(const Writer *w) { tsc_console_out = (w != NULL) ? w : &_tsc_wasm_writer; }
+static inline void tsc_console_bind_err(const Writer *w) { tsc_console_err = (w != NULL) ? w : &_tsc_wasm_writer; }
 
 #endif /* TSCLANG_RUNTIME_WASM_H */
