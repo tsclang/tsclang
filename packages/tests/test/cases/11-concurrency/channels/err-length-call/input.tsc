@@ -1,0 +1,4 @@
+const ch = new Channel<u8>(4);
+function main(): void {
+    console.log(ch.length());
+}

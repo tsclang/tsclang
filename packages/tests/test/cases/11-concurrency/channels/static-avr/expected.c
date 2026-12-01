@@ -4,7 +4,7 @@ TSC_CHANNEL_DEF(uint8_t, u8)
 typedef struct { TscChannel_u8 *_inner; } Channel_u8;
 
 static uint8_t _tsc_ch_data_u8_0[4];
-static TscChannel_u8 _tsc_ch_ring_u8_0;
+static TscChannel_u8 _tsc_ch_ring_u8_0 = { ._data = _tsc_ch_data_u8_0, ._cap = 4 };
 static inline opt_u8 tsc_channel_try_receive_u8(TscChannel_u8 *ch) {
     opt_u8 _r_;
     _r_.has_value = false;
@@ -15,7 +15,7 @@ static inline opt_u8 tsc_channel_try_receive_u8(TscChannel_u8 *ch) {
 
 int main(void) {
     TSC_INIT();
-    Channel_u8 ch = { ._inner = tsc_channel_init_u8(&_tsc_ch_ring_u8_0, _tsc_ch_data_u8_0, 4) };
+    Channel_u8 ch = { ._inner = &_tsc_ch_ring_u8_0 };
     tsc_channel_try_send_u8(ch._inner, 7);
     tsc_channel_try_send_u8(ch._inner, 9);
     opt_u8 a = tsc_channel_try_receive_u8(ch._inner);

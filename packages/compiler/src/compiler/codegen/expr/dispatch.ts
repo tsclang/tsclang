@@ -679,9 +679,32 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
           const props = resultProps.map(([k, v]) => `.${k} = ${v}`);
           return props.length > 0 ? `{${props.join(', ')}}` : `{}`;
         }
+        // Struct-typed context: scalar field literals must honour the field's
+        // C type — `key: 'a'` in a KeyEvent (char field) is the character
+        // code, not STR_LIT. _expectedType carries the annotation from the
+        // declaration site (vardecl sets it before exprToC(init)).
+        const _litFields = new Map<string, string>();
+        if (ctx._expectedType) {
+          const _expDef = ctx.classes.get(ctx._expectedType);
+          if (_expDef?.fields) {
+            for (const f of _expDef.fields) {
+              if (typeof f !== 'string') {
+                const ft = f.ctype ?? f._ctype ?? (f.typeAnn ? ctx.resolveType(f.typeAnn) : null);
+                if (ft) _litFields.set(f.name, ft);
+              }
+            }
+          }
+        }
         const props = node.props.map((p: ObjLitProp) => {
           if (p.computed) throw ctx.errorCode('E414', node, { detail: "computed object key '[...]' is not supported; use StaticMap or inline the value" });
-          return `.${p.key} = ${ctx.exprToC(p.value!, lines, depth)}`;
+          const _ft = _litFields.get(String(p.key));
+          const _v = p.value!;
+          if ((_ft === 'char' || _ft === 'uint8_t') && _v.kind === 'Literal'
+              && (_v.litType === 'string' || _v.litType === 'char')) {
+            const code = _v.litType === 'string' ? ctx._stringLiteralToByte(_v) : ctx._charCode(_v.value);
+            return `.${p.key} = ${_ft === 'uint8_t' ? code + 'U' : String(code)}`;
+          }
+          return `.${p.key} = ${ctx.exprToC(_v, lines, depth)}`;
         });
         return props.length > 0 ? `{ ${props.join(', ')} }` : `{}`;
       }

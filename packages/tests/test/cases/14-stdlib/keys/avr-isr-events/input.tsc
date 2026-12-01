@@ -1,0 +1,24 @@
+import { KeyEvent, KeyCode } from "std/keys";
+
+// Static channel in BSS — no heap on AVR (embedded channels, #330 step 2).
+const events = new Channel<KeyEvent>(8);
+
+// Matrix keyboard driver: pin-change ISR scans a row and pushes the event.
+// trySend is ISR-safe (no syscalls, no allocation; drops when full).
+@isr("PCINT0")
+function onPinChange(): void {
+    const ev: KeyEvent = { code: KeyCode.KeyA, key: 'a', mods: 0, down: true };
+    events.trySend(ev);
+}
+
+function main(): void {
+    let n: i32 = 0;
+    while (n < 2) {
+        // poll loop — same EventReader semantics as desktop (tryReceive)
+        const ev = events.tryReceive();
+        if (ev != null) {
+            n = n + 1;
+            console.log(ev.code, ev.down);
+        }
+    }
+}

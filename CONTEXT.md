@@ -498,3 +498,20 @@ Spec: `09-errors/09-errors.md` → «Manual Result handling (assignment)».
 - **Кейсы (+3):** nes/read-joy [F] (readJoy1 + PAD_A/PAD_START маски), nes/console-noop [F] (host-gcc smoke TSC_EMBEDDED-веток: tsc_out_str через discard), nes/err-std-nes-desktop [E] E300. CLI-проба: `--platform nes` (НЕ --profile); реген — по-кейсовые папки `.tsclang-tmp/regen/<name>/` (одна папка на всё = перезатирание).
 - Спека: 13-platform-capabilities.md (runtimeHeader-описание + built-in retro-профили, console_uart-строки → Writer-транспорт и честные дефолты retro, posix → NES frame-clock), 14-stdlib.md (retro-дефолты в §Компиляция console, строка std/nes в таблице, раздел ## std/nes), INDEX.md (std/nes).
 - Прогоны фазы 6 (2026-12-01): 02(161) 03(563) 04(134) 05(61) 06(139) 07(49) 08(257) 09(59) 10(86+1s) 11(45) 12(28) 13(205+4s) 14(320+3s) 15(25) 16(50) book(6) = 2188 green / 8 skipped.
+
+## 22. #330 — std/keys: события клавиатуры (фаза 7 PLAN-IO, шаги 1–4 COMPLETE)
+
+**Шаг 1 (3cbf9111) generic Channel\<T\>:** `new Channel<Point>(8)` — ленивый `TSC_CHANNEL_DEF(T, ident)` в typedef-секции (до обёртки `Channel_T`), `tryReceive` нескаляров — генерируемая portable static inline (без GCC statement-expression). RUNTIME_CHANNEL_IDENTS = {i32,i64,f64,bool,u8,KeyEvent} — покрыты runtime.h.
+
+**Шаг 2 (1e08a9e2) embedded static-каналы:** `allocator: "static"` → BSS-массив + кольцо, `tsc_channel_init_T(&ring, data, cap)`; heap-операции create/release на embedded отсутствуют физически. E301 на не-литеральную ёмкость.
+
+**Шаг 3 (b264806f) std/keys:** модель «события ≠ текст» — KeyEvent `{code:u16 HID, key:char ('\0'=непечатаемый — упрощение PLAN-IO char|null), mods:u8 (Ctrl1/Shift2/Alt4/Gui8), down:bool}`, KeyCode ~115 HID Usage ID в runtime.h. Desktop-транспорт `std/keys.h`: `tsc_keys_events()` — ленивый статик-канал(128) + batch-read stdin до EOF → ANSI-декодер (стейт-машина ground/esc/csi/ss3); `tsc_keys_feed(buf,n)` публичен (точка входа embedded UART-транспорта). Кодоген: `keyboard` namespace-символ (`_isKeysNamespace`), setRawMode/events; `events.poll()` → `tsc_event_poll_KeyEvent` (literal tryReceive, без NULL-гарда — `-Waddress`); narrowing `if (ev != null)` → юзер пишет `ev.code` (Ident И Member ветки infer разворачивают narrowed opt). Готчи: (а) KeyEvent/KeyCode регистрируются в classes БЕЗУСЛОВНО при любом импорте std/keys (registry — не scope, юзеру символ не утекает); (б) парсер: `"A"` и `'B'` — оба литералы, двойные кавычки → litType 'string', одинарные → 'char'.
+
+**Шаг 4 (текущий коммит) ISR→Channel→poll + раны:**
+- **ObjLit char-поле:** `{ key: 'a' }` рендерилось `STR_LIT("a")` (нетипизированный exprToC в ObjLit-ветке dispatch.ts) → невалидный C. Фикс: ObjLit строит Map поле→ctype из `ctx._expectedType` (vardecl ставит его перед exprToC(init)), Literal string/char в поле char/uint8_t → числовой код (`97`, u8 с `U`). Кейс 03-types/char-type/struct-lit-char [R].
+- **Static-канал на файл-уровне:** top-level канал, захваченный `@isr`, рендерится `static` → вызов `tsc_channel_init` в статик-инициализаторе = non-constant C error. Фикс: константный инициализатор `{ ._data = …, ._cap = … }` (BSS-нули покрывают _len/_head/_closed), локальные и файл-уровневые декларации одинаково валидны.
+- **E416 на канальные раны:** `ch.length()` (свойство со скобками) и неизвестный метод (`ch.pop()`) молча рендерились в невалидный C (`ch.length` на обёртке без поля) → теперь E416 в канал-ветке calls/concurrency.ts. Кейсы err-length-call, err-unknown-method [E].
+- **Кейс avr-isr-events [F avr]:** @isr("PCINT0") → KeyEvent-литерал → trySend; main — tryReceive + narrowing. Спека: фантомы keyboard.read() в 13-build.md (Spectrum-пример → Channel<KeyEvent>+KeyCode-ключи) и 14-stdlib.md (inputTask → keys.tryReceive) заменены на канонический embedded-паттерн; 11-concurrency — константный инициализатор + E416-строка; 14-stdlib-keys.md — embedded-пример + таблица кейсов.
+
+- Прогоны фазы 7 (2026-12-02): 02(161) 03(564) 04(134) 05(61) 06(139) 07(49) 08(257) 09(59) 10(86+1s) 11(50) 12(28) 13(205+4s) 14(324+3s) 15(25) 16(50) book(6) = 2198 green / 8 skipped.
+

@@ -20,7 +20,7 @@ layout-независимый код клавиши (HID Usage ID — одина
 | Платформа | Транспорт | Наполнение канала |
 |-----------|-----------|-------------------|
 | desktop (os) | `std/keys.h` | `tsc_keys_events()` читает stdin, ANSI-декодер |
-| embedded (AVR, шаг 4 #330) | драйвер юзера | `@isr` + `Channel<KeyEvent>.trySend` |
+| embedded (AVR) | драйвер юзера | `@isr` + `Channel<KeyEvent>.trySend` |
 | wasm / retro | — | E300 на `keyboard.*` |
 
 ## Типы (канонические, в runtime.h)
@@ -103,7 +103,24 @@ events.poll() / .available()            → ✅ везде (это канал)
 ```
 
 На embedded юзер сам создаёт `Channel<KeyEvent>` (static-профиль, BSS) и
-наполняет его из `@isr` — паттерн шага 4 (#330), драйвер матричной клавиатуры.
+наполняет его из `@isr` — паттерн драйвера матричной клавиатуры:
+
+```typescript
+import { KeyEvent, KeyCode } from "std/keys";
+
+const events = new Channel<KeyEvent>(8);   // BSS-кольцо, константный init
+
+@isr("PCINT0")
+function onPinChange(): void {
+    const ev: KeyEvent = { code: KeyCode.KeyA, key: 'a', mods: 0, down: true };
+    events.trySend(ev);                    // ISR-safe
+}
+
+function main(): void {
+    const ev = events.tryReceive();        // opt_KeyEvent
+    if (ev != null) console.log(ev.code, ev.down);
+}
+```
 
 ## Тесты
 
@@ -111,4 +128,5 @@ events.poll() / .available()            → ✅ везде (это канал)
 |------|-----|---------------|
 | `14-stdlib/keys/desktop-events` | [R] + stdin.txt | q/Q/стрелка/Ctrl+C → `code mods` декодером, сужение `ev != null` |
 | `14-stdlib/keys/keycode-match` | [R] + stdin.txt | сравнение с `KeyCode.*`, `ev.key` char-вывод, маска Ctrl |
+| `14-stdlib/keys/avr-isr-events` | [F] avr | ISR→Channel→poll: static BSS-канал, KeyEvent-литерал, trySend/tryReceive |
 | `14-stdlib/keys/err-keyboard-avr` | [E] | `keyboard.setRawMode` на avr → `error[E300]` |

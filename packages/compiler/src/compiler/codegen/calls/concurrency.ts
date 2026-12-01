@@ -230,6 +230,14 @@ export function _dispatchConcurrency(ctx: CodeGenContext, node: Call, lines: str
         if (callee.prop === 'isFull') {
           return `tsc_channel_is_full_${ident}(${inner_name})`;
         }
+        // length/capacity are properties (TS parity): calling them with ()
+        // used to fall through and silently render invalid C (#330)
+        if (callee.prop === 'length' || callee.prop === 'capacity') {
+          throw ctx.errorCode('E416', callee, { detail: `Channel<T>.${callee.prop} is a property, not a method — write '${objName3}.${callee.prop}' without parentheses` });
+        }
+        // Unknown method: without this the callee renders as a raw member
+        // access on the wrapper struct, which never compiles in C (#330)
+        throw ctx.errorCode('E416', callee, { detail: `Channel<T> has no method '${callee.prop}' — available: send, receive, trySend, tryReceive, close, isEmpty, isFull; length and capacity are properties` });
       }
     }
 

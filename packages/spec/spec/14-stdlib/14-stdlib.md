@@ -2008,6 +2008,7 @@ int32_t* HashMap_get(HashMap_string_i32_32* m, const char* key) {
 
 ```typescript
 import { Tasks } from "std/embedded"
+import { KeyEvent } from "std/keys"
 
 @static const tasks = new Tasks<8>()
 
@@ -2026,9 +2027,14 @@ import { Tasks } from "std/embedded"
     }
 }
 
+// Ввод на embedded — паттерн #330: ISR драйвера клавиатуры наполняет
+// Channel<KeyEvent>, задача опрашивает канал (keyboard.* — E300 на AVR)
+const keys = new Channel<KeyEvent>(8)
+
 @static async function inputTask(): Promise<void> {
     while (true) {
-        if (keyboard.available()) handleKey(keyboard.read())
+        const ev = keys.tryReceive()
+        if (ev != null) handleKey(ev.code)
         await sleep(10)
     }
 }

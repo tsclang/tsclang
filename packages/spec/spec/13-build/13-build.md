@@ -1789,6 +1789,7 @@ while (counter_next(&gen)) {
 // declare platform { allocator: "static", async: "none", ram_size: 49152, ... }
 
 import { screen, attr } from "@spectrum/ula"
+import { KeyEvent, KeyCode } from "std/keys"
 
 class Canvas {
     @static readonly pixels: u8[6144]  // 192×256 пикселей
@@ -1807,18 +1808,24 @@ class Canvas {
     }
 }
 
-@static const tools = new Map<u8, Tool>(8)   // ≤8 инструментов, стек-таблица
+@static const tools = new Map<u16, Tool>(8)   // ≤8 инструментов, стек-таблица (ключ — HID-код)
 @static let canvas = new Canvas()
+
+// Ввод на retro/embedded — паттерн #330: драйвер клавиатуры наполняет
+// Channel<KeyEvent> из прерывания (транспортов keyboard.* здесь нет, E300)
+const keys = new Channel<KeyEvent>(8)
 
 function main(): void {
     canvas.clear()
-    tools.set(0x01, new PenTool(canvas))
-    tools.set(0x02, new FillTool(canvas))
+    tools.set(KeyCode.KeyQ, new PenTool(canvas))
+    tools.set(KeyCode.KeyW, new FillTool(canvas))
 
     while (true) {
-        const key = keyboard.read()
-        const tool = tools.get(key)
-        if (tool != null) tool.activate()
+        const ev = keys.tryReceive()
+        if (ev != null) {
+            const tool = tools.get(ev.code)
+            if (tool != null) tool.activate()
+        }
     }
 }
 ```

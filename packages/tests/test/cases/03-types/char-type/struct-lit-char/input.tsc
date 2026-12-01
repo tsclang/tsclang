@@ -1,0 +1,5 @@
+type Pair = { a: char; b: char; n: u8 };
+function main(): void {
+    const p: Pair = { a: 'x', b: "y", n: 65 };
+    console.log(p.a, p.b, p.n);
+}

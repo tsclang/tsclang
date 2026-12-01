@@ -637,8 +637,13 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
             const ring = `_tsc_ch_ring_${ident}_${slot}`;
             const data = `_tsc_ch_data_${ident}_${slot}`;
             ctx.addTop(`static ${innerCtype} ${data}[${cap}];`);
-            ctx.addTop(`static TscChannel_${ident} ${ring};`);
-            p(`${chanType} ${name} = { ._inner = tsc_channel_init_${ident}(&${ring}, ${data}, ${cap}) };`);
+            // Constant initializer: BSS zero-init covers _len/_head/_closed,
+            // so no runtime init call is needed — the declaration stays valid
+            // C at file scope too (a top-level channel captured by an @isr
+            // function is rendered `static`, and C forbids non-constant
+            // static initializer expressions) (#330).
+            ctx.addTop(`static TscChannel_${ident} ${ring} = { ._data = ${data}, ._cap = ${cap} };`);
+            p(`${chanType} ${name} = { ._inner = &${ring} };`);
             ctx.define(name, { ctype: chanType, varKind, _isChannel: true, _channelInner: innerCtype, _channelIdent: ident });
             return;
           }
