@@ -153,7 +153,7 @@ process.argv   // string[] — аргументы командной строк�
 process.env    // env API: .get(key), .has(key) — не Map, итерация недоступна
 ```
 
-На **embedded** targets `process.exit` / `process.argv` / `process.env` — ошибка компилятора (нет OS, нет процесса). Вместо них — `std/serial`, `std/gpio` и др. Исключение — `process.stdin` / `process.stdout` / `process.stderr`: на профилях с `console_uart` (AVR, ARM) они работают как потоки над UART/semihosting (см. ниже).
+На **embedded** targets `process.exit` / `process.argv` / `process.env` — ошибка компилятора (нет OS, нет процесса). Вместо них — `std/hal` (GPIO, UART, SPI, I2C) и `std/avr` (`serialRead` и др.). Исключение — `process.stdin` / `process.stdout` / `process.stderr`: на профилях с `console_uart` (AVR, ARM) они работают как потоки над UART/semihosting (см. ниже).
 
 **Форматирование значений** (`console.log(x)`):
 
@@ -2021,9 +2021,9 @@ import { KeyEvent } from "std/keys"
 
 @static async function blinkTask(): Promise<void> {
     while (true) {
-        GPIO.write(Pin.LED, true)
+        GPIO.write(13, true)   // встроенный LED Uno
         await sleep(500)
-        GPIO.write(Pin.LED, false)
+        GPIO.write(13, false)
         await sleep(500)
     }
 }

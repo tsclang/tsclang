@@ -1623,9 +1623,9 @@ State machine — это C struct. Struct может жить на стеке и
 
 @static async function blink(): Promise<void> {
     while (true) {
-        GPIO.write(Pin.LED, true)
+        GPIO.write(13, true)   // встроенный LED Uno
         await sleep(500)
-        GPIO.write(Pin.LED, false)
+        GPIO.write(13, false)
         await sleep(500)
     }
 }
@@ -1633,7 +1633,7 @@ State machine — это C struct. Struct может жить на стеке и
 @static async function readSensor(): Promise<void> {
     while (true) {
         const val = ADC.read(0)
-        uart.write(val as u8)
+        UART.write(val as u8)
         await sleep(100)
     }
 }
@@ -1855,9 +1855,9 @@ class Process {
 
 @static async function serialMonitor(): Promise<void> {
     while (true) {
-        if (uart.available()) {
-            const b = uart.readByte()
-            uart.writeByte(b)  // echo
+        if (UART.available()) {
+            const b = UART.read()        // opt_u8: null — байта нет
+            if (b != null) UART.write(b) // echo
         }
         await sleep(1)  // yield
     }

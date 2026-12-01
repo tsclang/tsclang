@@ -77,6 +77,7 @@ read(buf) / write(s) (sync)      → ✅ везде, где есть транс�
 |------|------|-----|
 | stdin/stdout/stderr (кодоген) | `test/cases/14-stdlib/io/stdin`, `stdout`, `stderr` | [F] |
 | Reader/Writer vtable | `test/cases/14-stdlib/io/reader-interface`, `writer-interface` | [F] |
+| Reader как параметр (stdin в функцию) | `test/cases/14-stdlib/io/accept-reader` | [R] + stdin.txt |
 | pipe | `test/cases/14-stdlib/io/pipe` | [R] + stdin.txt |
 | pipe многострочный (несколько чанков) | `test/cases/14-stdlib/io/pipe-multiline` | [R] + stdin.txt |
 | pipe 16KB (4 чанка по 4096) | `test/cases/14-stdlib/io/pipe-big` | [R] + stdin.txt |

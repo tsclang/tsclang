@@ -240,10 +240,10 @@
 | **Map\<K,V\>** | Hash map с открытой адресацией; ownership для значений; на embedded — только `new Map<K,V>(N)` с явной ёмкостью (E301 без неё). |
 | **Buffer** | Байтовый буфер фиксированного размера; основа для I/O. |
 | **DataView** | Типизированный чтение/запись в Buffer: `getU32`, `setI16` и т.д. |
-| **process.stdin/stdout/stderr** | Стандартные потоки; только desktop/server. |
+| **process.stdin/stdout/stderr** | Стандартные потоки поверх `Reader`/`Writer` (std/io): desktop/server и профили с `console_uart` (AVR, ARM); retro без UART и wasm — E300 (#327). |
 | **Совместимость с платформами** | Таблица: что доступно на desktop vs embedded. |
 | **Официальные пакеты в реестре (`@tsclang/*`)** | C-wrappers для популярных C-библиотек: sqlite3, openssl, curl, zlib. |
-| **std/io** | Базовые I/O абстракции: `Reader`, `Writer`. |
+| **std/io** | Байтовые потоки: `Reader`/`Writer` vtable, `process.std*`, `pipe`/`readAll`/`writeAll`, `readLine` → `opt_String` (null = EOF), sync `read`/`write`; инкрементальные poll поверх блокирующих транспортов (#326–#331). |
 | **std/keys** | События клавиатуры: `KeyEvent` (HID-код, layout-независимый), `KeyCode`, `keyboard.setRawMode/events`, `EventReader<KeyEvent>` поверх канала; desktop-транспорт = ANSI-декодер stdin (#330). |
 | **std/fs** | Файловая система: read, write, stat, watch. |
 | **std/net** | `fetch` (глобальный); HTTP сервер; TCP/UDP сокеты. |

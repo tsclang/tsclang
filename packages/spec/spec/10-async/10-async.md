@@ -961,7 +961,7 @@ State machine аллоцируется на heap по умолчанию. На `
 // Использование — struct на BSS, не на heap
 const sampler = adcSampler(0)   // _AdcSamplerGen размещается @static
 for (const sample of sampler) {
-    uart.write(sample as u8)
+    UART.write(sample as u8)
     if (sample > 900) break
 }
 ```
@@ -1090,12 +1090,12 @@ static sensorPoll_state _sensorPoll_instance;
 **Паттерн 1: polling loop** — для медленной периферии:
 
 ```typescript
-import { uart } from "std/hal"
+import { UART } from "std/hal"
 
 while (true) {
-    while (uart.available()) {
-        const byte = uart.read()
-        process(byte)
+    while (UART.available()) {
+        const byte = UART.read()   // opt_u8: null — буфер пуст
+        if (byte != null) process(byte)
     }
     doOtherWork()
 }
@@ -1106,6 +1106,7 @@ while (true) {
 ```typescript
 import { Volatile } from "std/embedded"
 import { interruptDisable, interruptEnable } from "std/avr"
+import { UART } from "std/hal"   // UART.read(): opt_u8 — null, если байта нет
 
 // статическая память — не heap, не стек, живёт всё время
 const rxBuf: u8[64] = [0, 0, 0, 0, 0, 0, 0, 0,
@@ -1123,7 +1124,8 @@ const rxTail = new Volatile<u8>(0)   // читает main loop
 function onUartRx(): void {
     const next = (rxHead.read() + 1) as u8
     if (next != rxTail.read()) {   // не переполнен
-        rxBuf[rxHead.read()] = UART.readByte()
+        const b = UART.read()      // RX-флаг поднят — байт в UDR0 уже есть
+        if (b != null) rxBuf[rxHead.read()] = b
         rxHead.write(next)
     }
 }
@@ -1144,15 +1146,21 @@ while (true) {
 
 `Volatile<T>` гарантирует что компилятор не закэширует чтение в регистре — критично для переменных разделяемых ISR и main loop.
 
-**Паттерн 3: DMA + callback** — для bulk transfers (SPI flash, ADC burst):
+**Паттерн 3: bulk transfers (DMA + событие в канале)** — для SPI flash, ADC burst. Callback из ISR сознательно не спекируется (реентерабельность); сигнал завершения — событие в static-канале (#330). Сам DMA-контроллер в `std/hal` ещё **не реализован** — пример показывает целевой паттерн поверх существующих примитивов:
 
 ```typescript
 const dmaBuf: u8[256] = [0, ...]
+const dmaDone = new Channel<bool>(1)   // static BSS, без heap
 
-dma.read(dmaBuf, 256, (buf: Ref<u8[256]>) => {
-    process(buf)
-    // callback вызывается из ISR завершения DMA
-})
+// configureDma(dmaBuf, 256) — платформенный вызов, не реализовано
+
+@isr("DMA_COMPLETE")
+function onDmaDone(): void {
+    dmaDone.trySend(true)   // ISR-safe: без syscalls и аллокации
+}
+
+// main loop:
+if (dmaDone.tryReceive() != null) process(dmaBuf)
 ```
 
 
