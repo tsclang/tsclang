@@ -60,8 +60,10 @@ export function cTypeToIdent(ctx: CodeGenContext, ctype: string) {
 
 /* Channel element types already instantiated in runtime.h (TSC_CHANNEL_DEF +
  * try_receive statement-expression macros). Any other element type gets its
- * TSC_CHANNEL_DEF and try_receive function emitted lazily by codegen. */
-export const RUNTIME_CHANNEL_IDENTS = new Set(['i32', 'i64', 'f64', 'bool']);
+ * TSC_CHANNEL_DEF and try_receive function emitted lazily by codegen.
+ * KeyEvent is canonical there too (#330): the event channel underpins
+ * EventReader on every target, so codegen must not duplicate its DEF. */
+export const RUNTIME_CHANNEL_IDENTS = new Set(['i32', 'i64', 'f64', 'bool', 'KeyEvent']);
 
 export function ctypeToTsName(ctx: CodeGenContext, ctype: string) {
     const m: Record<string, string> = {

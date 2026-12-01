@@ -191,6 +191,32 @@ tsc_channel_release_i32(ch._inner);
 
 **Embedded/static-профиль (без heap):** каналы не аллоцируются — хранилище статическое. `new Channel<T>(cap)` с литеральной положительной ёмкостью компилируется в BSS-массив + `tsc_channel_init_TNAME` (макся `create/release` на embedded отсутствуют — обращение к ним = ошибка компиляции C, а не тихий malloc). Нелитеральная ёмкость на static-профиле — `error[E301]`. Повторное выполнение объявления переинициализирует кольцо (`_len = 0`) — семантика эквивалентна новому каналу. ISR-safe операции (`trySend`/`tryReceive`/`length`/`capacity`/`isEmpty`/`isFull`) доступны на всех платформах.
 
+### EventReader<T> — потребитель канала (#330)
+
+Тонкая обёртка над существующим `Channel<T>` — **не новый механизм**. Кто наполняет канал
+(ISR клавиатуры/UART RX, таймер сканирования геймпада, поток-декодер на desktop) —
+вне читателя; читатель только вычитывает:
+
+```typescript
+const events = keyboard.events()   // EventReader<KeyEvent>, std/keys (#330)
+
+const ev = events.poll()           // T | null — буквально tryReceive()
+if (ev != null) { ... }            // сужение: внутри блока ev — T
+events.available()                 // bool — буквально !isEmpty()
+```
+
+C-output:
+
+```c
+typedef struct { TscChannel_KeyEvent *_inner; } EventReader_KeyEvent;
+opt_KeyEvent ev = tsc_event_poll_KeyEvent(&events);      // poll
+bool has = tsc_event_available_KeyEvent(&events);        // available
+```
+
+Первый инстанцированный тип — `KeyEvent` (канонические `KeyEvent`/`opt_KeyEvent`/канал
+живут в `runtime.h`, universal для всех таргетов: desktop-декодер ANSI и embedded-драйвер
+матрицы наполняют один и тот же канал). Детали API — `14-stdlib/14-stdlib-keys.md`.
+
 ### select
 
 Ждёт первого готового из нескольких каналов. Ровно одно поле результата non-null.
@@ -942,8 +968,9 @@ uv_signal_init(loop, &_sig_hup);  uv_signal_start(&_sig_hup, _onHangup, SIGHUP);
 ```typescript
 function* inputTask(): Generator<void> {
     while (true) {
-        if (keyboard.available()) {
-            handleKey(keyboard.read())
+        const ev = events.poll()          // EventReader<KeyEvent>, #330
+        if (ev != null) {
+            handleKey(ev.code)
         }
         yield
     }

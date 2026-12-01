@@ -7,6 +7,8 @@ export function _dispatchStdLib(ctx: CodeGenContext, node: Call, lines: string[]
     let _r;
     _r = ctx._dispatchStdIo(node, lines, depth);
     if (_r !== null) return _r;
+    _r = _dispatchStdKeys(ctx, node, lines, depth);
+    if (_r !== null) return _r;
     _r = ctx._dispatchStdHal(node, lines, depth);
     if (_r !== null) return _r;
     _r = ctx._dispatchStdBlob(node, lines, depth);
@@ -75,6 +77,47 @@ export function _dispatchStdIo(ctx: CodeGenContext, node: Call, lines: string[],
       }
       const bufName = bufArg?.kind === 'Ident' ? bufArg.name : ctx.exprToC(bufArg, lines, depth);
       return `${_recvC}.vtable->write(${_recvC}.self, ${bufName}.data, ${bufName}.length)`;
+    }
+    return null;
+}
+
+// std/keys (#330): keyboard.setRawMode/events (desktop transport over the
+// canonical KeyEvent channel) + EventReader poll/available.
+export function _dispatchStdKeys(ctx: CodeGenContext, node: Call, lines: string[], depth: number) {
+    const { callee, args } = node;
+    if (!ctx._stdKeysImported || callee.kind !== 'Member') return null;
+    // keyboard.* — desktop-only transport (raw mode, ANSI decode over stdin).
+    // KeyEvent/KeyCode/Channel<KeyEvent> themselves work on every target.
+    if (callee.object?.kind === 'Ident' && ctx.lookup(callee.object.name)?._isKeysNamespace) {
+        if (ctx._cap('os') === false || ctx._isWasmBare()) {
+            throw ctx.errorCode('E300', null, { detail: `'keyboard.${callee.prop}' is not available on ${ctx._targetName} targets` });
+        }
+        if (callee.prop === 'setRawMode') {
+            const onOff = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : 'true';
+            return `tsc_keys_raw_mode(${onOff})`;
+        }
+        if (callee.prop === 'events') {
+            return `tsc_keys_events()`;
+        }
+        return null;
+    }
+    // EventReader_KeyEvent methods: poll() = tryReceive(), available() = !isEmpty().
+    if (callee.object?.kind === 'Ident') {
+        const _erSym = ctx.lookup(callee.object.name);
+        if (_erSym?.ctype === 'EventReader_KeyEvent') {
+            if (callee.prop === 'poll') {
+                // opt_KeyEvent is codegen-owned (same as the channel tryReceive path)
+                if (!ctx._emittedOptStructs.has('opt_KeyEvent')) {
+                    ctx._emittedOptStructs.add('opt_KeyEvent');
+                    ctx.addTop(`typedef struct { bool has_value; KeyEvent value; } opt_KeyEvent;`);
+                    ctx.addTop('');
+                }
+                return `tsc_event_poll_KeyEvent(&${callee.object.name})`;
+            }
+            if (callee.prop === 'available') {
+                return `tsc_event_available_KeyEvent(&${callee.object.name})`;
+            }
+        }
     }
     return null;
 }

@@ -1,0 +1,20 @@
+import { keyboard, KeyCode } from "std/keys";
+
+function main(): void {
+    keyboard.setRawMode(true);
+    const events = keyboard.events();
+    let count: i32 = 0;
+    while (count < 3) {
+        const ev = events.poll();
+        if (ev != null) {
+            count = count + 1;
+            if (ev.code == KeyCode.KeyA) {
+                console.log("KeyA, char:", ev.key);
+            } else if (ev.code == KeyCode.ArrowUp) {
+                console.log("ArrowUp, no char");
+            } else if (ev.code == KeyCode.KeyC && (ev.mods & 1) != 0) {
+                console.log("Ctrl+C");
+            }
+        }
+    }
+}

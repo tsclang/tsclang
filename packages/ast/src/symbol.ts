@@ -71,6 +71,7 @@ export interface SymbolInfo {
   _avrName?: string;
   _isVtable?: boolean;
   _isFsNamespace?: boolean;
+  _isKeysNamespace?: boolean;
 
   // Codegen adds many dynamic properties (throws, channels, async, etc.)
   [key: string]: any;

@@ -673,6 +673,7 @@ class Context {
   _stdTemporalImported!: boolean;
   _stdEmbeddedImported!: boolean;
   _avrSleepModeImported!: boolean;
+  _stdKeysImported!: boolean;
 
   constructor(filename: string, src: string | null = null, opts: CodeGenOptions = {}) {
     this.filename = filename;

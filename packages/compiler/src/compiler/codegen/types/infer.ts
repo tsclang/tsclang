@@ -149,7 +149,14 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
           // Struct member access: p.x where p is a struct type
           const objSym = ctx.lookup(node.object.name);
           if (objSym) {
-            const structDef = (objSym.ctype ? ctx.classes.get(objSym.ctype) : null) ?? (objSym.derefType ? ctx.classes.get(objSym.derefType) : null);
+            // Narrowed opt struct: `ev.code` inside `if (ev != null)` must see
+            // through the opt_ wrapper — the same unwrap the Ident branch above
+            // does for a bare `ev` (#330).
+            let _objCt = objSym.ctype;
+            if (_objCt?.startsWith('opt_') && ctx._narrowedVars?.has(node.object.name)) {
+              _objCt = ctx._arrIdentToCType(_objCt.slice(4));
+            }
+            const structDef = (_objCt ? ctx.classes.get(_objCt) : null) ?? (objSym.derefType ? ctx.classes.get(objSym.derefType) : null);
             if (structDef?.fields) {
               const field = structDef.fields.find((f) => f.name === node.prop);
               if (field?.typeAnn) return ctx.resolveType(field.typeAnn);
@@ -576,6 +583,16 @@ export function _inferMemberCall(ctx: CodeGenContext, node: Call): string | null
         const nsEntry2 = nsSym2._namespaceExports?.[prop];
         if (nsEntry2?.ctype) return nsEntry2.ctype;
       }
+    }
+    // keyboard.events() → EventReader_KeyEvent (std/keys, #330)
+    if (obj.kind === 'Ident' && ctx.lookup(obj.name)?._isKeysNamespace && prop === 'events') {
+      return 'EventReader_KeyEvent';
+    }
+    // EventReader_KeyEvent.poll()/available() (#330): poll is literally the
+    // channel tryReceive — a T|null optional, not a plain value.
+    if (obj.kind === 'Ident' && ctx.lookup(obj.name)?.ctype === 'EventReader_KeyEvent') {
+      if (prop === 'poll') return 'opt_KeyEvent';
+      if (prop === 'available') return 'bool';
     }
     // Weak<T>.upgrade() returns a nullable pointer to T (tsc_weak_upgrade);
     // without this the generic fallback misinfers 'int32_t'

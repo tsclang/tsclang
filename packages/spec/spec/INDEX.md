@@ -244,6 +244,7 @@
 | **Совместимость с платформами** | Таблица: что доступно на desktop vs embedded. |
 | **Официальные пакеты в реестре (`@tsclang/*`)** | C-wrappers для популярных C-библиотек: sqlite3, openssl, curl, zlib. |
 | **std/io** | Базовые I/O абстракции: `Reader`, `Writer`. |
+| **std/keys** | События клавиатуры: `KeyEvent` (HID-код, layout-независимый), `KeyCode`, `keyboard.setRawMode/events`, `EventReader<KeyEvent>` поверх канала; desktop-транспорт = ANSI-декодер stdin (#330). |
 | **std/fs** | Файловая система: read, write, stat, watch. |
 | **std/net** | `fetch` (глобальный); HTTP сервер; TCP/UDP сокеты. |
 | **std/ws** | WebSocket клиент и сервер. |

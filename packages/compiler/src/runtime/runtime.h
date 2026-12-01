@@ -3789,6 +3789,148 @@ static inline bool tsc_thread_done(tsc_thread_t t) {
 #endif /* TSC_EMBEDDED */
 
 /* -------------------------------------------------------------------------
+ * Key events (#330, PLAN-IO ch. 6) - canonical KeyEvent/KeyCode types,
+ * universal across targets. `code` is a layout-independent USB HID Usage ID
+ * (HID Usage Tables, Keyboard/Keypad page 0x07), so the same constant works
+ * on desktop terminals, AVR matrix keyboards and retro gamepads. `key` is the
+ * layout-produced character, '\0' when the key is non-printable. `mods` is a
+ * bitmask: TSC_MOD_CTRL 1, TSC_MOD_SHIFT 2, TSC_MOD_ALT 4, TSC_MOD_GUI 8.
+ * ------------------------------------------------------------------------- */
+#ifndef TSC_KEYEVENT_DEFINED
+#define TSC_KEYEVENT_DEFINED
+typedef struct {
+    uint16_t code; /* KeyCode_* (HID Usage ID) */
+    char     key;  /* printable char by layout; '\0' if none */
+    uint8_t  mods; /* TSC_MOD_* bitmask */
+    bool     down; /* true = pressed, false = released */
+} KeyEvent;
+#endif
+
+#define TSC_MOD_CTRL   1u
+#define TSC_MOD_SHIFT  2u
+#define TSC_MOD_ALT    4u
+#define TSC_MOD_GUI    8u
+
+typedef enum {
+    KeyCode_None            = 0,
+    KeyCode_KeyA            = 4,
+    KeyCode_KeyB            = 5,
+    KeyCode_KeyC            = 6,
+    KeyCode_KeyD            = 7,
+    KeyCode_KeyE            = 8,
+    KeyCode_KeyF            = 9,
+    KeyCode_KeyG            = 10,
+    KeyCode_KeyH            = 11,
+    KeyCode_KeyI            = 12,
+    KeyCode_KeyJ            = 13,
+    KeyCode_KeyK            = 14,
+    KeyCode_KeyL            = 15,
+    KeyCode_KeyM            = 16,
+    KeyCode_KeyN            = 17,
+    KeyCode_KeyO            = 18,
+    KeyCode_KeyP            = 19,
+    KeyCode_KeyQ            = 20,
+    KeyCode_KeyR            = 21,
+    KeyCode_KeyS            = 22,
+    KeyCode_KeyT            = 23,
+    KeyCode_KeyU            = 24,
+    KeyCode_KeyV            = 25,
+    KeyCode_KeyW            = 26,
+    KeyCode_KeyX            = 27,
+    KeyCode_KeyY            = 28,
+    KeyCode_KeyZ            = 29,
+    KeyCode_Digit1          = 30,
+    KeyCode_Digit2          = 31,
+    KeyCode_Digit3          = 32,
+    KeyCode_Digit4          = 33,
+    KeyCode_Digit5          = 34,
+    KeyCode_Digit6          = 35,
+    KeyCode_Digit7          = 36,
+    KeyCode_Digit8          = 37,
+    KeyCode_Digit9          = 38,
+    KeyCode_Digit0          = 39,
+    KeyCode_Enter           = 40,
+    KeyCode_Escape          = 41,
+    KeyCode_Backspace       = 42,
+    KeyCode_Tab             = 43,
+    KeyCode_Space           = 44,
+    KeyCode_Minus           = 45,
+    KeyCode_Equal           = 46,
+    KeyCode_BracketLeft     = 47,
+    KeyCode_BracketRight    = 48,
+    KeyCode_Backslash       = 49,
+    KeyCode_Semicolon       = 51,
+    KeyCode_Quote           = 52,
+    KeyCode_Backquote       = 53,
+    KeyCode_Comma           = 54,
+    KeyCode_Period          = 55,
+    KeyCode_Slash           = 56,
+    KeyCode_CapsLock        = 57,
+    KeyCode_F1              = 58,
+    KeyCode_F2              = 59,
+    KeyCode_F3              = 60,
+    KeyCode_F4              = 61,
+    KeyCode_F5              = 62,
+    KeyCode_F6              = 63,
+    KeyCode_F7              = 64,
+    KeyCode_F8              = 65,
+    KeyCode_F9              = 66,
+    KeyCode_F10             = 67,
+    KeyCode_F11             = 68,
+    KeyCode_F12             = 69,
+    KeyCode_PrintScreen     = 70,
+    KeyCode_ScrollLock      = 71,
+    KeyCode_Pause           = 72,
+    KeyCode_Insert          = 73,
+    KeyCode_Home            = 74,
+    KeyCode_PageUp          = 75,
+    KeyCode_Delete          = 76,
+    KeyCode_End             = 77,
+    KeyCode_PageDown        = 78,
+    KeyCode_ArrowRight      = 79,
+    KeyCode_ArrowLeft       = 80,
+    KeyCode_ArrowDown       = 81,
+    KeyCode_ArrowUp         = 82,
+    KeyCode_NumLock         = 83,
+    KeyCode_NumpadMultiply  = 84,
+    KeyCode_NumpadSubtract  = 85,
+    KeyCode_NumpadAdd       = 86,
+    KeyCode_NumpadEnter     = 87,
+    KeyCode_Numpad1         = 88,
+    KeyCode_Numpad2         = 89,
+    KeyCode_Numpad3         = 90,
+    KeyCode_Numpad4         = 91,
+    KeyCode_Numpad5         = 92,
+    KeyCode_Numpad6         = 93,
+    KeyCode_Numpad7         = 94,
+    KeyCode_Numpad8         = 95,
+    KeyCode_Numpad9         = 96,
+    KeyCode_Numpad0         = 97,
+    KeyCode_NumpadDecimal   = 98,
+    KeyCode_Application     = 100,
+    KeyCode_F13             = 104,
+    KeyCode_F14             = 105,
+    KeyCode_F15             = 106,
+    KeyCode_F16             = 107,
+    KeyCode_F17             = 108,
+    KeyCode_F18             = 109,
+    KeyCode_F19             = 110,
+    KeyCode_F20             = 111,
+    KeyCode_F21             = 112,
+    KeyCode_F22             = 113,
+    KeyCode_F23             = 114,
+    KeyCode_F24             = 115,
+    KeyCode_LeftCtrl        = 224,
+    KeyCode_LeftShift       = 225,
+    KeyCode_LeftAlt         = 226,
+    KeyCode_LeftGui         = 227,
+    KeyCode_RightCtrl       = 228,
+    KeyCode_RightShift      = 229,
+    KeyCode_RightAlt        = 230,
+    KeyCode_RightGui        = 231
+} KeyCode;
+
+/* -------------------------------------------------------------------------
  * Channel runtime - bounded SPSC ring buffer, single-threaded tests only.
  * For multi-threaded use, add mutex guards around send/receive.
  * ------------------------------------------------------------------------- */
@@ -3914,12 +4056,41 @@ TSC_CHANNEL_BODY(int32_t, i32)
 TSC_CHANNEL_BODY(int64_t, i64)
 TSC_CHANNEL_BODY(double,  f64)
 TSC_CHANNEL_BODY(_Bool,   bool)
+/* KeyEvent is canonical too (#330): the event layer is a first-class citizen
+ * on every target (desktop ANSI decode, AVR ISR drivers, retro gamepads),
+ * so its channel is instantiated here like the scalars. Same pattern as i32:
+ * opt_KeyEvent is emitted by codegen at the call site, try_receive is a
+ * macro (GCC statement-expression) resolving opt_KeyEvent at the call site.
+ * Desktop std/keys.h builds its static channel on top of this type. */
+TSC_CHANNEL_BODY(KeyEvent, KeyEvent)
 #ifndef TSC_EMBEDDED
 TSC_CHANNEL_HEAP_OPS(int32_t, i32)
 TSC_CHANNEL_HEAP_OPS(int64_t, i64)
 TSC_CHANNEL_HEAP_OPS(double,  f64)
 TSC_CHANNEL_HEAP_OPS(_Bool,   bool)
+TSC_CHANNEL_HEAP_OPS(KeyEvent, KeyEvent)
 #endif
+
+#define tsc_channel_try_receive_KeyEvent(ch) ({ \
+    TscChannel_KeyEvent *_c_ = (ch); \
+    opt_KeyEvent _r_ = {false, {0, '\0', 0, false}}; \
+    if (_c_ && _c_->_len > 0) { _tsc_ch_pop_KeyEvent(_c_, &_r_.value); _r_.has_value = true; } \
+    _r_; \
+})
+
+/* EventReader<T> (#330, PLAN-IO 6.3): a thin wrapper over the existing SPSC
+ * Channel<T>. poll() is literally tryReceive(); whoever fills the channel -
+ * an ISR (keyboard, UART RX), a timer (gamepad scan) or a thread (desktop) -
+ * is outside the reader. Not a new mechanism. */
+typedef struct { TscChannel_KeyEvent *_inner; } EventReader_KeyEvent;
+
+static inline bool tsc_event_available_KeyEvent(EventReader_KeyEvent *er) {
+    return er && er->_inner && !tsc_channel_is_empty_KeyEvent(er->_inner);
+}
+/* No NULL guard: an EventReader only exists as a value returned by whoever
+ * fills the channel, so &reader is always a real object (a `p ? q : 0`
+ * ternary on an address trips -Waddress at every call site). */
+#define tsc_event_poll_KeyEvent(er) tsc_channel_try_receive_KeyEvent((er)->_inner)
 
 /* -------------------------------------------------------------------------
  * Async event loop РІР‚вЂќ simple synchronous stub for desktop targets

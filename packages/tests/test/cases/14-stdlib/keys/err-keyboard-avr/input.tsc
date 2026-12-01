@@ -1,0 +1,5 @@
+import { keyboard } from "std/keys";
+
+function main(): void {
+    keyboard.setRawMode(true);
+}

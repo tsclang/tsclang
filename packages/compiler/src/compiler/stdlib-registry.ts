@@ -83,6 +83,17 @@ export const STDLIB_MODULES: Record<string, StdlibModule> = {
     handler: '_handleStdIo',
   },
 
+  // Keyboard events (#330, PLAN-IO phase 7): KeyEvent/KeyCode/EventReader are
+  // canonical in runtime.h and universal — an AVR matrix driver fills the
+  // same channel from an ISR. The `keyboard` namespace (raw mode + ANSI
+  // decode over stdin) is desktop-only and E300-guarded at the call sites,
+  // so the module itself carries no platformCheck.
+  'std/keys': {
+    include: 'std/keys.h',
+    flag: '_stdKeysImported',
+    handler: '_handleStdKeys',
+  },
+
   'std/reactive': {
     include: 'std/reactive.h',
     flag: '_stdReactiveImported',
@@ -152,6 +163,39 @@ const _NES_FUNCS: Record<string, string> = {
 const _NES_CONSTS = [
   'PAD_A', 'PAD_B', 'PAD_SELECT', 'PAD_START',
   'PAD_UP', 'PAD_DOWN', 'PAD_LEFT', 'PAD_RIGHT',
+];
+
+// KeyCode members (#330): USB HID Usage IDs, Keyboard/Keypad page 0x07 —
+// layout-independent physical key codes, mirroring the KeyCode enum in
+// runtime.h one-to-one. [name, value].
+const _KEYCODE_MEMBERS: Array<[string, number]> = [
+  ['None', 0],
+  ['KeyA', 4], ['KeyB', 5], ['KeyC', 6], ['KeyD', 7], ['KeyE', 8], ['KeyF', 9],
+  ['KeyG', 10], ['KeyH', 11], ['KeyI', 12], ['KeyJ', 13], ['KeyK', 14], ['KeyL', 15],
+  ['KeyM', 16], ['KeyN', 17], ['KeyO', 18], ['KeyP', 19], ['KeyQ', 20], ['KeyR', 21],
+  ['KeyS', 22], ['KeyT', 23], ['KeyU', 24], ['KeyV', 25], ['KeyW', 26], ['KeyX', 27],
+  ['KeyY', 28], ['KeyZ', 29],
+  ['Digit1', 30], ['Digit2', 31], ['Digit3', 32], ['Digit4', 33], ['Digit5', 34],
+  ['Digit6', 35], ['Digit7', 36], ['Digit8', 37], ['Digit9', 38], ['Digit0', 39],
+  ['Enter', 40], ['Escape', 41], ['Backspace', 42], ['Tab', 43], ['Space', 44],
+  ['Minus', 45], ['Equal', 46], ['BracketLeft', 47], ['BracketRight', 48], ['Backslash', 49],
+  ['Semicolon', 51], ['Quote', 52], ['Backquote', 53], ['Comma', 54], ['Period', 55], ['Slash', 56],
+  ['CapsLock', 57],
+  ['F1', 58], ['F2', 59], ['F3', 60], ['F4', 61], ['F5', 62], ['F6', 63],
+  ['F7', 64], ['F8', 65], ['F9', 66], ['F10', 67], ['F11', 68], ['F12', 69],
+  ['PrintScreen', 70], ['ScrollLock', 71], ['Pause', 72],
+  ['Insert', 73], ['Home', 74], ['PageUp', 75], ['Delete', 76], ['End', 77], ['PageDown', 78],
+  ['ArrowRight', 79], ['ArrowLeft', 80], ['ArrowDown', 81], ['ArrowUp', 82],
+  ['NumLock', 83], ['NumpadMultiply', 84], ['NumpadSubtract', 85], ['NumpadAdd', 86],
+  ['NumpadEnter', 87],
+  ['Numpad1', 88], ['Numpad2', 89], ['Numpad3', 90], ['Numpad4', 91], ['Numpad5', 92],
+  ['Numpad6', 93], ['Numpad7', 94], ['Numpad8', 95], ['Numpad9', 96], ['Numpad0', 97],
+  ['NumpadDecimal', 98],
+  ['Application', 100],
+  ['F13', 104], ['F14', 105], ['F15', 106], ['F16', 107], ['F17', 108], ['F18', 109],
+  ['F19', 110], ['F20', 111], ['F21', 112], ['F22', 113], ['F23', 114], ['F24', 115],
+  ['LeftCtrl', 224], ['LeftShift', 225], ['LeftAlt', 226], ['LeftGui', 227],
+  ['RightCtrl', 228], ['RightShift', 229], ['RightAlt', 230], ['RightGui', 231],
 ];
 
 export function resolveImportName(source: string, rawName: string | ImportName) {
@@ -308,6 +352,31 @@ export const STDLIB_HANDLERS: Record<string, (ctx: CodeGenContext, node: Import)
         ctx.classes.set('Writer', { isStruct: true, _isVtable: true, _vtableKind: 'Writer',
           fields: [{ name: 'self', ctype: 'void *' }, { name: 'vtable', ctype: 'const Writer_vtable *' }] });
       }
+    }
+  },
+
+  _handleStdKeys(ctx, node) {
+    // Canonical runtime.h types (#330) are registered on ANY std/keys import:
+    // they describe what keyboard.events()/poll() produce, so field/enum
+    // inference must work even when only `keyboard` is imported (the classes
+    // registry is not a scope — no user-visible symbol leaks).
+    ctx.classes.set('KeyEvent', { isStruct: true, _cname: 'KeyEvent',
+      fields: [
+        { name: 'code', ctype: 'uint16_t' },
+        { name: 'key',  ctype: 'char' },
+        { name: 'mods', ctype: 'uint8_t' },
+        { name: 'down', ctype: 'bool' },
+      ] });
+    ctx.classes.set('KeyCode', { isEnum: true, _cname: 'KeyCode',
+      isStringEnum: false, isConst: false, needsToString: false,
+      members: _KEYCODE_MEMBERS.map(([n2, v2]) => ({ name: n2, val: String(v2), numVal: v2 })) });
+    for (const n of (node.names ?? [])) {
+      const nm = typeof n === 'object' ? n.name : n;
+      if (nm === 'keyboard') {
+        ctx.define(nm, { ctype: '__keys_namespace__', _isKeysNamespace: true, varKind: 'const' });
+      }
+      // KeyEvent/KeyCode are type-only — no scope symbol. Unknown names stay
+      // unregistered — using them raises E419 (std/nes rule).
     }
   },
 
