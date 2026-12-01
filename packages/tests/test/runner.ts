@@ -72,11 +72,21 @@ Examples:
 // test-engine module (src/compilers/msys2.ts) — deduplicated here.
 const MSYS2_BASH = msys2Bash();
 
-function run(cmd, args, opts = {}) {
+function run(cmd, args, opts = {}, stdinData) {
   return new Promise(resolve => {
-    const proc = spawn(cmd, args, { ...opts, shell: false });
+    // stdin: 'ignore' by default — a test binary must never inherit the
+    // runner's interactive stdin (io cases would hang); with stdinData it
+    // becomes a pipe fed from the case's stdin.txt (#327).
+    const proc = spawn(cmd, args, {
+      ...opts, shell: false,
+      stdin: stdinData === undefined ? 'ignore' : 'pipe',
+    });
     let stdout = '';
     let stderr = '';
+    if (proc.stdin && stdinData !== undefined) {
+      proc.stdin.on('error', () => {});
+      proc.stdin.end(stdinData);
+    }
     proc.stdout?.on('data', d => { stdout += d; });
     proc.stderr?.on('data', d => { stderr += d; });
     proc.on('error', err => resolve({ code: 1, stdout, stderr: err.message }));
@@ -84,16 +94,23 @@ function run(cmd, args, opts = {}) {
   });
 }
 
-function runShell(script, opts = {}) {
+function runShell(script, opts = {}, stdinData) {
   // Use MSYS2 bash on Windows so Unix shell scripts work
   const sh     = MSYS2_BASH ?? (process.platform === 'win32' ? 'cmd' : 'sh');
   const shArgs = MSYS2_BASH ? bashLoginArgs(script)
     : process.platform === 'win32' ? ['/c', script]
     : ['-c', script];
   return new Promise(resolve => {
-    const proc = spawn(sh, shArgs, { ...opts, shell: false });
+    const proc = spawn(sh, shArgs, {
+      ...opts, shell: false,
+      stdin: stdinData === undefined ? 'ignore' : 'pipe',
+    });
     let stdout = '';
     let stderr = '';
+    if (proc.stdin && stdinData !== undefined) {
+      proc.stdin.on('error', () => {});
+      proc.stdin.end(stdinData);
+    }
     proc.stdout?.on('data', d => { stdout += d; });
     proc.stderr?.on('data', d => { stderr += d; });
     proc.on('error', err => resolve({ code: 1, stdout, stderr: err.message }));
@@ -112,7 +129,10 @@ function normalizeAvrOut(s) {
     if (clean.startsWith('Loaded ') || clean.startsWith('Load HEX ') || clean.startsWith('signal caught')) return false;
     return true;
   });
-  const uart = filtered.map(l => l.replace(/\x1b\[[0-9;]*m/g, '').replace(/\.\.+$/, '').trimEnd()).filter(l => l.length > 0);
+  // simavr renders CR/LF bytes of the UART as literal dots; the console
+  // transport sends CRLF (two dots), a raw stream (std/io) sends LF (one).
+  // Trailing dots are a display artifact, not program output.
+  const uart = filtered.map(l => l.replace(/\x1b\[[0-9;]*m/g, '').replace(/\.+$/, '').trimEnd()).filter(l => l.length > 0);
   return uart.join('\n').trimEnd();
 }
 
@@ -790,9 +810,13 @@ async function compareCOutput(testDir, generatedCPath) {
 }
 
 async function runAndCompare(testDir, binary, runArgs) {
+  // stdin.txt in the case dir feeds the binary's stdin (io cases, #327);
+  // without it stdin is /dev/null (EOF) — never the runner's terminal.
+  const stdinPath = join(testDir, 'stdin.txt');
+  const stdinData = existsSync(stdinPath) ? await readFile(stdinPath, 'utf8') : undefined;
   const runResult = MSYS2_BASH
-    ? await runShell(`"${toMsysPath(binary)}"`)
-    : await run(binary, runArgs);
+    ? await runShell(`"${toMsysPath(binary)}"`, {}, stdinData)
+    : await run(binary, runArgs, {}, stdinData);
   const expectedOut = await readFile(join(testDir, 'expected.out'), 'utf8');
   const actual   = normalizeOut(runResult.stdout);
   const expected = normalizeOut(expectedOut);

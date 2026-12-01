@@ -1,5 +1,6 @@
 import { process } from "std/io";
-async function run(): void {
+
+async function main(): Promise<void> {
     const line = await process.stdin.readLine();
     console.log(line);
 }

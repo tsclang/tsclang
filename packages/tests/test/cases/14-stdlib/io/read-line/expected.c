@@ -2,12 +2,12 @@
 #include "std/io.h"
 
 typedef struct {
-    int32_t _state; int _result; bool _done;
+    int32_t _state; bool _done;
     String line;
     TscReadLineAwaitable _await_0;
-} run_state;
+} main_state;
 
-static void run_poll(run_state *self) {
+static void main_poll(main_state *self) {
     switch (self->_state) {
         case 0:
             self->_await_0 = tsc_read_line_async(tsc_stdin());
@@ -29,5 +29,9 @@ static void run_poll(run_state *self) {
 
 int main(void) {
     TSC_INIT();
+    main_state _main_sm = {0};
+    while (!_main_sm._done) {
+        main_poll(&_main_sm);
+    }
     return 0;
 }

@@ -1,0 +1,4 @@
+import { process } from "std/io";
+
+console.bind(process.stdout);
+console.log("bound-ok");

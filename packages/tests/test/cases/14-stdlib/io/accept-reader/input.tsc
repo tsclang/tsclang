@@ -1,0 +1,8 @@
+import { process, Reader } from "std/io";
+
+function countBytes(r: Reader): i32 {
+    const buf: u8[] = new u8[64];
+    return r.read(buf);
+}
+
+console.log(countBytes(process.stdin));

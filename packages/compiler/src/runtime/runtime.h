@@ -3979,6 +3979,18 @@ typedef struct {
 typedef struct { void *self; const Writer_vtable *vtable; } Writer;
 #endif
 
+/* Reader side of the L0 byte-stream pair (PLAN-IO.md phase 4, issue #327).
+ * Canonical home mirrors Writer: runtime.h owns it, the codegen fallback for
+ * std/io uses the same TSC_READER_DEFINED guard, so custom runtimeHeader
+ * builds still compile. */
+#ifndef TSC_READER_DEFINED
+#define TSC_READER_DEFINED
+typedef struct {
+    size_t (*read)(void *self, uint8_t *buf, size_t len);
+} Reader_vtable;
+typedef struct { void *self; const Reader_vtable *vtable; } Reader;
+#endif
+
 /* --- manual integer -> decimal (no printf dependency, INT*_MIN safe) --- */
 static inline size_t _tsc_fmt_u32(char *buf, uint32_t v) {
     char tmp[10];

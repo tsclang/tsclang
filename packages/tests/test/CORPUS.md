@@ -17,6 +17,8 @@ packages/tests/test/cases/<section>/<feature>/<test-name>/
     expected.error     — ожидаемое сообщение об ошибке (для error-тестов)
     expected.warning   — ожидаемый текст warning'а (опционально)
     expected.no-warning — пустой файл: assert что warning'ов нет (опционально)
+    stdin.txt          — содержимое подаётся в stdin бинарника при запуске [R]
+                         (опционально); без него stdin закрывается сразу — EOF
     input.sh           — shell-сценарий вместо input.tsc: CLI-эндпойнт,
                          stdout сравнивается с expected.out (опционально).
                          Runner подменяет в тексте скрипта слова `tsclang`/`node`
@@ -1767,10 +1769,14 @@ input.tsc:1:
 - [R] `readAll(reader)` → `u8[]`
 - [R] `writeAll(writer, data)` — записывает всё
 - [R] `pipe(reader, writer)` — копирует поток
-- [R] `process.stdin` реализует `Reader`
+- [R] `process.stdin` реализует `Reader` (можно передать в `f(r: Reader)`)
 - [R] `process.stdout` реализует `Writer`
 - [R] `process.stderr` реализует `Writer`
-- [E] `process.stdin` на embedded → ошибка
+- [R] `console.bind(process.stdout)` — ретаргет console на поток
+- [R] `process.stdout.write(s)` без await (sync, statement-позиция)
+- [R] `await process.stdin.readLine()` — чтение строки из stdin (`stdin.txt`)
+- [R] `pipe(process.stdin, process.stdout)` — эхо (`stdin.txt`)
+- [E] `process.stdin` на embedded без UART (nes) → ошибка E300
 
 ### std/fs
 

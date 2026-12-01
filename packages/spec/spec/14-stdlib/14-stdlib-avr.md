@@ -145,6 +145,31 @@ Semihosting требует подключённого отладчика; про
 через `bind`. stdout/stderr FILE-binding на AVR сохранён (PLAN-IO 7.1) — он
 обслуживает пользовательские printf/stdio из libc, а не рантайм.
 
+## std/io на AVR (#327, PLAN-IO фаза 4)
+
+`process.stdin` / `process.stdout` / `process.stderr` на профиле avr — настоящие
+`Reader`/`Writer` (`std/io.h`, те же `TSC_CONSOLE_UART`-ветки, что у console),
+но **raw** — без трансляции `\n` → `\r\n` (это L2-фича console, не потока).
+
+Транспорт: USART0 (`UCSR0A/UDR0`, тот же, что у console и serialWrite).
+Запись: ждать `UDRE0`, писать байт в `UDR0`. Чтение: **блок до первого байта**
+(`RXC0`), затем дренаж готовых байтов без блокировки. На UART нет EOF —
+`readAll`/`pipe` по stdin не завершатся сами; это ожидаемое поведение железа.
+
+| Вызов | AVR | Причина |
+|-------|-----|---------|
+| `process.stdout.write(s)` / `writeAll` | ✅ | стек + flash-литералы через `pgm_read_byte` (`_tsc_write_str_bytes`) |
+| `process.stdin.read(buf)` | ✅ | блок до байта, дренаж (см. выше) |
+| `readAll` / `readLine` по stdin | 🟡 | тянут avr-libc `malloc` (динамический буфер) — на static-аллокаторе недоступны |
+| `pipe(stdin, ...)` | 🟡 | чанк 64 байта (стек AVR — сотни байт); из stdin не завершится (нет EOF) |
+| `await`-формы | ❌ | профиль avr — `async: "none"` (E303); sync-форма — единственная |
+
+Кодоген: sync member-call `w.write(str)` / `process.stdout.write(str)` →
+`_tsc_write_str_bytes(w, s)`; литералы `STR_LIT` на AVR имеют `capacity == 0`
+(flash) — хелпер стримит их побайтно через `pgm_read_byte`.
+
+Retro-таргеты без UART (nes, genesis): `process.std*` — ошибка E300.
+
 ## Тесты
 
 | Тест | Файл | Статус |
@@ -161,4 +186,5 @@ Semihosting требует подключённого отладчика; про
 | interrupts | `test/cases/14-stdlib/avr/interrupts` | ✓ проходит |
 | analog-write | `test/cases/14-stdlib/avr/analog-write` | ✓ проходит |
 | console.log × 5 | `test/cases/14-stdlib/console-avr/*` | ✓ [R] simavr, байт-в-байт |
+| io-stdout-uart | `test/cases/14-stdlib/avr/io-stdout-uart` | ✓ [R] simavr, sync `process.stdout.write` |
 | arm build contract | `test/cases/13-build/platform/build-arm-semihost` | ✓ shim, argv-контракт |

@@ -1,4 +1,5 @@
 import { pipe, process } from "std/io";
-async function run(): void {
+
+async function main(): Promise<void> {
     await pipe(process.stdin, process.stdout);
 }

@@ -132,9 +132,12 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
           return '_argv';
         }
         // process.stdin / process.stdout / process.stderr (std/io)
+        // #327: streams exist wherever a console transport exists — os targets
+        // get fds, console_uart targets (avr/arm) get the UART/semihosting
+        // stream; platforms with no channel at all (nes, genesis, ...) stay E300.
         if (ctx._stdIoImported && node.object.kind === 'Ident' && node.object.name === 'process') {
-          if (ctx._cap('os') === false) {
-            throw ctx.errorCode('E300', null, { detail: `'process.${node.prop}' is not available on embedded targets` });
+          if (ctx._cap('os') === false && !ctx._cap('console_uart')) {
+            throw ctx.errorCode('E300', null, { detail: `'process.${node.prop}' is not available on ${ctx._targetName} targets` });
           }
           if (node.prop === 'stdin')  { ctx._lastSuppressConst = true; return 'tsc_stdin()'; }
           if (node.prop === 'stdout') { ctx._lastSuppressConst = true; return 'tsc_stdout()'; }

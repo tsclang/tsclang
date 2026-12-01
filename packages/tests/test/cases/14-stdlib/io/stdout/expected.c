@@ -3,6 +3,6 @@
 
 int main(void) {
     TSC_INIT();
-    TscWriter writer = tsc_stdout();
+    Writer writer = tsc_stdout();
     return 0;
 }

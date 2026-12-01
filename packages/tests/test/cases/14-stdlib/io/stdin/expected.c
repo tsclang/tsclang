@@ -3,6 +3,6 @@
 
 int main(void) {
     TSC_INIT();
-    TscReader reader = tsc_stdin();
+    Reader reader = tsc_stdin();
     return 0;
 }

@@ -1,0 +1,3 @@
+import { process } from "std/io";
+
+process.stdout.write("io-uart\n");

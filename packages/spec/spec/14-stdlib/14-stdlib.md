@@ -151,7 +151,7 @@ process.argv   // string[] — аргументы командной строк�
 process.env    // env API: .get(key), .has(key) — не Map, итерация недоступна
 ```
 
-На **embedded** targets `process.*` — ошибка компилятора (нет OS, нет процесса). Вместо этого используются `std/serial`, `std/gpio` и др.
+На **embedded** targets `process.exit` / `process.argv` / `process.env` — ошибка компилятора (нет OS, нет процесса). Вместо них — `std/serial`, `std/gpio` и др. Исключение — `process.stdin` / `process.stdout` / `process.stderr`: на профилях с `console_uart` (AVR, ARM) они работают как потоки над UART/semihosting (см. ниже).
 
 **Форматирование значений** (`console.log(x)`):
 
@@ -159,11 +159,13 @@ process.env    // env API: .get(key), .has(key) — не Map, итерация �
 |---------|-------|
 | closure / function | `null`, если `fn == NULL` (zero-value); иначе `[Function]` |
 
-**Компиляция** (PLAN-IO.md L2): `console.*` не использует `printf` — кодген эмитит типизированное семейство `tsc_out_str/_string/_ch/_bool/_i32/_u32/_i64/_u64/_f64/_dec` (для `console.error`/`warn` — зеркальное `tsc_err_*`), которое пишет в глобальный `Writer*`-синк платформы (desktop — stdout/stderr, AVR — UART, wasm — env.log). Соседние литеральные куски мержатся в один вызов; завершающий `\n` вливается в последний литерал. Ретаргет — `tsc_console_bind(_err)(writer)` из кода на TSC недоступен (runtime-API для хоста); stdout байт-в-байт совместим с прежним `printf`-выводом.
+**Компиляция** (PLAN-IO.md L2): `console.*` не использует `printf` — кодген эмитит типизированное семейство `tsc_out_str/_string/_ch/_bool/_i32/_u32/_i64/_u64/_f64/_dec` (для `console.error`/`warn` — зеркальное `tsc_err_*`), которое пишет в глобальный `Writer*`-синк платформы (desktop — stdout/stderr, AVR — UART, wasm — env.log). Соседние литеральные куски мержатся в один вызов; завершающий `\n` вливается в последний литерал. Ретаргет из кода на TSC — `console.bind(writer)` / `console.bindErr(writer)` ( Writer из `std/io`; `null` возвращает дефолтный транспорт платформы); stdout байт-в-байт совместим с прежним `printf`-выводом.
 
 Недоступно на embedded (требует OS):
-- `process.*`
+- `process.argv`, `process.exit`, `process.env`
 - `std/threads`
+
+`process.stdin` / `process.stdout` / `process.stderr` — доступны на профилях с `console_uart` (AVR, ARM); на retro-таргетах без UART (nes, genesis) — ошибка E300.
 
 Только для embedded:
 - `std/sync` — критические секции (`interrupts.disable()`)
@@ -529,15 +531,32 @@ uint32_t tsc_DataView_getU32(DataView* dv, size_t offset, bool little_endian) {
 
 ## process.stdin / stdout / stderr
 
-```typescript
-// stdin — async чтение
-const line = await process.stdin.readLine()   // string | null (null = EOF)
-const all  = await process.stdin.readAll()    // string
+`process.stdin` — настоящий `Reader`, `process.stdout` / `process.stderr` — настоящие `Writer` из `std/io` (PLAN-IO.md фаза 4): их можно передавать в функции, принимающие `Reader`/`Writer`, и в `console.bind`. Транспорт выбирается профилем: desktop — POSIX/Win32 fds 0/1/2; AVR (`console_uart`) — USART0; ARM (`console_uart`) — semihosting. Канал **raw**: без трансляции `\n` → `\r\n` (это L2-фича `console`).
 
-// stdout / stderr — запись
+```typescript
+// await-форма (desktop; требует async-контекст)
+const line = await process.stdin.readLine()   // string | null (null = EOF)
+const all  = await process.stdin.readAll()    // u8[]
+
 await process.stdout.write("hello")
 await process.stderr.write("error\n")
+
+// sync-форма (statement-позиция; на AVR async недоступен — единственная форма)
+process.stdout.write("hello\n")               // -> _tsc_write_str_bytes(...)
+
+// как аргументы
+function countBytes(r: Reader): i32 { const buf = new u8[64]; return r.read(buf); }
+console.log(countBytes(process.stdin));
+console.bind(process.stdout);                 // console.* ретаргетится на stdout
+
+// свободные функции std/io
+await pipe(process.stdin, process.stdout);    // эхо
+await writeAll(w, bytes);
 ```
+
+**AVR-специфика:** `readLine` / `readAll` на AVR тянут `malloc` (динамический буфер) — на static-аллокаторе недоступны; `read(buf)` / `write(s)` — чисто стековые. На AVR нет EOF: UART-чтение блокируется до первого байта, затем отдаёт готовое (см. `14-stdlib-avr.md`).
+
+**Тестирование:** кейс-каталог может содержать `stdin.txt` — его содержимое подаётся в stdin бинарника при запуске (иначе stdin закрывается сразу — EOF).
 
 ## Совместимость с платформами
 
@@ -548,7 +567,7 @@ await process.stderr.write("error\n")
 | `std/libc` | ✅ | ✅ | 🟡 | AVR: без `malloc`/`free` |
 | `std/random` | ✅ | 🟡 | 🟡 | `HardwareRandom` — только на embedded с RNG-периферией |
 | `std/temporal` | ✅ | 🟡 | ✅ | ARM: без wall clock, только monotonic tick |
-| `std/io` | ✅ | ❌ | ❌ | требует heap и OS |
+| `std/io` | ✅ | 🟡 | 🟡 | Reader/Writer + process.std* везде, где есть транспорт; readAll/readLine требуют heap |
 | `std/fs` | ✅ | ❌ | ❌ | требует файловую систему |
 | `std/net` | ✅ | ❌ | ❌ | требует TCP/IP стек |
 | `std/ws` | ✅ | ❌ | ❌ | поверх `std/net` |
@@ -641,27 +660,40 @@ import { sqlite3_open } from "@tsc/sqlite3"
 
 ## std/io
 
-Абстракция потоков — базовые интерфейсы `Reader` и `Writer`. Используются для построения поверх них (файлы, сеть, serial).
+Абстракция потоков — базовые интерфейсы `Reader` и `Writer` (L0 из PLAN-IO.md). Используются для построения поверх них (файлы, сеть, serial).
 
 ```typescript
-import { Reader, Writer, Stream } from "std/io"
+import { Reader, Writer, readAll, writeAll, pipe } from "std/io"
 
 interface Reader {
-    read(buf: Mut<u8[]>): number | null throws IOError   // прочитать в буфер, null = EOF
-    readLine(): string | null throws IOError
-    readAll(): string throws IOError
+    read(buf: u8[]): number        // прочитать в буфер; 0 = EOF
 }
 
 interface Writer {
-    write(data: string): void throws IOError
-    write(data: u8[]): void throws IOError
-    flush(): void throws IOError
+    write(data: string): void
+    write(data: u8[]): void
 }
 
-interface Stream extends Reader, Writer {}
+// свободные функции (await-форма; на AVR недоступны — malloc)
+const bytes = await readAll(reader)      // u8[]
+await writeAll(writer, bytes)            // void
+await pipe(reader, writer)               // void — перекачать до EOF
+
+// await-методы потоков
+const line = await process.stdin.readLine()   // string | null (null = EOF)
+await process.stdout.write("hello")
 ```
 
-`process.stdin` реализует `Reader`, `process.stdout` / `process.stderr` реализуют `Writer`.
+**C-представление** (canonical в `runtime.h`, guard `TSC_READER_DEFINED` / `TSC_WRITER_DEFINED`):
+
+```c
+typedef struct { size_t (*read)(void *self, uint8_t *buf, size_t len); } Reader_vtable;
+typedef struct { void *self; const Reader_vtable *vtable; } Reader;
+typedef struct { size_t (*write)(void *self, const uint8_t *buf, size_t len); } Writer_vtable;
+typedef struct { void *self; const Writer_vtable *vtable; } Writer;
+```
+
+Синхронный member-вызов в statement-позиции (`w.write("s")`, `r.read(buf)`) компилируется в прямой vtable-вызов / `_tsc_write_str_bytes` (корректно обрабатывает flash-литералы AVR). `process.stdin` реализует `Reader`, `process.stdout` / `process.stderr` реализуют `Writer` — теперь это один и тот же тип, а не fd-обёртки.
 
 ## std/fs
 

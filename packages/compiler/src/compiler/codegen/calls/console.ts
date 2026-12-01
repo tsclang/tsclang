@@ -11,6 +11,35 @@ import { escapeCString } from '../expr/literals.js';
 // generated C printf-free (byte streams work on every target) while stdout
 // stays byte-identical with the old printf emission.
 export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[], lines: string[], depth: number) {
+    // console.bind(w) / console.bindErr(w) (#327, PLAN-IO L2 retarget): point
+    // the console at a Writer. process.stdout/stderr bind through the static-
+    // storage accessors (tsc_console_bind keeps the pointer); a named Writer
+    // variable binds by address; null restores the profile default transport.
+    if (method === 'bind' || method === 'bindErr') {
+      const fn = method === 'bind' ? 'tsc_console_bind' : 'tsc_console_bind_err';
+      const arg = args[0]?.expr;
+      if (!arg) {
+        throw ctx.errorCode('E418', null, { detail: `console.${method}() requires a Writer argument` });
+      }
+      if (arg.kind === 'Literal' && arg.litType === 'null') {
+        ctx._lastSuppressConst = true;
+        return `${fn}(NULL)`;
+      }
+      if (arg.kind === 'Member' && arg.object.kind === 'Ident' && arg.object.name === 'process'
+          && (arg.prop === 'stdout' || arg.prop === 'stderr')) {
+        if (!ctx._stdIoImported) {
+          throw ctx.errorCode('E416', null, { detail: `console.${method}(process.${arg.prop}) requires importing process from "std/io"` });
+        }
+        ctx._lastSuppressConst = true;
+        return `${fn}(tsc_${arg.prop}_ptr())`;
+      }
+      const t = ctx.inferType(arg);
+      if (t === 'Writer') {
+        ctx._lastSuppressConst = true;
+        return `${fn}(&(${ctx.exprToC(arg, lines, depth)}))`;
+      }
+      throw ctx.errorCode('E416', null, { detail: `console.${method}() expects a Writer (or process.stdout/process.stderr/null), got '${ctx.ctypeToTsName(t ?? 'unknown')}'` });
+    }
     if (method === 'time') {
       const label = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : 'STR_LIT("default")';
       return `tsc_console_time(${label})`;

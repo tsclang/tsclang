@@ -236,12 +236,18 @@ export const STDLIB_HANDLERS: Record<string, (ctx: CodeGenContext, node: Import)
         if (!ctx._emittedReaderVtable) {
           ctx._emittedReaderVtable = true;
           ctx._ensureArrayStruct('Array_u8', 'uint8_t');
+          // runtime.h owns the canonical Reader definition (#327, mirrors
+          // Writer from #324); this guarded block is the fallback for custom
+          // runtimeHeader builds. std/io.h references Reader_vtable directly
+          // (fd adapters), so the type must exist before the include uses it.
           ctx.typedefs.push('');
-          ctx.addTop('typedef struct {');
-          ctx.addTop('    size_t (*read)(void *self, uint8_t *buf, size_t len);');
-          ctx.addTop('} Reader_vtable;');
-          ctx.addTop('typedef struct { void *self; const Reader_vtable *vtable; } Reader;');
-          ctx.addTop('');
+          ctx.typedefs.push('#ifndef TSC_READER_DEFINED');
+          ctx.typedefs.push('#define TSC_READER_DEFINED');
+          ctx.typedefs.push('typedef struct {');
+          ctx.typedefs.push('    size_t (*read)(void *self, uint8_t *buf, size_t len);');
+          ctx.typedefs.push('} Reader_vtable;');
+          ctx.typedefs.push('typedef struct { void *self; const Reader_vtable *vtable; } Reader;');
+          ctx.typedefs.push('#endif');
         }
         ctx.classes.set('Reader', { isStruct: true, _isVtable: true, _vtableKind: 'Reader',
           fields: [{ name: 'self', ctype: 'void *' }, { name: 'vtable', ctype: 'const Reader_vtable *' }] });

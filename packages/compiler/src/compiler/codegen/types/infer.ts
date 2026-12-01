@@ -75,10 +75,12 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
         return 'int32_t';
       }
       case 'Member': {
-        // process.stdin/stdout/stderr (std/io)
+        // process.stdin/stdout/stderr (std/io) — real Reader/Writer streams
+        // (#327, PLAN-IO phase 4): the same vtable types as std/io, so a
+        // process stream is accepted wherever a Reader/Writer is expected.
         if (ctx._stdIoImported && node.object.kind === 'Ident' && node.object.name === 'process') {
-          if (node.prop === 'stdin') return 'TscReader';
-          if (node.prop === 'stdout' || node.prop === 'stderr') return 'TscWriter';
+          if (node.prop === 'stdin') return 'Reader';
+          if (node.prop === 'stdout' || node.prop === 'stderr') return 'Writer';
         }
         // Math constants are double
         if (node.object.kind === 'Ident' && node.object.name === 'Math') {

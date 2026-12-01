@@ -40,21 +40,41 @@ export function _dispatchStdLib(ctx: CodeGenContext, node: Call, lines: string[]
 
 export function _dispatchStdIo(ctx: CodeGenContext, node: Call, lines: string[], depth: number) {
     const { callee, args } = node;
-    if (ctx._stdIoImported && callee.kind === 'Member' && callee.object.kind === 'Ident') {
+    if (!ctx._stdIoImported || callee.kind !== 'Member') return null;
+    // Resolve the receiver: a local Reader/Writer ident, or the process.std*
+    // members (sync call sites — the awaited variants route through
+    // _awaitInfoOf in async/helpers.ts).
+    let _recvC: string | null = null;
+    let _recvIsWriter = false;
+    if (callee.object.kind === 'Ident') {
       const _ioSym = ctx.lookup(callee.object.name);
-      const _ioName = callee.object.name;
-      const _ioProp = callee.prop;
-      if (_ioSym?.ctype === 'Reader' && _ioProp === 'read') {
-        const bufArg = args[0]?.expr;
-        const bufName = bufArg?.kind === 'Ident' ? bufArg.name : ctx.exprToC(bufArg, lines, depth);
-        ctx._lastHalRead = 'size_t';
-        return `${_ioName}.vtable->read(${_ioName}.self, ${bufName}.data, ${bufName}.length)`;
+      if (_ioSym?.ctype === 'Reader') _recvC = callee.object.name;
+      else if (_ioSym?.ctype === 'Writer') { _recvC = callee.object.name; _recvIsWriter = true; }
+    } else if (callee.object.kind === 'Member' && callee.object.object?.kind === 'Ident' &&
+               callee.object.object.name === 'process') {
+      const _p = callee.object.prop;
+      if (_p === 'stdin') _recvC = 'tsc_stdin()';
+      else if (_p === 'stdout') { _recvC = 'tsc_stdout()'; _recvIsWriter = true; }
+      else if (_p === 'stderr') { _recvC = 'tsc_stderr()'; _recvIsWriter = true; }
+    }
+    if (_recvC === null) return null;
+    if (!_recvIsWriter && callee.prop === 'read') {
+      const bufArg = args[0]?.expr;
+      const bufName = bufArg?.kind === 'Ident' ? bufArg.name : ctx.exprToC(bufArg, lines, depth);
+      ctx._lastHalRead = 'size_t';
+      return `${_recvC}.vtable->read(${_recvC}.self, ${bufName}.data, ${bufName}.length)`;
+    }
+    if (_recvIsWriter && callee.prop === 'write') {
+      const bufArg = args[0]?.expr;
+      // String payload: byte length is not the strlen contract of a raw
+      // vtable->write — flash-backed literals (AVR STR_LIT) must stream
+      // byte-wise via pgm_read_byte, so route through the shared helper.
+      if (ctx.inferType(bufArg) === 'String') {
+        const sArg = bufArg?.kind === 'Ident' ? bufArg.name : ctx.exprToC(bufArg, lines, depth);
+        return `_tsc_write_str_bytes(${_recvC}, ${sArg})`;
       }
-      if (_ioSym?.ctype === 'Writer' && _ioProp === 'write') {
-        const bufArg = args[0]?.expr;
-        const bufName = bufArg?.kind === 'Ident' ? bufArg.name : ctx.exprToC(bufArg, lines, depth);
-        return `${_ioName}.vtable->write(${_ioName}.self, ${bufName}.data, ${bufName}.length)`;
-      }
+      const bufName = bufArg?.kind === 'Ident' ? bufArg.name : ctx.exprToC(bufArg, lines, depth);
+      return `${_recvC}.vtable->write(${_recvC}.self, ${bufName}.data, ${bufName}.length)`;
     }
     return null;
 }
