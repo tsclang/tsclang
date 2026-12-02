@@ -125,6 +125,12 @@ export function visitTypeAlias(ctx: CodeGenContext, node: TypeAlias) {
       throw ctx.errorCode('E400', node, { detail: `type alias name "${name}" must start with uppercase (PascalCase)` });
     }
     const cname = ctx._modulePrefix ? ctx._modulePrefix + name : name;
+    // Generic type alias: type Nullable<T> = T | null
+    // Stored unresolved; monomorphized at every use site with type args.
+    if (node.typeParams?.length) {
+      ctx._genericAliases.set(name, { name, params: node.typeParams, body: typeAnn! });
+      return;
+    }
     // String literal union: type Dir = "north" | "south"
     // → typedef enum + static const char* values[]
     if (ctx.isStringLiteralUnion(typeAnn)) {

@@ -1,0 +1,3 @@
+type Nullable<T> = T | null;
+let a: Nullable<i32> = 42;
+let b: Nullable<i32> = null;

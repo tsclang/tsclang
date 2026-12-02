@@ -467,6 +467,9 @@ class Context {
   _declaredModules!: Map<string, DeclareModuleEntry[]>;
   _extensions!: Map<string, ExtInfo>;
   _typeAliases!: Map<string, string>;
+  _genericAliases!: Map<string, import('./codegen/types/generic-alias.js').GenericAliasInfo>;
+  _genericAliasInstances!: Map<string, string>;
+  _genericAliasInFlight!: Set<string>;
   _pendingOptTypedefs!: Map<string, string>;
   _narrowedVars!: Set<string>;
   _narrowedUnknownVars!: Map<string, string>;
@@ -792,6 +795,9 @@ class Context {
     this._declaredModules = new Map();
     this._extensions = new Map();
     this._typeAliases = new Map();
+    this._genericAliases = new Map();
+    this._genericAliasInstances = new Map();
+    this._genericAliasInFlight = new Set();
     this._pendingOptTypedefs = new Map();
     this._narrowedVars = new Set();
     this._narrowedUnknownVars = new Map();
@@ -1755,6 +1761,7 @@ class Context {
   emitMonoClass(tmpl: ClassDecl, monoName: string, subst: Map<string, string>) { return genericsFns.emitMonoClass(this, tmpl, monoName, subst); }
   computeMonoName(name: string, typeArgs: TypeAnn[]) { return genericsFns.computeMonoName(this, name, typeArgs); }
   ensureMonoClass(name: string, typeArgs: TypeAnn[]) { return genericsFns.ensureMonoClass(this, name, typeArgs); }
+  monoGenericAlias(node: TypeAnn, name: string, typeArgs: TypeAnn[]) { return genericAliasFns.monoGenericAlias(this, node, name, typeArgs); }
 
   // Delegating methods: miscFns
   newToC(node: New, lines: string[], depth: number) { return miscFns.newToC(this, node, lines, depth); }
@@ -1993,6 +2000,7 @@ import * as exprFns from './codegen/expr/index.js';
 import * as miscFns from './codegen/misc/index.js';
 import type { IterMethod } from './codegen/misc/emit-helpers.js';
 import * as genericsFns from './codegen/generics.js';
+import * as genericAliasFns from './codegen/types/generic-alias.js';
 import * as helpers from './codegen/types/helpers.js';
 import * as resolveFns from './codegen/types/resolve.js';
 import * as inferFns from './codegen/types/infer.js';

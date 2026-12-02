@@ -151,6 +151,12 @@ export function resolveType(ctx: CodeGenContext, typeNode: TypeAnn | string | nu
         return baseType; // fallback
       }
 
+      // Generic type alias used with type arguments → monomorphize
+      // (substitute params into the body AST, resolve the instance)
+      if (ctx._genericAliases?.has(name)) {
+        return ctx.monoGenericAlias(typeNode, name, typeArgs ?? []);
+      }
+
       // Transparent type alias (NonNullable, Record, etc.)
       if (ctx._typeAliases?.has(name)) {
         const aliased = ctx._typeAliases.get(name)!;
