@@ -1,0 +1,2 @@
+boolean literal union cannot be mixed with other types
+error[E109]

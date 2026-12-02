@@ -69,6 +69,7 @@
 | **Type Aliases** | `type UserId = i32` (opaque/номинальный) vs `type Point = { ... }` (структурный). |
 | **String Literal Union** | Compile-time only; компилируется в C enum + rodata таблицу строк; явная конверсия в string. |
 | **Boolean Literal Union** | `true \| false` коллапс в `bool`; с `null` — `opt_bool`; строгие подмножества и смешение — error[E109]. |
+| **Numeric Literal Union** | `type N = 1 \| 2` — typedef носителя (дефолт `number`); явный `type N: u8 = …`; E101 носитель, E114 множество; только именованный алиас. |
 | **Utility Types** | Compile-time type operators: Partial, Required, Readonly, NonNullable, Pick, Omit, Record, ReturnType, Parameters, Awaited; правило А+Б для generic functions. |
 
 ### 04 — Ownership и модель памяти ([04-ownership/](./04-ownership/))

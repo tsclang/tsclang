@@ -169,7 +169,12 @@ export function parse(tokens: Token[], filename: string = '<input>', src: string
       return { kind: 'TypeLiteral', litKind: 'string', value: val };
     }
 
-    // Number literal type: 42
+    // Number literal type: 42, or negative: -1 (type Neg = -1 | 1)
+    if (cur().type === TK.MINUS && peek().type === TK.NUMBER) {
+      eat(TK.MINUS);
+      const val = '-' + eat(TK.NUMBER).value;
+      return { kind: 'TypeLiteral', litKind: 'number', value: val };
+    }
     if (cur().type === TK.NUMBER) {
       const val = eat(TK.NUMBER).value;
       return { kind: 'TypeLiteral', litKind: 'number', value: val };
@@ -1032,10 +1037,16 @@ export function parse(tokens: Token[], filename: string = '<input>', src: string
       while (cur().type !== TK.GT) { typeParams.push(eat(TK.IDENT).value); tryEat(TK.COMMA); }
       eat(TK.GT);
     }
+    // Underlying carrier annotation: type Num: u8 = 1 | 2
+    let underlying: TypeAnn | null = null;
+    if (cur().type === TK.COLON) {
+      eat(TK.COLON);
+      underlying = parseTypeSingle();
+    }
     eat(TK.EQ);
     const typeAnn = parseTypeAnnotation();
     eatSemi();
-    return { kind: 'TypeAlias', name, typeParams, typeAnn };
+    return { kind: 'TypeAlias', name, typeParams, underlying, typeAnn };
   }
 
   function parseReturn() {

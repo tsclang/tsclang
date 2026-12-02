@@ -73,6 +73,17 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
           return `${l} ${node.op} ${sym.ctype}_${val}`;
         }
       }
+      // Numeric literal union: member-set check on literal assignment
+      if (sym && node.right?.kind === 'Literal' && node.right.litType === 'number') {
+        const enumDef = ctx.classes.get(sym.ctype!);
+        if (enumDef?.isNumericLiteralUnion) {
+          const val = node.right.value;
+          const members = (enumDef.members as string[] | undefined) ?? [];
+          if (!members.some((m) => Number(m) === Number(val))) {
+            throw ctx.errorCode('E114', node, { value: val, type: sym.ctype! });
+          }
+        }
+      }
     }
     // Weak<T> assignment: w = new Weak<T>(src) → w = tsc_weak_create(src)
     if (node.left.kind === 'Ident' && node.op === '=') {

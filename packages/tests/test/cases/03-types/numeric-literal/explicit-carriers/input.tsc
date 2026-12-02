@@ -1,0 +1,5 @@
+type Small: u8 = 1 | 255;
+type Signed: i16 = -5 | 10;
+
+const a: Small = 255;
+const b: Signed = -5;

@@ -1023,6 +1023,16 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
+        // Numeric literal union: member-set check on literal init (values compare
+        // numerically so 1 matches a 1 member); decl itself is the plain C path below
+        if (enumDef2?.isNumericLiteralUnion && init?.kind === 'Literal' && init.litType === 'number') {
+          const val = init.value;
+          const members = (enumDef2.members as string[] | undefined) ?? [];
+          if (!members.some((m) => Number(m) === Number(val))) {
+            throw ctx.errorCode('E114', null, { value: val, type: ctype });
+          }
+        }
+
         // TypeFixedArray С‚Р–Рў C stack array: int32_t arr[N] = {elems}
         if (typeAnn?.kind === 'TypeFixedArray') {
           const et = ctx.resolveType(typeAnn.element);

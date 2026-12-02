@@ -1,0 +1,4 @@
+type Status = 1 | 2;
+
+let s: Status = 1;
+s = 3;

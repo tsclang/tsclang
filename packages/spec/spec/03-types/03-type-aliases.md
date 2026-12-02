@@ -146,7 +146,60 @@ const f: Flag = null              // const opt_bool f = {false, 0};
 | Строгое подмножество (`type T = true`) | ❌ error[E109]: must include both true and false |
 | Смешение (`true \| 1`, `true \| "a"`) | ❌ error[E109] |
 
-Строгие подмножества (`type T = false` — валидно в TS) не поддержаны: без fit-check-механизма (появится с numeric literal types, #343) они молча пропускали бы невалидные значения. Расширяются вместе с ним.
+Строгие подмножества (`type T = false` — валидно в TS) не поддержаны: для `bool` нет носителя-диапазона, и одноэлементное множество не даёт проверимой семантики — error[E109] остаётся. Для чисел строгие подмножества работают (см. Numeric Literal Union).
+
+
+## Numeric Literal Union
+
+Numeric literal union — **compile-time множество значений** поверх числового носителя. В C это не enum, а `typedef` носителя: значения — настоящие числа носителя, арифметика следует носителю.
+
+```typescript
+// Неявный носитель = number (defaultNumber профиля: desktop f64, AVR/NES i16)
+type Status = 1 | 2;              // ≡ type Status: number = 1 | 2
+
+// Явный носитель (П3-дивергенция из TS: синтаксис type N: T)
+type Small: u8 = 1 | 255;         // typedef uint8_t Small;
+type Signed: i16 = -5 | 10;       // отрицательные литералы разрешены
+type Half: f32 = 0.5 | 1.5;       // дробные литералы разрешены
+type Price: d8 = 10.5 | 99.9;     // decimal
+
+const s: Status = 1;              // const Status s = 1;
+let t: Status = 2;
+t = 3;                            // ошибка E114: "3" не входит в Status
+const a: Small = 255;             // ok — 255 входит и влезает в u8
+const n = s + 1;                  // const double n = s + 1; — арифметика носителя
+```
+
+**Носители:** `number`, `i8`..`i64`, `u8`..`u64`, `f32`, `f64`, `d8`..`d64`, `usize`, `isize`. Носитель обязан быть числовым (`type W: string = 1 | 2` — error[E109]).
+
+**Проверки:**
+
+| Проверка | Код | Пример |
+|---|---|---|
+| Литерал вне носителя | error[E101] | `type Big: u8 = 1 \| 300` — 300 переполняет u8 |
+| Дробный литерал в целом носителе | error[E101] | `type X: u8 = 0.5 \| 1` |
+| Значение вне множества (объявление) | error[E114] | `const s: Status = 3` |
+| Значение вне множества (присваивание) | error[E114] | `s = 3` |
+| Смешение с другими типами (и `null`) | error[E109] | `type M = 1 \| true`, `type N = 1 \| null` |
+| Нечисловой носитель | error[E109] | `type W: string = 1 \| 2` |
+| Inline union без имени алиаса | error[E109] | `const x: 1 \| 2 = 1` — множеству нужно имя для E114-трекинга |
+| Non-nullable runtime union | error[E109] | `type U = i32 \| f64` — используйте literal union, `T \| null` или interface |
+
+Члены сравниваются **числово**: `1` матчится с членом `1.0`.
+
+**Печать:** numeric literal union (и любой scalar alias `type UserId = i32`) печатается как его носитель — `console.log(id)` → `tsc_out_i32(id)`.
+
+**Где разрешён numeric literal union:**
+
+| Позиция | Статус |
+|---|---|
+| `type` alias с именем | ✅ единственная позиция |
+| Прямая аннотация `let x: 1 \| 2` | ❌ error[E109] — нет имени для множества |
+| `T \| null` (nullable) | ❌ error[E109] — пока не поддержано (будущее расширение) |
+| Арифметика | ✅ результат — носитель (number/u8/…) |
+
+**Дивергенция из TS (П3):** TS вывел бы минимальный вмещающий тип литералов и допускает inline-аннотации. TSClang выбирает предсказуемый явный носитель (дефолт `number`), потому что смена множества не должна молча менять C-тип на bare metal, а inline-объединения без имени не обеспечивают проверку множества. Синтаксис `type N: T = …` — заготовка под будущий enum-underlying (`enum Color: u8`).
+
 
 
 ## Utility Types

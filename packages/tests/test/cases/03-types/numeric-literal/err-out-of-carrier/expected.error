@@ -1,0 +1,2 @@
+literal 300 overflows u8
+error[E101]

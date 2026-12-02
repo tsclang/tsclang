@@ -1,0 +1,2 @@
+non-nullable runtime union is not supported
+error[E109]

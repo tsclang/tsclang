@@ -1,0 +1,4 @@
+type Half: f32 = 0.5 | 1.5;
+
+const a: Half = 0.5;
+const b: Half = 1.5;

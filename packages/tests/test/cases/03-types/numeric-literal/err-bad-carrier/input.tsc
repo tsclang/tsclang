@@ -1,0 +1,1 @@
+type Words: string = 1 | 2;

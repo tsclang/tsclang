@@ -220,6 +220,11 @@ export function resolveType(ctx: CodeGenContext, typeNode: TypeAnn | string | nu
       throw ctx.errorCode('E109', null, { detail: 'boolean literal union must include both true and false' });
     }
 
+    // Numeric literal in type position: member-set tracking (E114) requires a named alias
+    if (typeNode.kind === 'TypeLiteral' && typeNode.litKind === 'number') {
+      throw ctx.errorCode('E109', null, { detail: 'numeric literal union must be declared as a named type alias: type Num = 1 | 2 (or type Num: u8 = 1 | 2)' });
+    }
+
     if (typeNode.kind === 'TypeUnion') {
       // T | null → opt_T
       const allLeaves = ctx.flattenUnion(typeNode);
@@ -263,6 +268,15 @@ export function resolveType(ctx: CodeGenContext, typeNode: TypeAnn | string | nu
           ctx.addTop(`typedef struct { bool has_value; bool value; } ${optName};`);
         }
         return optName;
+      }
+      // Numeric literal union: only via a named alias — inline unions have no
+      // member-set tracking, so an out-of-set value would silently pass
+      const numLits = nonNull.filter((t: TypeAnn) => t.kind === 'TypeLiteral' && t.litKind === 'number');
+      if (numLits.length > 0) {
+        if (numLits.length !== nonNull.length) {
+          throw ctx.errorCode('E109', null, { detail: 'numeric literal union cannot be mixed with other types (including null)' });
+        }
+        throw ctx.errorCode('E109', null, { detail: 'numeric literal union must be declared as a named type alias: type Num = 1 | 2 (or type Num: u8 = 1 | 2)' });
       }
       return 'void *';
     }

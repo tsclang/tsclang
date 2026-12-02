@@ -320,6 +320,8 @@ export interface TypeAlias extends BaseNode {
   kind: 'TypeAlias';
   name: string;
   typeParams?: string[];
+  // Underlying carrier annotation: type Num: u8 = 1 | 2 (numeric literal unions)
+  underlying?: TypeAnn | null;
   typeAnn: TypeAnn;
 }
 

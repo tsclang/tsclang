@@ -159,6 +159,7 @@ export interface ClassMeta {
   isConst?: boolean;
   isStringEnum?: boolean;
   isStringLiteralUnion?: boolean;
+  isNumericLiteralUnion?: boolean;
   isKeyOf?: boolean;
   readonly?: boolean;
   needsToString?: boolean;

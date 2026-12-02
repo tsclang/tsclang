@@ -1,5 +1,5 @@
 import type { CodeGenContext } from '../../codegen.js';
-import type { Interface, TypeAlias, TypeAnn, MethodSig, PropSig, TypeUnion, TypeLiteral, ObjectField, Param, TypeRef, TypeTuple } from '@tsclang/ast';
+import type { Interface, TypeAlias, TypeAnn, MethodSig, PropSig, TypeUnion, TypeLiteral, ObjectField, Param, TypeRef, TypeTuple, Literal } from '@tsclang/ast';
 
 export interface StructField {
   name: string;
@@ -42,6 +42,29 @@ function _emitStructType(
 }
 
 // types-alias.ts
+
+// Numeric literal carriers accepted in `type N: T = 1 | 2` (P3 divergence from TS)
+const NUMERIC_CARRIERS = new Set([
+  'number', 'i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64',
+  'f32', 'f64', 'd8', 'd16', 'd32', 'd64', 'usize', 'isize',
+]);
+
+// Integer C carriers: fractional literals would silently truncate in these
+const INTEGER_CARRIERS = new Set([
+  'int8_t', 'int16_t', 'int32_t', 'int64_t',
+  'uint8_t', 'uint16_t', 'uint32_t', 'uint64_t',
+  'size_t', 'ptrdiff_t',
+]);
+
+function _isNumericLit(t: TypeAnn): boolean {
+  return t.kind === 'TypeLiteral' && t.litKind === 'number';
+}
+
+function _hasNumericLit(t: TypeAnn): boolean {
+  if (t.kind === 'TypeUnion') return t.types.some(_hasNumericLit);
+  return _isNumericLit(t);
+}
+
 export function visitInterface(ctx: CodeGenContext, node: Interface) {
     const { name, members } = node;
     if (name.length > 0 && name[0] >= 'a' && name[0] <= 'z') {
@@ -302,6 +325,48 @@ export function visitTypeAlias(ctx: CodeGenContext, node: TypeAlias) {
     } else if (typeAnn?.kind === 'TypeLiteral' && typeAnn.litKind === 'boolean') {
       // Single boolean literal (type T = true) is a strict subset — not supported
       throw ctx.errorCode('E109', null, { detail: 'boolean literal union must include both true and false' });
+    } else if (typeAnn && _hasNumericLit(typeAnn)) {
+      // Numeric literal union: type Status = 1 | 2 → typedef <carrier> Status
+      // Carrier: explicit `type N: u8 = ...` or the profile defaultNumber otherwise.
+      const leaves = ctx.flattenUnion(typeAnn);
+      const numLits = leaves.filter(_isNumericLit);
+      if (numLits.length !== leaves.length) {
+        // Boolean literals keep priority in mixed unions (same order as resolveType)
+        const hasBoolLit = leaves.some((t) => t.kind === 'TypeLiteral' && t.litKind === 'boolean');
+        if (hasBoolLit) {
+          throw ctx.errorCode('E109', null, { detail: 'boolean literal union cannot be mixed with other types' });
+        }
+        throw ctx.errorCode('E109', null, { detail: 'numeric literal union cannot be mixed with other types (including null)' });
+      }
+
+      // Resolve the carrier: explicit annotation or `number` (profile defaultNumber)
+      let carrier: string;
+      if (node.underlying) {
+        const uName = node.underlying.kind === 'TypeRef' ? (node.underlying as TypeRef).name : null;
+        if (!uName || !NUMERIC_CARRIERS.has(uName)) {
+          throw ctx.errorCode('E109', null, { detail: `numeric literal union carrier must be a numeric type, got ${uName ?? 'non-type annotation'}` });
+        }
+        carrier = ctx.resolveType(node.underlying);
+      } else {
+        carrier = ctx.resolveType({ kind: 'TypeRef', name: 'number', typeArgs: [] });
+      }
+
+      // Fit-check every literal into the carrier (E101, same as annotated const decls)
+      for (const lit of numLits) {
+        const raw = (lit as TypeLiteral).value;
+        const litNode = { kind: 'Literal', litType: 'number', value: raw } as unknown as Literal;
+        ctx._checkLiteralFitsType(litNode, carrier);
+        if (INTEGER_CARRIERS.has(carrier) && /[.eE]/.test(raw)) {
+          throw ctx.errorCode('E101', null, { detail: `literal ${raw} is fractional but carrier ${ctx.ctypeToTsName(carrier)} is an integer type` });
+        }
+      }
+
+      const members = numLits.map((t) => (t as TypeLiteral).value);
+      ctx.addTop(`typedef ${carrier} ${cname};`);
+      ctx.classes.set(name, { isScalarAlias: true, _cname: cname, innerType: carrier, isNumericLiteralUnion: true, members });
+    } else if (node.underlying) {
+      // `underlying` is only meaningful for numeric literal unions (future: enum-underlying)
+      throw ctx.errorCode('E109', null, { detail: 'underlying type annotation requires a numeric literal union: type Num: u8 = 1 | 2' });
     } else if (typeAnn?.kind === 'TypeRef' && typeAnn.typeArgs.length === 0) {
       // Scalar alias: type UserId = i32 → typedef int32_t UserId;
       // Skip generic type aliases (Pick<User, Fields>, etc.) — no C output
@@ -330,6 +395,12 @@ export function visitTypeAlias(ctx: CodeGenContext, node: TypeAlias) {
 
         ctx._pendingOptTypedefs.set(optName, inner);
       } else {
+        // Boolean literal unions collapse via resolveType → bool (transparent alias);
+        // any other non-nullable runtime union is a compile error, not a silent void *
+        const allBool = nonNullLeaves.length > 0 && nonNullLeaves.every((t: TypeAnn) => t.kind === 'TypeLiteral' && t.litKind === 'boolean');
+        if (!allBool) {
+          throw ctx.errorCode('E109', null, { detail: 'non-nullable runtime union is not supported; use a literal union, T | null, or an interface' });
+        }
         ctx._typeAliases.set(name, ctx.resolveType(typeAnn));
       }
     }

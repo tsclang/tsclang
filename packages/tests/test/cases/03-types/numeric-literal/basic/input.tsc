@@ -1,0 +1,5 @@
+type Status = 1 | 2;
+
+const s: Status = 1;
+const t: Status = 2;
+console.log(s, t);

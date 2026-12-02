@@ -105,6 +105,15 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
       const expr  = arg.expr;
       let ctype = ctx.inferType(expr);
 
+      // Scalar alias (type UserId = i32, numeric literal union): unwrap to its
+      // carrier so it prints as the underlying primitive, not a composite (E416)
+      {
+        const aliasDef = ctx.classes.get(ctype);
+        if (aliasDef?.isScalarAlias && aliasDef.innerType) {
+          ctype = aliasDef.innerType;
+        }
+      }
+
       if (expr.kind === 'Literal' && expr.litType === 'string') {
         pushLit(escapeCString(expr.value));
         return;

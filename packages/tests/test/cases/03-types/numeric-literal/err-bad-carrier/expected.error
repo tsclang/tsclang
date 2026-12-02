@@ -1,0 +1,2 @@
+numeric literal union carrier must be a numeric type, got string
+error[E109]
