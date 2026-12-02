@@ -1,0 +1,3 @@
+type Res = { ok: true; value: i32 } | { ok: true; error: i32 };
+
+const r: Res = { ok: true, value: 1 };

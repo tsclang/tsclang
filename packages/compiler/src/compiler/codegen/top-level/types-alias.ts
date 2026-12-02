@@ -486,6 +486,11 @@ export function visitTypeAlias(ctx: CodeGenContext, node: TypeAlias) {
       }
       // Mixed union (non-string) → error if any member is a string literal
       const allMembers = ctx.flattenUnion(typeAnn);
+      // All-object union without a valid discriminant: point at the tag rule
+      // (shared field, single-kind bool/string literals, pairwise distinct)
+      if (allMembers.every((t: TypeAnn) => t.kind === 'TypeObject')) {
+        throw ctx.errorCode('E109', null, { detail: 'union of object literals requires a shared tag field with pairwise distinct bool/string literal values: { kind: "a"; } | { kind: "b"; }' });
+      }
       const hasString = allMembers.some((t: TypeAnn) => t.kind === 'TypeLiteral' && t.litKind === 'string');
       const hasNonString = allMembers.some((t: TypeAnn) => !(t.kind === 'TypeLiteral' && t.litKind === 'string'));
       if (hasString && hasNonString) {

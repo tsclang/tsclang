@@ -1,0 +1,3 @@
+type Shape = { kind: "circle"; r: f64 } | { kind: "rect"; w: f64; h: f64 };
+
+const s: Shape = { kind: "hexagon", r: 1.5 };
