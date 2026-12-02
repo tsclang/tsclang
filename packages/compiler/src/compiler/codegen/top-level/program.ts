@@ -748,6 +748,10 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
     // function body gets its own set in emitFuncBody.
     ctx._fnOkReads = ctx._collectOkReads(ast.body);
     ctx._resultUnwrapWarned = new Set<string>();
+    // W015 (#347): ambient member-read set for top-level statements (same
+    // suppression-only safety argument as _fnOkReads above).
+    ctx._fnMemberReads = ctx._collectMemberReads(ast.body);
+    ctx._duUnwrapWarned = new Set<string>();
 
     // Hoisting support (#295 v2a): forward references pull pending functions
     // on demand (ctx.tryPullPendingFunc); the main loop skips what a pull

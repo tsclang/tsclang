@@ -503,6 +503,11 @@ export function emitFuncBody(ctx: CodeGenContext, funcName: string, body: Block 
     const savedUnwrapWarned = ctx._resultUnwrapWarned;
     ctx._fnOkReads = body ? ctx._collectOkReads(body) : new Set<string>();
     ctx._resultUnwrapWarned = new Set<string>();
+    // W015 (#347): per-function member-read set + dedup, restored on exit
+    const savedMemberReads = ctx._fnMemberReads;
+    const savedDuWarned = ctx._duUnwrapWarned;
+    ctx._fnMemberReads = body ? ctx._collectMemberReads(body) : new Set<string>();
+    ctx._duUnwrapWarned = new Set<string>();
     ctx.inFunction = true;
     ctx.currentFuncName = funcName;
     ctx.currentFuncReturnType = retType;
@@ -698,6 +703,8 @@ export function emitFuncBody(ctx: CodeGenContext, funcName: string, body: Block 
     ctx._mathErrVar = saved.mathErrVar;
     ctx._fnOkReads = savedOkReads;
     ctx._resultUnwrapWarned = savedUnwrapWarned;
+    ctx._fnMemberReads = savedMemberReads;
+    ctx._duUnwrapWarned = savedDuWarned;
     ctx._funcMathThrow = null;
     return lines;
 }

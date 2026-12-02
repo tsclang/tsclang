@@ -1,0 +1,4 @@
+type Res = { ok: true; value: i32 } | { ok: false; error: i32 };
+
+const r: Res = { ok: true, value: 42 };
+console.log(r.value);

@@ -1882,6 +1882,32 @@ The strict rule \`no-unknown-decorator\` turns this into error[E420].
   // W013 (snapshot-capture divergence) retired with shared-cell closures
   // (#295 v2c): arrows now capture same-block primitives/strings through a
   // shared cell — TS-true semantics, nothing left to warn about.
+
+  W016: {
+    code: 'W016',
+    severity: 'warning',
+    title: 'unchecked discriminated union payload',
+    message: `'.{prop}' of discriminated union variable '{name}' is read without any '.{tag}' check in this function`,
+    help: [`check '.{tag}' before reading payload fields: the inactive union slot is undefined behavior in C`],
+    body: `
+A discriminated union compiles to a tagged struct with a C union payload:
+a field is valid only in the variant its tag selects. Reading the slot of a
+dormant variant is undefined behavior. A full data-flow proof is out of
+scope, so the compiler warns when a function reads a payload field of a
+discriminated-union variable and never reads its tag field anywhere in the
+same function body.
+
+  type Res = { ok: true; value: i32 } | { ok: false; error: i32 };
+  const r: Res = { ok: true, value: 42 };
+  console.log(r.value);    // warning[W016]: '.ok' never checked
+
+  if (r.ok) console.log(r.value);    // tag read — no warning
+
+Heuristic (level 1, same as W014): presence of a tag read, not its
+position — even a check placed after the read suppresses the warning.
+False negatives are possible; false positives are not.
+`,
+  },
 } satisfies Record<string, DiagnosticEntry>;
 
 // Derive a union of all valid codes from the registry.

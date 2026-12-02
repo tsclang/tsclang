@@ -495,6 +495,13 @@ class Context {
   _fnOkReads!: Set<string> | null;
   _resultUnwrapWarned!: Set<string> | null;
 
+  // W015 (#347): 'name.prop' member reads in the current function body (null
+  // = collection not active); drives the discriminated-union unwrap warning —
+  // a payload read needs a tag read of the same variable somewhere. Dedup per
+  // 'name.prop' in _duUnwrapWarned.
+  _fnMemberReads!: Set<string> | null;
+  _duUnwrapWarned!: Set<string> | null;
+
   // Warnings & errors
   _warnings!: TscError[];
   _errors!: TscError[];
@@ -817,6 +824,8 @@ class Context {
     this._inDeclare = false;
     this._fnOkReads = null;
     this._resultUnwrapWarned = null;
+    this._fnMemberReads = null;
+    this._duUnwrapWarned = null;
 
     // Collected warnings (printed after compilation, don't abort)
     this._warnings = [];
@@ -1026,6 +1035,42 @@ class Context {
     if (this._resultUnwrapWarned.has(name)) return;
     this._resultUnwrapWarned.add(name);
     this.warnCode('W014', node, { name, prop });
+  }
+
+  // W015 (#347): collect every 'name.prop' member read for Ident objects —
+  // the tag field of a discriminated union may be named anything ('ok',
+  // 'kind'), so unlike W014 the whole member set is kept and probed as
+  // 'name.<tagField>'. Suppression-only, same safety argument as _collectOkReads.
+  _collectMemberReads(root: unknown): Set<string> {
+    const out = new Set<string>();
+    const walk = (n: unknown): void => {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) { for (const x of n) walk(x); return; }
+      const nd = n as Record<string, unknown>;
+      if (nd.kind === 'Member' &&
+          (nd.object as Record<string, unknown> | undefined)?.kind === 'Ident') {
+        const nm = (nd.object as { name?: unknown }).name;
+        if (typeof nm === 'string' && typeof nd.prop === 'string') out.add(`${nm}.${nd.prop}`);
+      }
+      for (const key of Object.keys(nd)) {
+        if (key === 'parent') continue;
+        const child = nd[key];
+        if (child && typeof child === 'object') walk(child);
+      }
+    };
+    walk(root);
+    return out;
+  }
+
+  // W015 (#347): a payload field of a discriminated-union variable is read
+  // while no read of its tag field was collected in the enclosing function.
+  _warnDiscriminatedUnwrap(node: Expression, name: string, prop: string, tagField: string) {
+    if (!this._fnMemberReads || this._fnMemberReads.has(`${name}.${tagField}`)) return;
+    if (!this._duUnwrapWarned) this._duUnwrapWarned = new Set();
+    const key = `${name}.${prop}`;
+    if (this._duUnwrapWarned.has(key)) return;
+    this._duUnwrapWarned.add(key);
+    this.warnCode('W016', node, { name, prop, tag: tagField });
   }
 
   _checkNoBareThrows(expr: Expression | null | undefined) {

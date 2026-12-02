@@ -116,6 +116,15 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
             ctx._warnResultUnwrap(node, node.object.name, node.prop);
           }
         }
+        // W015 (#347): a payload field of a discriminated union is read —
+        // warn when no read of the tag field exists in the same function.
+        if (node.object.kind === 'Ident') {
+          const _duSym = ctx.lookup(node.object.name);
+          const _duCls = _duSym?.ctype ? ctx.classes.get(_duSym.ctype) : null;
+          if (_duCls?.isDiscriminatedUnion && _duCls.tagField && node.prop !== _duCls.tagField) {
+            ctx._warnDiscriminatedUnwrap(node, node.object.name, node.prop, _duCls.tagField);
+          }
+        }
         // Namespace import: X.Foo → resolve Foo from namespace
         if (node.object.kind === 'Ident') {
           const nsSym = ctx.lookup(node.object.name);
