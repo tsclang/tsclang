@@ -1,0 +1,6 @@
+type Ev = { kind: "log"; msg: string } | { kind: "num"; n: i32 };
+
+const e: Ev = { kind: "log", msg: "hello" };
+if (e.kind == "log") {
+    console.log(e.msg);
+}

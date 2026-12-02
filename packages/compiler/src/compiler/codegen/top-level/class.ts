@@ -481,10 +481,41 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
     cls._stringFields = stringFields;
     const freeFn = `${className}_free`;
     cls._classFreeFn = freeFn;
+    // Discriminated union: only the payload of the active variant is alive in
+    // the C union — release per tag (switch for a string tag, if/else for a
+    // bool tag), never the slots of the dormant variants.
+    if (cls.isDiscriminatedUnion && cls.tagField && cls.tagVariantFields) {
+        const owned = new Set(stringFields);
+        const releases = Object.entries(cls.tagVariantFields)
+            .map(([tag, fields]) => ({ tag, str: fields.filter((fn: string) => owned.has(fn)) }))
+            .filter((v) => v.str.length > 0);
+        if (releases.length > 0) {
+            ctx.addTop(`static void ${freeFn}(${className} *self) {`);
+            ctx.addTop(`    if (!self) return;`);
+            if (cls.tagKind === 'bool') {
+                for (const v of releases) {
+                    const cond = v.tag === 'true' ? `self->${cls.tagField}` : `!self->${cls.tagField}`;
+                    const rel = v.str.map((fn: string) => `tsc_string_release(self->${fn});`).join(' ');
+                    ctx.addTop(`    if (${cond}) { ${rel} }`);
+                }
+            } else {
+                ctx.addTop(`    switch (self->${cls.tagField}) {`);
+                for (const v of releases) {
+                    const rel = v.str.map((fn: string) => `tsc_string_release(self->${fn});`).join(' ');
+                    ctx.addTop(`        case ${cls.enumConstPrefix ?? className}_${v.tag}: ${rel} break;`);
+                }
+                ctx.addTop(`        default: break;`);
+                ctx.addTop(`    }`);
+            }
+            ctx.addTop(`}`);
+            ctx.addTop('');
+        }
+        return;
+    }
     ctx.addTop(`static void ${freeFn}(${className} *self) {`);
     ctx.addTop(`    if (!self) return;`);
     for (const fname of stringFields) {
-      ctx.addTop(`    tsc_string_release(self->${fname});`);
+        ctx.addTop(`    tsc_string_release(self->${fname});`);
     }
     ctx.addTop(`}`);
     ctx.addTop('');

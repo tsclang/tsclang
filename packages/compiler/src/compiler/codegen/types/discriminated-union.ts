@@ -112,6 +112,12 @@ export function emitDiscriminatedUnion(ctx: CodeGenContext, name: string, cname:
     { name: info.tagField, typeAnn: tagFieldAnn, optional: false } as ObjectField,
     ...[...payloadSlots.values()].map((p) => p.field),
   ];
+  const tagVariantFields: Record<string, string[]> = {};
+  for (const v of info.variants) {
+    tagVariantFields[v.tagValue] = v.object.fields
+      .filter((f: ObjectField) => f.name !== info.tagField)
+      .map((f: ObjectField) => f.name);
+  }
   ctx.classes.set(name, {
     isStruct: true,
     _cname: cname,
@@ -120,5 +126,6 @@ export function emitDiscriminatedUnion(ctx: CodeGenContext, name: string, cname:
     tagField: info.tagField,
     tagKind: info.tagKind,
     tagMembers: info.variants.map((v) => v.tagValue),
+    tagVariantFields,
   });
 }

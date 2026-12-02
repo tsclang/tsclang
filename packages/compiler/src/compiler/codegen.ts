@@ -171,6 +171,8 @@ export interface ClassMeta {
   tagField?: string;
   tagKind?: 'bool' | 'string';
   tagMembers?: string[];
+  // tagValue → payload field names of that variant (drives the per-tag _free)
+  tagVariantFields?: Record<string, string[]>;
   readonly?: boolean;
   needsToString?: boolean;
 
