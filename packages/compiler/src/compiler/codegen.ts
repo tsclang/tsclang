@@ -161,6 +161,10 @@ export interface ClassMeta {
   isStringLiteralUnion?: boolean;
   isNumericLiteralUnion?: boolean;
   isKeyOf?: boolean;
+  // Prefix of the enum constants for a string literal union. Plain unions name
+  // them <cname>_<value>; a discriminated-union tag enum (Shape_tag) names its
+  // constants after the union itself (Shape_circle, not Shape_tag_circle).
+  enumConstPrefix?: string;
   // Discriminated union (tagged struct): tagField carries the variant tag,
   // tagKind tells bool vs enum(tag), tagMembers lists the literal values.
   isDiscriminatedUnion?: boolean;

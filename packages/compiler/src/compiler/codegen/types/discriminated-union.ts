@@ -70,7 +70,17 @@ export function emitDiscriminatedUnion(ctx: CodeGenContext, name: string, cname:
     const tagEnum = `${cname}_tag`;
     const enumVals = info.variants.map((v) => `${cname}_${v.tagValue}`).join(', ');
     ctx.addTop(`typedef enum { ${enumVals} } ${tagEnum};`);
-    ctx.classes.set(tagEnum, { isEnum: true, _cname: tagEnum, isStringLiteralUnion: true, members: info.variants.map((v) => v.tagValue) });
+    // String view of the tag (console.log(s.kind), s.kind.toString()): same
+    // values[] side table plain string literal unions emit.
+    const strVals = info.variants.map((v) => `"${v.tagValue}"`).join(', ');
+    ctx.addTop(`static const char *${tagEnum}_values[] = { ${strVals} };`);
+    ctx.classes.set(tagEnum, {
+      isEnum: true,
+      _cname: tagEnum,
+      isStringLiteralUnion: true,
+      enumConstPrefix: cname,
+      members: info.variants.map((v) => v.tagValue),
+    });
     tagCType = tagEnum;
     tagFieldAnn = { kind: 'TypeRef', name: tagEnum, typeArgs: [] } as TypeAnn;
   }

@@ -1499,7 +1499,7 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           if (c.test) {
             let caseC;
             if (discEnumDef?.isStringLiteralUnion && c.test.kind === 'Literal' && c.test.litType === 'string') {
-              caseC = `${discType}_${c.test.value}`;
+              caseC = `${discEnumDef.enumConstPrefix ?? discType}_${c.test.value}`;
             } else {
               const _prevET_case = ctx._expectedType;
               const _decDisc = resolveDecimalBase(ctx, discType);

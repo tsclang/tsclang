@@ -275,6 +275,25 @@ export function binaryToC(ctx: CodeGenContext, node: Binary, lines: string[], de
         if (t !== undefined && ctx.classes.get(t)?.isEnum) return 'number'; // enum members are numbers
         return null;
       };
+      // String literal union (incl. a discriminated union's tag) compared with
+      // one of its literal values: map the literal onto the enum constant —
+      // `s.kind == "circle"` is `s.kind == Shape_circle`, no coercion.
+      {
+        const pairs: [string | undefined, Expression][] = [[lt, node.right], [rt, node.left]];
+        for (const [enumT, valNode] of pairs) {
+          if (valNode.kind !== 'Literal' || valNode.litType !== 'string' || !enumT) continue;
+          const eDef = ctx.classes.get(enumT);
+          if (!eDef?.isStringLiteralUnion) continue;
+          const members = (eDef.members ?? []) as string[];
+          if (!members.includes(String(valNode.value))) {
+            throw ctx.errorCode('E114', node, { value: String(valNode.value), type: enumT });
+          }
+          const enumOperand = enumT === lt ? node.left : node.right;
+          const enumC = ctx.exprToC(enumOperand, lines, depth);
+          const cOp = (node.op === '!=' || node.op === '!==') ? '!=' : '==';
+          return `${enumC} ${cOp} ${eDef.enumConstPrefix ?? enumT}_${valNode.value}`;
+        }
+      }
       // Array operands: content equality for comparable element types, E126 otherwise
       const arrElemCType = (t: string | undefined): string | null => {
         if (!t?.startsWith('Array_')) return null;

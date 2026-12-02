@@ -532,7 +532,7 @@ export function _emitAsyncSwitch(ctx: CodeGenContext, node: Switch, lines: strin
       const condParts: string[] = [];
       for (const t of g.tests) {
         if (discEnumDef?.isStringLiteralUnion && t.kind === 'Literal' && t.litType === 'string') {
-          condParts.push(`${discC} == ${discType}_${t.value}`);
+          condParts.push(`${discC} == ${discEnumDef.enumConstPrefix ?? discType}_${t.value}`);
         } else {
           condParts.push(`${discC} == ${ctx._selfE(t)}`);
         }

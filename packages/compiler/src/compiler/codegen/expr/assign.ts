@@ -70,7 +70,7 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
             throw ctx.errorCode('E114', node, { value: val, type: sym.ctype! });
           }
           const l = ctx.exprToC(node.left, lines, depth);
-          return `${l} ${node.op} ${sym.ctype}_${val}`;
+          return `${l} ${node.op} ${enumDef.enumConstPrefix ?? sym.ctype}_${val}`;
         }
       }
       // Numeric literal union: member-set check on literal assignment

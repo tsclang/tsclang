@@ -402,7 +402,7 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
           if (!((paramEnumDef.members as string[] | undefined) ?? []).includes(val)) {
             throw ctx.errorCode('E114', null, { value: val as string, type: paramType! });
           }
-          return `${paramType}_${val}`;
+          return `${paramEnumDef.enumConstPrefix ?? paramType}_${val}`;
         }
         // ObjLit arg to struct param: prefix with (StructType)
         if (paramEnumDef?.isStruct && a.expr.kind === 'ObjLit') {

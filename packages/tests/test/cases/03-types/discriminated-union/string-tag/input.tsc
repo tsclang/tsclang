@@ -1,0 +1,8 @@
+type Shape = { kind: "circle"; r: f64 } | { kind: "rect"; w: f64; h: f64 };
+
+const s: Shape = { kind: "circle", r: 2.5 };
+if (s.kind == "circle") {
+    console.log(s.r);
+} else {
+    console.log(s.w + s.h);
+}
