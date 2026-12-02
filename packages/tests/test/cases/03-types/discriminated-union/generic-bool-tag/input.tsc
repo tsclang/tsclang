@@ -1,0 +1,6 @@
+type Res<T, E> = { ok: true; value: T } | { ok: false; error: E };
+
+const r: Res<i32, string> = { ok: true, value: 42 };
+if (r.ok) {
+    console.log(r.value);
+}

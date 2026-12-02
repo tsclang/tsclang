@@ -7,8 +7,9 @@
 // a body that would mint a new named type goes through the same path as a
 // hand-written alias. Instances are cached per (alias, resolved arg C types).
 import type { CodeGenContext } from '../../codegen.js';
-import type { TypeAnn, TypeRef } from '@tsclang/ast';
+import type { TypeAnn, TypeRef, TypeTuple } from '@tsclang/ast';
 import { emitGenericStructInstance } from '../top-level/types-alias.js';
+import { detectDiscriminatedUnion, emitDiscriminatedUnion } from './discriminated-union.js';
 
 export interface GenericAliasInfo {
   name: string;   // alias name as written in TSC
@@ -113,18 +114,22 @@ export function monoGenericAlias(
   info.params.forEach((p, i) => bindings.set(p, typeArgs[i]));
   const body = substituteTypeParams(info.body, bindings);
 
-  // Struct/tuple body → named instance (Pair<i32, string> → Pair_i32_string),
+  // Struct/tuple/discriminated-union body → named instance
+  // (Pair<i32, string> → Pair_i32_string, Res<i32, string> → Res_i32_string),
   // emitted like a hand-written alias. The cache is filled BEFORE field
   // resolution so a recursive reference (Tree<T> with Tree<T>[] kids) picks
   // up the instance name; _emitStructType forward-declares such self-refs.
-  if (body.kind === 'TypeObject' || body.kind === 'TypeTuple') {
+  const disc = body.kind === 'TypeUnion' ? detectDiscriminatedUnion(ctx, body) : null;
+  if (body.kind === 'TypeObject' || body.kind === 'TypeTuple' || disc) {
     const instName = `${info.cname}_${argCts.map(ct => ctx.cTypeToIdent(ct)).join('_')}`;
     ctx._genericAliasInFlight.delete(key);
     ctx._genericAliasInstances.set(key, instName);
-    if (body.kind === 'TypeObject') {
+    if (disc) {
+      emitDiscriminatedUnion(ctx, instName, instName, disc);
+    } else if (body.kind === 'TypeObject') {
       emitGenericStructInstance(ctx, instName, body, info.name);
     } else {
-      ctx.resolveTupleType(body, instName);
+      ctx.resolveTupleType(body as TypeTuple, instName);
     }
     return instName;
   }
