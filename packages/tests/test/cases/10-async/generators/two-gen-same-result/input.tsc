@@ -1,0 +1,8 @@
+class GenErr { message: string; }
+function* first(): Generator<i32> throws GenErr {
+    yield 1;
+}
+function* second(): Generator<i32> throws GenErr {
+    yield 2;
+}
+console.log(1);

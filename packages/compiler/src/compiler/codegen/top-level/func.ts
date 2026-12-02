@@ -5,6 +5,7 @@ import { DEFAULT_TARGET } from '@tsclang/shared';
 import type { Enum, VarDecl, FuncDecl, ExtensionFunc, Param, TypeAnn, TypeRef, TypeFunc, Block, Expression } from '@tsclang/ast';
 import { escapeCString } from '../expr/literals.js';
 import { unwrapGenericAlias } from '../types/generic-alias.js';
+import { emitThrowsResultTypedef } from '../types/result.js';
 // func.ts
 export function visitEnum(ctx: CodeGenContext, node: Enum) {
     const { name, members, isConst } = node;
@@ -364,32 +365,13 @@ export function visitFuncDecl(ctx: CodeGenContext, node: FuncDecl, isTopLevel = 
       // Rename 'ok' → 'ok_fn' to avoid C ambiguity
       if (cname === 'ok') cname = 'ok_fn';
 
-      // Emit union error types on first encounter of errKey
-      if (!ctx._emittedResultErrKeys.has(errKey)) {
-        ctx._emittedResultErrKeys.add(errKey);
-        if (throwsNames.length > 1) {
-          const tagEntries = throwsNames.map((n: string, i: number) => `_Err_${n} = ${i}`).join(', ');
-          ctx.addTop(`typedef enum { ${tagEntries} } _ErrTag_${errKey};`);
-          ctx.addTop(`typedef struct {`);
-          ctx.addTop(`    _ErrTag_${errKey} tag;`);
-          ctx.addTop(`    union { ${throwsNames.map((n: string, i: number) => `${n} _${i};`).join(' ')} };`);
-          ctx.addTop(`} _ErrUnion_${errKey};`);
-          ctx.typedefs.push('');
-        }
-      }
       // Emit this function's Result type (lazy, using resolved retType)
-      if (!ctx._emittedResultTypes.has(resultType)) {
-        ctx._emittedResultTypes.add(resultType);
-        const valPart = isVoid ? 'int _dummy' : `${retType} value`;
-        if (throwsNames.length > 1) {
-          ctx.addTop(`typedef struct {`);
-          ctx.addTop(`    bool ok;`);
-          ctx.addTop(`    union { ${valPart}; _ErrUnion_${errKey} error; };`);
-          ctx.addTop(`} ${resultType};`);
-        } else {
-          ctx.addTop(`typedef struct { bool ok; union { ${valPart}; ${throwsNames[0]} error; }; } ${resultType};`);
-        }
-      }
+      emitThrowsResultTypedef(ctx, {
+        resultType,
+        valCType: isVoid ? null : retType,
+        errCTypes: throwsNames,
+        errKey,
+      });
 
       // Build throwsCtx for function body
       throwsCtx = {

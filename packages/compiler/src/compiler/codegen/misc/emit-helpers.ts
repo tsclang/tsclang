@@ -1,5 +1,6 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { Stmt, Expression, Param, Block, FuncDecl, TypeAnn, Arrow } from '@tsclang/ast';
+import { emitThrowsResultTypedef } from '../types/result.js';
 
 export interface IterMethod { body?: { body?: Stmt[]; stmts?: Stmt[] } | null; }
 interface LocalVar { name: string; ctype: string; initC: string; isConst: boolean; }
@@ -216,10 +217,15 @@ export function _emitSpawnBlock(ctx: CodeGenContext, varName: string | null, bod
       throwsTypeName = (throwsTypes[0] as { name?: string } | undefined)?.name ?? (throwsTypes[0] as unknown as string);
       resultType = `Result_void_${throwsTypeName}`;
 
-      if (throwsTypeName && !ctx._emittedResultErrKeys.has(throwsTypeName)) {
-        ctx._emittedResultErrKeys.add(throwsTypeName);
-        ctx.addTop(`typedef struct { bool ok; union { int _dummy; ${throwsTypeName} error; }; } ${resultType};`);
-        ctx.addTop('');
+      if (throwsTypeName) {
+        // Deduped by type name: a shared error type across Result_<T>_<E>
+        // shapes must not suppress this typedef (the old errKey guard could)
+        emitThrowsResultTypedef(ctx, {
+          resultType: `Result_void_${throwsTypeName}`,
+          valCType: null,
+          errCTypes: [throwsTypeName],
+          errKey: throwsTypeName,
+        });
       }
     }
 

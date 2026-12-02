@@ -1,5 +1,6 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { Stmt, Expression, Method, Decorator, Param, FuncDecl, TypeRef, TypeAnn, Block, ArrayLit, Arrow, FuncExpr } from '@tsclang/ast';
+import { emitThrowsResultTypedef } from '../types/result.js';
 
 export type DecoratorFn = FuncDecl & { isDecorator?: boolean };
 export type CodeGenMethod = Method & { returnTypeOverride?: string };
@@ -560,32 +561,13 @@ export function emitMethod(ctx: CodeGenContext, className: string, m: CodeGenMet
       const retIdent = ctx.cTypeToIdent(retType);
       const resultType = `Result_${retIdent}_${errKey}`;
 
-      // Emit union error types on first encounter of errKey
-      if (!ctx._emittedResultErrKeys.has(errKey)) {
-        ctx._emittedResultErrKeys.add(errKey);
-        if (throwsNames.length > 1) {
-          const tagEntries = throwsNames.map((n: string, i: number) => `_Err_${n} = ${i}`).join(', ');
-          ctx.addTop(`typedef enum { ${tagEntries} } _ErrTag_${errKey};`);
-          ctx.addTop(`typedef struct {`);
-          ctx.addTop(`    _ErrTag_${errKey} tag;`);
-          ctx.addTop(`    union { ${throwsNames.map((n: string, i: number) => `${n} _${i};`).join(' ')} };`);
-          ctx.addTop(`} _ErrUnion_${errKey};`);
-          ctx.typedefs.push('');
-        }
-      }
       // Emit Result type
-      if (!ctx._emittedResultTypes.has(resultType)) {
-        ctx._emittedResultTypes.add(resultType);
-        const valPart = isVoid ? 'int _dummy' : `${retType} value`;
-        if (throwsNames.length > 1) {
-          ctx.addTop(`typedef struct {`);
-          ctx.addTop(`    bool ok;`);
-          ctx.addTop(`    union { ${valPart}; _ErrUnion_${errKey} error; };`);
-          ctx.addTop(`} ${resultType};`);
-        } else {
-          ctx.addTop(`typedef struct { bool ok; union { ${valPart}; ${throwsNames[0]} error; }; } ${resultType};`);
-        }
-      }
+      emitThrowsResultTypedef(ctx, {
+        resultType,
+        valCType: isVoid ? null : retType,
+        errCTypes: throwsNames,
+        errKey,
+      });
 
       throwsCtx = { resultType, throwsNames, errKey, isVoid, origRetType: retType };
       retType = resultType;

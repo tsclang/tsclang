@@ -592,3 +592,18 @@ Docs-only, код/корпус не менялись. Готчи ревизии:
 - Носитель numeric-юниона в CLI-дефолте = double (defaultNumber), не i32 — expected.c писать по фактической генерации `--out-dir .tsclang-tmp/`.
 
 Кейсы: +4 DU (03-types/discriminated-union), +2 nullable-literal-union (03-types), +7 errors (09-errors/discriminated-union: payload-no-tag W016, err-inline-nullable-slu, 5×err-du-*). Прогоны: 03-types 598, 09-errors 66, все фазы зелёные. Спека: 03-type-aliases.md (DU-раздел, nullable SLU/numeric, named-alias правила) + INDEX.md + 01-design.md (дивергенции: runtime union без тега, narrowing только по тегу).
+
+## §27. #348 — throws-Result: единый эмиттер typedef
+
+Один хелпер `codegen/types/result.ts` → `emitThrowsResultTypedef(ctx, spec, opts)` заменил 5 ручных дублей `typedef struct { bool ok; union { … } } Result_<V>_<E>`: `top-level/func.ts`, `top-level/decorators.ts` (были идентичны), `async/async-emit.ts`, `async/generator.ts`, `misc/emit-helpers.ts` (spawn env).
+
+Ключевое:
+- **opts.sink**: `'addTop'` (роутинг в typedefs-секцию; func/decorators/helpers) vs `'topLevel'` (напрямую; async/generator держат Result рядом со state-структурой). Механика `addTop` см. output-buffer.ts: `_inTypedefBlock`-роутинг, `typedefs.push('')` после multi-компаньона.
+- **Дедуп**: `_emittedResultTypes` по имени Result; multi-throw `_ErrTag_/_ErrUnion_` — по `_emittedResultErrKeys` (errKey). `blankBefore: true` — `_topBlank()` только при реальном эмите (topLevel-sink).
+- **Формат**: multi-throw — многострочный (как func.ts исторически), single — однострочник. void → `int _dummy`.
+- **Фиксы латентных багов** (поведение изменилось только там, где раньше был невалидный C):
+  - generator.ts эмитил Result-typedef БЕЗ дедупа → два генератора с одинаковым `Result_i32_GenErr` = redefinition в C. Регрессионный кейс: `10-async/generators/two-gen-same-result` ([R], в expected.c ровно один typedef).
+  - emit-helpers.ts (spawn) дедупил по errKey, а не по resultType → мог «съесть» чужой `Result_void_X` при уже эмитированном `Result_i32_X`.
+- **Пробел, отпочкован в #349**: `_free_Result_*` из спеки 09-cleanup не существует; пойманные/проигнорированные ошибки с owned-полями не освобождаются.
+
+Инвариант: C-output байт-в-байт (66 тестов 09-errors без правки expected.c). Корпус после: 2243 passed / 8 skipped (+1 кейс). Спека не менялась — рефакторинг без изменения документированного поведения.

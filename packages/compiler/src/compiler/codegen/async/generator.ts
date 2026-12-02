@@ -1,5 +1,6 @@
 ﻿import type { FuncDecl, Param, Decorator, Stmt, Block, Expression, Yield } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
+import { emitThrowsResultTypedef } from '../types/result.js';
 // generator.ts
 
 interface FieldInfo { name: string; ctype: string; }
@@ -96,10 +97,15 @@ export function emitGeneratorFunc(ctx: CodeGenContext, node: FuncDecl) {
     }
     const hasCleanup = stringFields.length > 0 || classFreeFields.length > 0 || arrayFields.length > 0;
 
-    // Emit Result_T_E typedef if needed (before state struct references it)
+    // Emit Result_T_E typedef if needed (before state struct references it);
+    // deduped across generators sharing the same Result type
     if (hasThrows) {
-      ctx._topBlank();
-      ctx.topLevel.push(`typedef struct { bool ok; union { ${yieldType} value; ${errKey} error; }; } ${resultCt};`);
+      emitThrowsResultTypedef(ctx, {
+        resultType: resultCt!,
+        valCType: yieldType,
+        errCTypes: [errKey!],
+        errKey: errKey!,
+      }, { sink: 'topLevel', blankBefore: true });
       // No blank before state struct — keep them together
     }
 

@@ -1,5 +1,6 @@
 ﻿import type { FuncDecl, Decorator, Block, Stmt, While, DoWhile, For, ForOf, Expression, TypeRef } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
+import { emitThrowsResultTypedef } from '../types/result.js';
 // async-emit.ts
 
 export interface AsyncEmitCtx {
@@ -51,14 +52,14 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
     if (hasThrows) {
       const innerIdent = isVoidReturn ? 'void' : ctx.cTypeToIdent(innerResultCType ?? 'int');
       resultCType = `Result_${innerIdent}_${throwsKey}`;
-      // Emit Result typedef only once (deduplicate across functions sharing same Result type)
-
-      if (!ctx._emittedResultTypes.has(resultCType)) {
-        ctx._emittedResultTypes.add(resultCType);
-        const innerDecl = isVoidReturn ? 'int _dummy' : `${innerResultCType} value`;
-        ctx._topBlank();
-        ctx.topLevel.push(`typedef struct { bool ok; union { ${innerDecl}; ${throwsKey} error; }; } ${resultCType};`);
-      }
+      // Emit Result typedef only once (deduplicate across functions sharing same Result type);
+      // topLevel sink keeps it next to the state struct
+      emitThrowsResultTypedef(ctx, {
+        resultType: resultCType,
+        valCType: isVoidReturn ? null : (innerResultCType ?? 'int'),
+        errCTypes: [throwsKey!],
+        errKey: throwsKey!,
+      }, { sink: 'topLevel', blankBefore: true });
     } else {
       resultCType = innerResultCType;
     }
