@@ -1,0 +1,8 @@
+type Res = { ok: true; value: i32 } | { ok: false; error: i32 };
+
+const r: Res = { ok: true, value: 42 };
+if (r.ok) {
+    console.log(r.value);
+} else {
+    console.log(r.error);
+}

@@ -1,5 +1,6 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { Interface, TypeAlias, TypeAnn, MethodSig, PropSig, TypeUnion, TypeLiteral, ObjectField, Param, TypeRef, TypeTuple, TypeObject, Literal } from '@tsclang/ast';
+import { detectDiscriminatedUnion, emitDiscriminatedUnion } from '../types/discriminated-union.js';
 
 export interface StructField {
   name: string;
@@ -436,6 +437,13 @@ export function visitTypeAlias(ctx: CodeGenContext, node: TypeAlias) {
         ctx.classes.set(name, { isScalarAlias: true, _cname: cname, innerType: inner });
       }
     } else if (typeAnn?.kind === 'TypeUnion') {
+      // Discriminated union: { ok: true; value: T } | { ok: false; error: E }
+      // → tagged struct (bool tag or <cname>_tag enum + anonymous payload union)
+      const disc = detectDiscriminatedUnion(ctx, typeAnn);
+      if (disc) {
+        emitDiscriminatedUnion(ctx, name, cname, disc);
+        return;
+      }
       // Mixed union (non-string) → error if any member is a string literal
       const allMembers = ctx.flattenUnion(typeAnn);
       const hasString = allMembers.some((t: TypeAnn) => t.kind === 'TypeLiteral' && t.litKind === 'string');

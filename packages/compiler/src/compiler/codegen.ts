@@ -161,6 +161,12 @@ export interface ClassMeta {
   isStringLiteralUnion?: boolean;
   isNumericLiteralUnion?: boolean;
   isKeyOf?: boolean;
+  // Discriminated union (tagged struct): tagField carries the variant tag,
+  // tagKind tells bool vs enum(tag), tagMembers lists the literal values.
+  isDiscriminatedUnion?: boolean;
+  tagField?: string;
+  tagKind?: 'bool' | 'string';
+  tagMembers?: string[];
   readonly?: boolean;
   needsToString?: boolean;
 

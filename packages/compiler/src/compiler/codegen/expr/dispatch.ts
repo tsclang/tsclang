@@ -698,10 +698,25 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
             }
           }
         }
+        // Discriminated union tag: the tag field is initialised from its
+        // literal — a bool tag stays true/false, a string tag maps onto the
+        // <cname>_<value> enum constant (exactly like string literal unions).
+        const _duDef = ctx._expectedType ? ctx.classes.get(ctx._expectedType) : null;
         const props = node.props.map((p: ObjLitProp) => {
           if (p.computed) throw ctx.errorCode('E414', node, { detail: "computed object key '[...]' is not supported; use StaticMap or inline the value" });
           const _ft = _litFields.get(String(p.key));
           const _v = p.value!;
+          if (_duDef?.isDiscriminatedUnion && String(p.key) === _duDef.tagField) {
+            if (_v.kind !== 'Literal' || (_v.litType !== 'string' && _v.litType !== 'bool')) {
+              throw ctx.errorCode('E414', node, { detail: `tag field "${_duDef.tagField}" must be a literal of the union's tag kind` });
+            }
+            const sv = String(_v.value);
+            if (!_duDef.tagMembers!.includes(sv)) {
+              throw ctx.errorCode('E114', node, { value: sv, type: ctx._expectedType! });
+            }
+            const rhs = _duDef.tagKind === 'bool' ? sv : `${ctx._expectedType}_${sv}`;
+            return `.${p.key} = ${rhs}`;
+          }
           if ((_ft === 'char' || _ft === 'uint8_t') && _v.kind === 'Literal'
               && (_v.litType === 'string' || _v.litType === 'char')) {
             const code = _v.litType === 'string' ? ctx._stringLiteralToByte(_v) : ctx._charCode(_v.value);
