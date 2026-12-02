@@ -1,0 +1,2 @@
+type Pair<A, B> = { a: A; b: B };
+let p: Pair<i32> = { a: 1, b: "x" };

@@ -1,0 +1,4 @@
+type Tree<T> = { value: T; kids: Tree<T>[] };
+const leaf: Tree<i32> = { value: 1, kids: [] };
+console.log(leaf.value);
+console.log(leaf.kids.length);

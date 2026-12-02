@@ -1,0 +1,2 @@
+type Box<T> = Arc<T>;
+let b: Box<i32> = 1;

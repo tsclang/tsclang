@@ -1,0 +1,2 @@
+type alias "Nullable" requires 1 type argument(s): Nullable<T>
+error[E120]

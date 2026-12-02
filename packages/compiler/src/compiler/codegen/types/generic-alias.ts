@@ -17,6 +17,28 @@ export interface GenericAliasInfo {
   body: TypeAnn;  // alias body, unresolved, with TypeRef parameters inside
 }
 
+// Unwrap transparent generic aliases down to the root TypeRef:
+// ReaderOf<Node> (type ReaderOf<T> = Ref<T>) → Ref<Node>.
+// Bodies that do not resolve to a TypeRef (structs, unions) are left as the
+// original annotation — those are value types, not borrow wrappers, and the
+// name-based wrapper checks must not fire for them.
+export function unwrapGenericAlias(ctx: CodeGenContext, t: TypeAnn | null | undefined): TypeAnn | null | undefined {
+  if (!t || t.kind !== 'TypeRef') return t;
+  let cur: TypeAnn = t;
+  let guard = 0;
+  while (cur.kind === 'TypeRef' && ctx._genericAliases.has(cur.name) && (cur as TypeRef).typeArgs?.length && guard++ < 16) {
+    const ref = cur as TypeRef;
+    const info = ctx._genericAliases.get(ref.name)!;
+    if (ref.typeArgs.length !== info.params.length) return cur; // arity error surfaces in resolveType
+    const b = new Map<string, TypeAnn>();
+    info.params.forEach((p, i) => b.set(p, ref.typeArgs[i]));
+    const next = substituteTypeParams(info.body, b);
+    if (next.kind !== 'TypeRef') return t; // struct/union body — keep the alias reference
+    cur = next;
+  }
+  return cur;
+}
+
 // Substitute type parameters with concrete type arguments in a type AST.
 // Shared sub-trees are reused as-is: TypeAnn nodes are treated as immutable
 // downstream (resolveType only reads them).
@@ -40,7 +62,9 @@ export function substituteTypeParams(t: TypeAnn, bindings: Map<string, TypeAnn>)
     case 'TypeFixedArray':
       return { ...t, element: substituteTypeParams(t.element, bindings) };
     case 'TypeTuple':
-      return { ...t, elements: t.elements.map(e => ({ ...e, type: substituteTypeParams(e.type, bindings) })) };
+      // Parser emits elements with `typeAnn` (runtime shape; the ast.ts
+      // declaration says `type` but parser is the source of truth here).
+      return { ...t, elements: t.elements.map(e => ({ ...e, typeAnn: substituteTypeParams((e as unknown as { typeAnn: TypeAnn }).typeAnn, bindings) })) };
     case 'TypePointer':
       return { ...t, pointee: substituteTypeParams(t.pointee, bindings) };
     case 'TypeFunc':
@@ -98,7 +122,7 @@ export function monoGenericAlias(
     ctx._genericAliasInFlight.delete(key);
     ctx._genericAliasInstances.set(key, instName);
     if (body.kind === 'TypeObject') {
-      emitGenericStructInstance(ctx, instName, body);
+      emitGenericStructInstance(ctx, instName, body, info.name);
     } else {
       ctx.resolveTupleType(body, instName);
     }

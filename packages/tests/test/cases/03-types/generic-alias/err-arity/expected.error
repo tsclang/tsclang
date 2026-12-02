@@ -1,0 +1,2 @@
+type alias "Pair" expects 2 type argument(s), got 1
+error[E120]

@@ -1,0 +1,2 @@
+type Nullable<T> = T | null;
+let x: Nullable = null;

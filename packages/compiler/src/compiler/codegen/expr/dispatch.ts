@@ -707,7 +707,17 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
             const code = _v.litType === 'string' ? ctx._stringLiteralToByte(_v) : ctx._charCode(_v.value);
             return `.${p.key} = ${_ft === 'uint8_t' ? code + 'U' : String(code)}`;
           }
-          return `.${p.key} = ${ctx.exprToC(_v, lines, depth)}`;
+          // Propagate the field's type as _expectedType so nested literals
+          // (empty array, decimal, nested ObjLit) honour the declared shape.
+          const _prevEt = ctx._expectedType;
+          if (_ft) ctx._expectedType = _ft;
+          let _vc: string;
+          try {
+            _vc = ctx.exprToC(_v, lines, depth);
+          } finally {
+            ctx._expectedType = _prevEt;
+          }
+          return `.${p.key} = ${_vc}`;
         });
         return props.length > 0 ? `{ ${props.join(', ')} }` : `{}`;
       }

@@ -1,0 +1,8 @@
+class Node { value: i32; }
+type ReaderOf<T> = Ref<T>;
+function view(n: ReaderOf<Node>): i32 {
+    return n.value;
+}
+let x = new Node();
+x.value = 42;
+console.log(view(x));

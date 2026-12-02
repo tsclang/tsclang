@@ -4,6 +4,7 @@ import { mangleParams } from '../../types.js';
 import { DEFAULT_TARGET } from '@tsclang/shared';
 import type { Enum, VarDecl, FuncDecl, ExtensionFunc, Param, TypeAnn, TypeRef, TypeFunc, Block, Expression } from '@tsclang/ast';
 import { escapeCString } from '../expr/literals.js';
+import { unwrapGenericAlias } from '../types/generic-alias.js';
 // func.ts
 export function visitEnum(ctx: CodeGenContext, node: Enum) {
     const { name, members, isConst } = node;
@@ -148,6 +149,13 @@ export function ensureFuncPrototype(ctx: CodeGenContext, sym: { ctype?: string; 
 export function visitFuncDecl(ctx: CodeGenContext, node: FuncDecl, isTopLevel = false, isExported = false) {
     if (!node.body) return; // overload signature
     const { name, params, returnType, body, generator, decorators, typeParams } = node;
+
+    // Normalize generic alias wrappers in the signature (ReaderOf<T> → Ref<T>)
+    // so name-based borrow/move checks see the root wrapper. Idempotent.
+    for (const p of params) {
+      if (p.typeAnn) p.typeAnn = unwrapGenericAlias(ctx, p.typeAnn)!;
+    }
+    if (node.returnType) node.returnType = unwrapGenericAlias(ctx, node.returnType)!;
 
     // @platform(...) decorator: only emit for matching target
     const platformDec = (decorators ?? []).find((d) => d.name === 'platform');

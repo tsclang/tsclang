@@ -119,14 +119,46 @@ export function visitInterface(ctx: CodeGenContext, node: Interface) {
   // ----------------------------------------------------------------
   // Enums
   // ----------------------------------------------------------------
+// Does the (already substituted) body reference the alias itself? Tree<T>
+// recursion goes through Tree<T>[] — an indirect pointer the isSelfRef scan
+// in _emitStructType cannot see — so the forward declaration must be forced
+// before the Array typedef is emitted.
+function _referencesTypeAlias(t: TypeAnn | null | undefined, aliasName: string): boolean {
+  if (!t) return false;
+  switch (t.kind) {
+    case 'TypeRef':
+      return t.name === aliasName || (t.typeArgs ?? []).some(a => _referencesTypeAlias(a, aliasName));
+    case 'TypeUnion':
+      return t.types.some(x => _referencesTypeAlias(x, aliasName));
+    case 'TypeObject':
+      return t.fields.some(f => _referencesTypeAlias(f.typeAnn, aliasName));
+    case 'TypeArray':
+    case 'TypeFixedArray':
+      return _referencesTypeAlias(t.element, aliasName);
+    case 'TypeTuple':
+      return t.elements.some(e => _referencesTypeAlias(e.type, aliasName));
+    case 'TypePointer':
+      return _referencesTypeAlias(t.pointee, aliasName);
+    case 'TypeFunc':
+      return t.params.some(p => _referencesTypeAlias(p, aliasName)) || _referencesTypeAlias(t.ret, aliasName);
+    case 'TypeKeyOf':
+      return _referencesTypeAlias(t.target, aliasName);
+    default:
+      return false;
+  }
+}
+
 // Named struct instance of a generic alias body (Pair<i32, string> → Pair_i32_string),
 // emitted exactly like a hand-written struct alias. The instance must already be
 // registered in _genericAliasInstances by the caller so recursive references
 // (Tree<T> with a Tree<T>[] field) resolve to the same name.
-export function emitGenericStructInstance(ctx: CodeGenContext, instName: string, body: TypeAnn): void {
+export function emitGenericStructInstance(ctx: CodeGenContext, instName: string, body: TypeAnn, aliasName: string): void {
   const typeAnn = body as TypeObject;
   const hasMethod = typeAnn.fields.some((f: ObjectField) => f.isMethod);
   if (hasMethod) throw ctx.errorCode('E414', null, { detail: '"type" alias cannot contain methods; use "interface" instead' });
+  if (_referencesTypeAlias(typeAnn, aliasName)) {
+    ctx._ensureForwardDecl(instName);
+  }
   const fieldParts: string[] = [];
   const fieldCTypes: string[] = [];
   for (const f of typeAnn.fields) {

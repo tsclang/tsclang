@@ -1,0 +1,4 @@
+type Tup<A, B> = [A, B];
+let t: Tup<i32, f64> = [1, 2.5];
+console.log(t[0]);
+console.log(t[1]);
