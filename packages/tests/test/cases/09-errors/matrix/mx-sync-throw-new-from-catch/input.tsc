@@ -1,0 +1,15 @@
+// Catch a, throw a NEW error b: the caught payload must be released when
+// the arm exits via throw (the new one travels up instead). Target: after=0,
+// outer catch sees "second: ...".
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+function relay(path: string): void throws AppError {
+    try { fail(path); } catch (e: AppError) { console.log(e.message); throw new AppError("second: " + path); }
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    try { relay("a.txt"); } catch (e: AppError) { console.log(e.message); }
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

@@ -1,0 +1,8 @@
+before=0
+cleanup
+cannot open: a.txt
+cleanup
+cannot open: a.txt
+cleanup
+cannot open: a.txt
+after=0

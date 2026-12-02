@@ -1,0 +1,17 @@
+// ASYNC return-from-catch: the error is consumed inside the async fn and
+// the happy value returned. Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+async function consume(path: string): i32 {
+    try { await fail(path); } catch (e: AppError) { console.log(e.message); return 1; }
+    return 0;
+}
+async function main(): void {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    for (let i: i32 = 0; i < 3; i++) {
+        console.log(await consume("a.txt"));
+    }
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

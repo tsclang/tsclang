@@ -1,0 +1,16 @@
+// Rethrow through a call that returns its argument: throw wrapErr(e);
+// The wrapper is identity — the payload must still be released exactly
+// once at the outer catch. Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+function wrapErr(e: AppError): AppError { return e; }
+function relay(path: string): void throws AppError {
+    try { fail(path); } catch (e: AppError) { throw wrapErr(e); }
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    try { relay("a.txt"); } catch (e: AppError) { console.log(e.message); }
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

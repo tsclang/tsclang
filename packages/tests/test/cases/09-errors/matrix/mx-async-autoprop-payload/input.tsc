@@ -1,0 +1,17 @@
+// ASYNC auto-propagation: await of a throwing async fn WITHOUT try/catch,
+// error must travel to the caller's catch WITH its payload intact, and be
+// released exactly once. Known hole: the poll fn goes to _cleanup without
+// ever copying _await_N._result.error into self->_result, so the caller
+// sees a zero-filled error. Target: message observed at main + after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+async function relay(path: string): void throws AppError {
+    await fail(path);
+}
+async function main(): void {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    try { await relay("a.txt"); } catch (e: AppError) { console.log(e.message); }
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

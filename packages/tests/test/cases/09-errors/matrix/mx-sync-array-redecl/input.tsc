@@ -1,0 +1,13 @@
+// REGRESSION: empty annotated array literal (const arr: Box[] = []) in a
+// throws function used to emit TWO declarations of the same C variable
+// (Array_Box arr = {0}; followed by Array_Box arr = {.data = NULL ...})
+// — invalid C, gcc redefinition error. Target: single declaration, valid C.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+class Box { v: i32; }
+function fail(): void throws AppError { throw new AppError("boom"); }
+function demo(): void throws AppError {
+    const arr: Box[] = [];
+    console.log(arr.length);
+    fail();
+}
+try { demo(); } catch (e: AppError) { console.log(e.message); }

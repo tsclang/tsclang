@@ -1,0 +1,17 @@
+// Closure capturing the caught payload: the env copy must not create a
+// second owning reference (double release) and must not leak the payload
+// when the closure dies. Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    try {
+        fail("a.txt");
+    } catch (e: AppError) {
+        const shout = (): string => { return "!" + e.message; };
+        console.log(shout());
+    }
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

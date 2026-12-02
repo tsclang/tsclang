@@ -1,0 +1,17 @@
+// Owned locals created INSIDE the catch arm (dynamic string + array):
+// they must be released when the arm scope ends. Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    try {
+        fail("a.txt");
+    } catch (e: AppError) {
+        const note = "[" + e.message + "]";
+        const parts: string[] = [note, note];
+        console.log(parts[0]);
+    }
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

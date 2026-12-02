@@ -1,0 +1,17 @@
+// Multi-throw (throws A | B), both arms caught in a loop — #349 fixed the
+// slot switch; this pins both payloads released across iterations.
+// Target: after=0.
+class FileError extends Error { constructor(msg: string) { super(msg); } }
+class NetError extends Error { constructor(msg: string) { super(msg); } }
+function failF(path: string): void throws FileError | NetError {
+    throw new FileError("f: " + path);
+}
+function failN(host: string): void throws FileError | NetError {
+    throw new NetError("n: " + host);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 2; i++) {
+    try { failF("a.txt"); } catch (e: FileError | NetError) { console.log(e.message); }
+    try { failN("h"); } catch (e: FileError | NetError) { console.log(e.message); }
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

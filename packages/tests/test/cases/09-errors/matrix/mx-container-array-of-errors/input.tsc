@@ -1,0 +1,18 @@
+// Array of error objects: 3 payloads pushed into AppError[] inside a
+// function; when the array dies its elements must be destructed.
+// Known hole: generic tsc_array_free_<T> only frees the backing buffer,
+// never the elements. Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+function collect(): void {
+    const errs: AppError[] = [];
+    for (let i: i32 = 0; i < 3; i++) {
+        try { fail("a.txt"); } catch (e: AppError) { errs[errs.length] = e; }
+    }
+    console.log(errs[0].message);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+collect();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

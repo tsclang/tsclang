@@ -1,0 +1,15 @@
+// CONTROL: rethrow of the caught binding by identifier — the single
+// reference travels up and the outer catch releases it (proven by
+// rethrow-arc-balance in #349). Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+function relay(path: string): void throws AppError {
+    try { fail(path); } catch (e: AppError) { throw e; }
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    try { relay("a.txt"); } catch (e: AppError) { console.log(e.message); }
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

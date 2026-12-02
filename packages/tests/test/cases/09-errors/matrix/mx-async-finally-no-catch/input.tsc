@@ -1,0 +1,14 @@
+// ASYNC try/finally without catch: the error passes through to main with
+// payload intact, finally runs first. Target: message observed + after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+async function relay(path: string): void throws AppError {
+    try { await fail(path); } finally { console.log("cleanup"); }
+}
+async function main(): void {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    try { await relay("a.txt"); } catch (e: AppError) { console.log(e.message); }
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

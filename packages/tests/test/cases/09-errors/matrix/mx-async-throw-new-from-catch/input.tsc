@@ -1,0 +1,17 @@
+// ASYNC catch a, throw a NEW error: the caught payload must be released
+// when the arm exits via throw; the new one travels to main and is
+// released there. Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+async function relay(path: string): void throws AppError {
+    try { await fail(path); } catch (e: AppError) { console.log(e.message); throw new AppError("second: " + path); }
+}
+async function main(): void {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    for (let i: i32 = 0; i < 3; i++) {
+        try { await relay("a.txt"); } catch (e: AppError) { console.log(e.message); }
+    }
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

@@ -1,0 +1,10 @@
+// SPAWN without throws (control): env struct is freed by the thread fn.
+// Target: after=0. (Baseline for the throws-spawn cases.)
+async function main(): void {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    const t = spawn {
+        console.log("worker");
+    };
+    await t.join();
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

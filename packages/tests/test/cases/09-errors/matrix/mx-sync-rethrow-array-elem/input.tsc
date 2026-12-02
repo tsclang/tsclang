@@ -1,0 +1,18 @@
+// Rethrow through an array slot: box = [e]; throw box[0]; The error must
+// be moved (not blindly copied) — exactly one release at the outer catch,
+// the array must not keep a second owning copy. (Annotated EMPTY array
+// literal `const box: AppError[] = []` hits the unrelated redecl bug,
+// pinned separately by mx-sync-array-redecl — kept out to isolate THIS
+// hole.) Target: after=0, message intact at the outer catch.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+function relay(path: string): void throws AppError {
+    try { fail(path); } catch (e: AppError) { const box = [e]; throw box[0]; }
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    try { relay("a.txt"); } catch (e: AppError) { console.log(e.message); }
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

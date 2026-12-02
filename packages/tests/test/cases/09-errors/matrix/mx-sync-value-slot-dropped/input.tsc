@@ -1,0 +1,12 @@
+// Value slot on the HAPPY path: a throws function returning a dynamic
+// string, whose result is discarded inside try (caught error never happens
+// here). The returned value must be released exactly once. Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function make(tag: string): string throws AppError {
+    return "built: " + tag;
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    try { make("a.txt"); } catch (e: AppError) { console.log(e.message); }
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

@@ -1,0 +1,11 @@
+// continue from inside the catch arm, 3 iterations — every caught payload
+// must be released. Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    try { fail("a.txt"); } catch (e: AppError) { console.log(e.message); continue; }
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

@@ -1,0 +1,19 @@
+// A class FIELD of error type: storing the caught payload into a Holder
+// instance, then letting the holder die. Known hole: X_free releases only
+// direct String fields — nested class fields are never cascaded.
+// Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+class Holder { last: AppError; }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+function record(): void {
+    const h = new Holder();
+    try { fail("a.txt"); } catch (e: AppError) { h.last = e; }
+    console.log(h.last.message);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    record();
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

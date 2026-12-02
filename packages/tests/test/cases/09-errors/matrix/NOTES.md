@@ -1,0 +1,88 @@
+# Error-ownership matrix — inventory (#350/#351 probe, NO FIXES APPLIED)
+
+33 cases: expected.c = CURRENT codegen (fact), expected.out / target-C = SPEC
+(goal). Red = hole. Written 2026-12-03 after code audit; classified by severity.
+Counters via `tsc_debug_live_strings()` (desktop only; AVR = static ring pool,
+release is a no-op there by design).
+
+## Legend
+- **LEAK-N** — N payload strings leaked per run (counter)
+- **BAD-C** — generated C does not compile (worst class: the construct is unusable)
+- **LOST** — error silently swallowed / control flow lies
+- **WRONG-SEM** — statement after throw still executes
+- **OK** — current behavior already matches the target
+
+## Results (2026-12-03, develop @ 8f533365)
+
+### Sync — catch exits
+| case | status | hole |
+|---|---|---|
+| mx-sync-arm-end | OK | control |
+| mx-sync-arm-end-goto | OK | control (goto-fn, catch consumes) |
+| mx-sync-propagate-goto | OK | control (`?` out of goto-fn — no leak, refcount in heap header) |
+| mx-sync-catch-break | LEAK-1 | break exits arm before Result_free |
+| mx-sync-catch-continue | LEAK-3 | same, per iteration |
+| mx-sync-catch-return | LEAK-3 | non-throws fn consumes error, nobody releases |
+| mx-sync-catch-return-goto | LEAK-3 | same |
+| mx-sync-throw-new-from-catch | LEAK-3 | old payload never released when arm throws new |
+| mx-sync-rethrow-ident | OK | control (single ref travels up) |
+| mx-sync-rethrow-alias | OK | control |
+| mx-sync-rethrow-array-elem | OK | control |
+| mx-sync-rethrow-wrap-call | OK | control |
+| mx-sync-finally-with-catch | OK | control |
+| mx-sync-finally-no-catch | **LOST** | `if (!_res.ok) { }` empty block: error destroyed, fn returns ok=true — silent swallow + lie |
+| mx-sync-multi-throw-loop | **BAD-C** | union-catch `catch (e: A \| B)` never binds `e`, `.message` unresolved |
+| mx-sync-catch-owned-locals | **BAD-C** | VarDecl inside catch arm: declaration lost, cleanup `tsc_string_release(note)` kept → undeclared |
+| mx-sync-value-slot-dropped | LEAK-3 | happy-path value (dynamic string) discarded in try → never released |
+| mx-sync-value-slot-captured | **BAD-C** | `v = make()` in try: GNU statement-expr wraps a `String _tsc_tmp = <Result>` — Result never unwrapped to .value |
+| mx-sync-array-redecl | **BAD-C** (target-C red) | annotated array literal in throws fn → `T x = {0}; T x = {.data=…}` redefinition |
+| mx-sync-rethrow-alias-goto | **BAD-C** | same redecl (non-empty literal this time) — blocks the goto+rethrow leak probe |
+
+### Async
+| case | status | hole |
+|---|---|---|
+| mx-async-catch-arm-end | **BAD-C** | throw in async uses `_arg_0` (stale ctor param) instead of real arg; catch `.message` not resolved to `._base.message` |
+| mx-async-autoprop-payload | **BAD-C** | same ctor bug (runtime probe of the lost-error hole blocked) |
+| mx-async-throw-new-from-catch | **BAD-C** | same |
+| mx-async-return-from-catch | **BAD-C** | + `implicit declaration of 'consume'` — async fn used before emitted |
+| mx-async-finally-no-catch | **BAD-C** | same ctor bug |
+
+Code-audit facts behind these (async-stmt.ts): binding is a struct copy w/o
+retain; `_await_N._result.error` never freed by anyone; auto-propagation goes
+`goto _cleanup` WITHOUT copying the error into `self->_result` (caller sees a
+zero-filled error — wrong tag for multi-throw = UB at the caller); `_cleanup`
+releases only promoted string/class/array fields.
+
+### Spawn / threads
+| case | status | hole |
+|---|---|---|
+| mx-spawn-ok-env-freed | OK | control (non-throws path frees env) |
+| mx-spawn-throw-payload-freed | **BAD-C** | same `_arg_0` ctor bug |
+| mx-spawn-throw-skips-rest | **WRONG-SEM** | `env->result = …` emitted inline, no return → statements after throw RUN (confirmed: "after-throw" printed) |
+| mx-spawn-throw-observed | BAD-C (blocked) | same `_arg_0` ctor bug — cannot compile today; fact-pinning intent kept (after the ctor fix it compiles and pins today's swallow: join never reads `env->result`; target semantics needs a decision, report §5) |
+
+### Containers
+| case | status | hole |
+|---|---|---|
+| mx-container-array-of-errors | **BAD-C** | `tsc_array_get_checked_AppError` not generated + `.message` unresolved; separately: generic `tsc_array_free_<T>` never destructs class elements (LEAK once readable) |
+| mx-container-class-error-field | **BAD-C** | `.message` on field access unresolved; separately: `X_free` never cascades into class-typed fields (LEAK once readable) |
+| mx-container-closure-capture | **BAD-C** | lambda in catch arm: env declaration lost, `tsc_env_release(shout_env)` kept → undeclared |
+
+### AVR
+| case | status | note |
+|---|---|---|
+| mx-avr-throw-catch | OK (C-snapshot) | no malloc/free on error path; strings land in the 256-byte ring pool; release is no-op — no leaks possible, price: silent overwrite of long-lived messages under churn (platform trade-off, document) |
+
+## Severity ranking
+(verified by runner 2026-12-03: gcc-fail ×14 + array-redecl c-compare-against-target = 15 BAD-C)
+1. **BAD-C × 15** — constructs are unusable today: async/spawn throw ctor `_arg_0` (7: 5 async + spawn-payload-freed + spawn-observed), union-catch binding (1), vardecl/closure in catch arm (2), array-of-class read (2), array literal in throws fn (2), try-value assign (1)
+2. **LOST × 1** — try/finally w/o catch silently converts error to ok (control-flow lie; also the async auto-prop variant per code audit)
+3. **WRONG-SEM × 1** — spawn throw does not stop the body
+4. **LEAK × 8 case-runs** — break/continue/return exits, throw-new-from-catch, dropped value slot, (async payload — blocked by BAD-C, confirmed by audit)
+5. **OK × 10** — controls proving what already works (arm-end incl. goto-fn, all rethrow forms, `?` out of goto-fn, finally+catch, spawn non-throws env)
+
+## Not covered by cases (audit-only)
+- Async auto-prop zero-filled error at caller (blocked by ctor BAD-C; audit: async-stmt.ts:120-127)
+- `_cleanup` label in async never frees `_await_N._result.error`
+- env strings copied into spawn env without retain (double-own once payload BECOMES observed)
+- catch param outside move-tracking (`throw e; e.message` compiles silently)

@@ -1,0 +1,18 @@
+// return-from-catch inside a goto-cleanup function (owns an array).
+// Target: after=0. Both the payload and the owned array must be handled
+// exactly once on this path.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+function consume(tag: string): boolean {
+    const keep: string[] = ["x", "y"];
+    try { fail(tag); } catch (e: AppError) { console.log(e.message); return true; }
+    console.log(keep[0]);
+    return false;
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    console.log(consume("a.txt"));
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

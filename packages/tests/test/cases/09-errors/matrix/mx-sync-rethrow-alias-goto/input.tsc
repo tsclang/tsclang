@@ -1,0 +1,16 @@
+// rethrow-alias inside a goto-cleanup function (owns an array): the throw
+// path must not double-release the payload and must not leak it, and the
+// owned array must still be freed on the way out. Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+function relay(tag: string): void throws AppError {
+    const keep: string[] = ["x", "y"];
+    try { fail(tag); } catch (e: AppError) { const t = e; throw t; }
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    try { relay("a.txt"); } catch (e: AppError) { console.log(e.message); }
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

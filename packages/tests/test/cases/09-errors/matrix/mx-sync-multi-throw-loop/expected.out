@@ -1,0 +1,6 @@
+before=0
+f: a.txt
+n: h
+f: a.txt
+n: h
+after=0

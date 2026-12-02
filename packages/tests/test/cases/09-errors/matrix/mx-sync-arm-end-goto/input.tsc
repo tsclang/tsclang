@@ -1,0 +1,18 @@
+// Same as mx-sync-arm-end, but inside a function that owns an array —
+// forces goto-cleanup layout. Fact 3: Result_free is emitted before the
+// cleanup label, so on ANY error path through the function the free never
+// runs. Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+function work(tag: string): void {
+    const keep: string[] = ["x", "y"];
+    try { fail(tag); } catch (e: AppError) { console.log(e.message); }
+    console.log(keep[0]);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    work("a.txt");
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

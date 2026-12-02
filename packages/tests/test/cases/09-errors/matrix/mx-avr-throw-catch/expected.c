@@ -1,0 +1,37 @@
+#include "runtime.h"
+
+typedef struct { TscError _base; } AppError;
+static AppError AppError_new(String msg) { AppError s = {0}; s._base.message = msg; return s; }
+
+typedef struct { bool ok; union { int _dummy; AppError error; }; } Result_void_AppError;
+
+Result_void_AppError fail_string(String path) {
+    return (Result_void_AppError){.ok = false, .error = AppError_new(tsc_string_concat(STR_LIT("cannot open: "), path))};
+}
+
+static void AppError_free(AppError *self) {
+    if (!self) return;
+    tsc_string_release(self->_base.message);
+}
+
+static void Result_void_AppError_free(Result_void_AppError *r) {
+    if (!r->ok) {
+        AppError_free(&r->error);
+    }
+}
+
+void work(void) {
+    Result_void_AppError _res_0 = fail_string(STR_LIT("a.txt"));
+    if (!_res_0.ok) {
+        AppError e = _res_0.error;
+        tsc_out_string(e._base.message);
+        tsc_out_ch('\n');
+    }
+    Result_void_AppError_free(&_res_0);
+}
+
+int main(void) {
+    TSC_INIT();
+    work();
+    return 0;
+}

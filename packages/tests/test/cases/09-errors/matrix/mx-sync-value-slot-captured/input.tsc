@@ -1,0 +1,13 @@
+// CONTROL: value slot captured into a variable on the happy path — the
+// variable's own cleanup releases it once. Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function make(tag: string): string throws AppError {
+    return "built: " + tag;
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    let v = "";
+    try { v = make("a.txt"); } catch (e: AppError) { console.log(e.message); }
+    console.log(v);
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

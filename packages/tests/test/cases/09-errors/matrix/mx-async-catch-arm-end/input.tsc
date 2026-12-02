@@ -1,0 +1,14 @@
+// ASYNC catch arm falls through, 3 iterations: every caught payload must
+// be released. Known holes: binding is a struct copy without retain, and
+// _await_N._result.error is never freed by anyone. Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+async function main(): void {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    for (let i: i32 = 0; i < 3; i++) {
+        try { await fail("a.txt"); } catch (e: AppError) { console.log(e.message); }
+    }
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

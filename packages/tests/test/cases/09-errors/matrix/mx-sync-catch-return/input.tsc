@@ -1,0 +1,16 @@
+// Catch arm exits via return: the error is consumed inside the function.
+// Target: after=0. Checks that the return path does not double-release
+// and does not leak the payload.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+function consume(path: string): boolean {
+    try { fail(path); } catch (e: AppError) { console.log(e.message); return true; }
+    return false;
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    console.log(consume("a.txt"));
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

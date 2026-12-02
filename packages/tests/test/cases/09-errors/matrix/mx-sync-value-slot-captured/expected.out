@@ -1,0 +1,5 @@
+before=0
+built: a.txt
+built: a.txt
+built: a.txt
+after=0

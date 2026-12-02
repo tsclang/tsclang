@@ -1,0 +1,13 @@
+// SPAWN error observation — CURRENT-FACT case (expected green until the
+// target semantics is sanctioned): today env->result is never read by the
+// join, so the throw is silently swallowed. The target semantics proposal
+// is in the matrix report (options A/B/C). This case pins today's behavior
+// so any change is a conscious one.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function main(): void {
+    const t = spawn throws AppError {
+        throw new AppError("worker failed: " + "disk");
+    };
+    await t.join();
+    console.log("joined");
+}

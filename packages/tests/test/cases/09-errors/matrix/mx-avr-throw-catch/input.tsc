@@ -1,0 +1,13 @@
+// AVR/baremetal compile shape: throw + catch with a DYNAMIC message
+// (concat) must compile without heap calls — strings land in the static
+// ring pool and tsc_string_release is a no-op there. [F] case: the C must
+// not contain malloc/free on the error path (asserted by review, pinned by
+// this snapshot).
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+function work(): void {
+    try { fail("a.txt"); } catch (e: AppError) { console.log(e.message); }
+}
+work();

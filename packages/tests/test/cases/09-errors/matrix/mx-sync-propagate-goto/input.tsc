@@ -1,0 +1,19 @@
+// CONTROL (verified green): `?`-propagation out of a throws function with
+// owned locals — the error struct is copied up and the CALLER's catch does
+// the single release (refcount lives in the string's heap header, so the
+// local Result slot being skipped by the early return leaks nothing).
+// Pins this invariant against regressions.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+function relay(tag: string): void throws AppError {
+    const keep = "pre" + "fix";
+    fail(tag);
+    console.log(keep);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    try { relay("a.txt"); } catch (e: AppError) { console.log(e.message); }
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

@@ -1,0 +1,18 @@
+// try/catch/finally combined: payload released once, finally-scoped owned
+// local (dynamic string) released once. Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    try {
+        fail("a.txt");
+    } catch (e: AppError) {
+        console.log(e.message);
+    } finally {
+        const marker = "fin" + "!";
+        console.log(marker);
+    }
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
