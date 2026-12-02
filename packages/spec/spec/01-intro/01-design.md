@@ -1,6 +1,6 @@
 # Дизайн-философия
 
-> Spec status: verified @ 4ad8489d · 2026-10-31 · #205
+> Spec status: verified @ 8706807f · 2026-12-02 · #347
 
 ## Иерархия приоритетов
 
@@ -49,6 +49,8 @@
 | `var` | Синоним `let` | Нет hoisting/TDZ |
 | `typeof` | Только compile-time | Нет runtime reflection |
 | `delete` | Нет оператора | Ownership не позволяет |
+| Runtime union `A \| B` (разные носители) | Только discriminanted union, literal union, `T \| null` | Нет boxed-динамики: у значения один C-тип |
+| Type narrowing по union | Сужение только через тег (`if (x.ok)`) | `typeof`/структурное сужение требует runtime-информации о типе, которой нет |
 | `===` / `!==` | Синонимы `==` / `!=` | Нет type coercion в TSClang; `==` работает как `===` (без приведения типов) |
 
 ### Пример

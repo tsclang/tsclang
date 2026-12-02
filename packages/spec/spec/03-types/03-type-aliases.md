@@ -189,11 +189,34 @@ const s2 = d as string    // "north" — кратко
 
 | Позиция | Разрешено |
 |---------|-----------|
-| `type` alias | ✅ |
-| Тип параметра функции | ✅ |
+| `type` alias с именем | ✅ единственная позиция объявления |
+| Тип параметра функции (по имени алиаса) | ✅ |
 | Generic параметр (`keyof`, `Pick`, `Record`) | ✅ |
+| Инлайн-аннотация `let x: "a" \| "b"` | ❌ error[E109] — множеству нужно имя для E114-трекинга (то же правило, что у numeric) |
 | Runtime union с другим типом (`Dir \| i32`) | ❌ |
 | Автоконверт в `string` | ❌ |
+
+### Nullable string literal union
+
+`type Maybe = "yes" | "no" | null` — SLU-енум, обёрнутый в общую optional-модель (`opt_`):
+
+```typescript
+type Maybe = "yes" | "no" | null;
+
+const m: Maybe = "yes";       // const opt_Maybe m = {true, Maybe_yes};
+const n: Maybe = null;        // const opt_Maybe n = {false, 0};
+if (m != null) {              // if (m.has_value)
+    console.log(m == "yes");  // tsc_out_bool(m.value == Maybe_yes);
+}
+```
+
+```c
+typedef enum { Maybe_yes, Maybe_no } Maybe;
+static const char *Maybe_values[] = { "yes", "no" };
+typedef struct { bool has_value; Maybe value; } opt_Maybe;
+```
+
+Сравнение со значением (`m == "yes"`) вне narrowing-ветки компилируется в `m.has_value && m.value == Maybe_yes`; для `!=` инвертируется всё выражение целиком — `null` не равен ни одному значению (семантика TS). Значение вне множества — error[E114]; инлайн-юнион — error[E109].
 
 ## Boolean Literal Union
 
@@ -245,6 +268,14 @@ let t: Status = 2;
 t = 3;                            // ошибка E114: "3" не входит в Status
 const a: Small = 255;             // ok — 255 входит и влезает в u8
 const n = s + 1;                  // const double n = s + 1; — арифметика носителя
+
+// Nullable — носитель, обёрнутый в opt_ (та же optional-модель, что T | null)
+type Level = 1 | 2 | null;        // typedef <carrier> Level; + opt_Level
+
+const l: Level = 2;               // const opt_Level l = {true, 2};
+let empty: Level = null;          // opt_Level empty = {false, 0};
+empty = 1;                        // empty = (opt_Level){true, 1};
+console.log(l == 2);              // l.has_value && l.value == 2
 ```
 
 **Носители:** `number`, `i8`..`i64`, `u8`..`u64`, `f32`, `f64`, `d8`..`d64`, `usize`, `isize`. Носитель обязан быть числовым (`type W: string = 1 | 2` — error[E109]).
@@ -257,7 +288,8 @@ const n = s + 1;                  // const double n = s + 1; — арифмет�
 | Дробный литерал в целом носителе | error[E101] | `type X: u8 = 0.5 \| 1` |
 | Значение вне множества (объявление) | error[E114] | `const s: Status = 3` |
 | Значение вне множества (присваивание) | error[E114] | `s = 3` |
-| Смешение с другими типами (и `null`) | error[E109] | `type M = 1 \| true`, `type N = 1 \| null` |
+| Nullable: значение вне множества | error[E114] | `const l: Level = 3` при `type Level = 1 \| 2 \| null` |
+| Смешение с другими типами | error[E109] | `type M = 1 \| true`, `type N = 1 \| "a"` |
 | Нечисловой носитель | error[E109] | `type W: string = 1 \| 2` |
 | Inline union без имени алиаса | error[E109] | `const x: 1 \| 2 = 1` — множеству нужно имя для E114-трекинга |
 | Non-nullable runtime union | error[E109] | `type U = i32 \| f64` — используйте literal union, `T \| null` или interface |
@@ -270,13 +302,73 @@ const n = s + 1;                  // const double n = s + 1; — арифмет�
 
 | Позиция | Статус |
 |---|---|
-| `type` alias с именем | ✅ единственная позиция |
+| `type` alias с именем | ✅ единственная позиция объявления |
 | Прямая аннотация `let x: 1 \| 2` | ❌ error[E109] — нет имени для множества |
-| `T \| null` (nullable) | ❌ error[E109] — пока не поддержано (будущее расширение) |
+| `T \| null` (nullable) | ✅ `opt_<Name>` поверх носителя |
 | Арифметика | ✅ результат — носитель (number/u8/…) |
 
 **Дивергенция из TS (П3):** TS вывел бы минимальный вмещающий тип литералов и допускает inline-аннотации. TSClang выбирает предсказуемый явный носитель (дефолт `number`), потому что смена множества не должна молча менять C-тип на bare metal, а inline-объединения без имени не обеспечивают проверку множества. Синтаксис `type N: T = …` — заготовка под будущий enum-underlying (`enum Color: u8`).
 
+
+## Discriminated Unions
+
+Union of object literals с **общим тег-полем** компилируется в tagged struct — безопасный выбор варианта без boxed-динамики. Правила детекта тега:
+
+- каждый лист юниона — object literal (`{ … }`);
+- листья делят **одно поле**, чей тип во всех листьях — литерал одного kind (`bool` или `string`);
+- значения тега **попарно различны**.
+
+```typescript
+type Res = { ok: true; value: i32 } | { ok: false; error: i32 };
+
+const r: Res = { ok: true, value: 42 };
+if (r.ok) {
+    console.log(r.value);   // безопасно: тег проверен
+}
+```
+
+```c
+typedef struct { bool ok; union { int32_t value; int32_t error; }; } Res;
+
+Res r = { .ok = true, .value = 42 };
+if (r.ok) {
+    tsc_out_f64((double)(r.value));
+    tsc_out_ch('\n');
+}
+```
+
+**Строковый тег** даёт енум с константами `<Name>_<tag>` — сравнение `s.kind == "circle"` компилируется в `s.kind == Shape_circle` (маппинг как у string literal union):
+
+```typescript
+type Shape = { kind: "circle"; r: f64 } | { kind: "rect"; w: f64; h: f64 };
+
+const s: Shape = { kind: "circle", r: 2.5 };
+if (s.kind == "rect") {
+    console.log(s.w);
+}
+```
+
+```c
+typedef enum { Shape_circle, Shape_rect } Shape_tag;
+static const char *Shape_tag_values[] = { "circle", "rect" };
+typedef struct { Shape_tag kind; union { double r; struct { double w; double h; }; }; } Shape;
+```
+
+**Payload-слоты.** Каждый не-теговский поле варианта получает один C `union`-слот по имени. Одно имя поля в разных вариантах должно иметь один C-тип — иначе error[E109]. Вариантные наборы полей записаны в реестре (`tagVariantFields`): `_free` релизит только String-payload **активного** варианта (`switch` по тегу) — чужие строки не трогаются.
+
+**Ownership / W016.** Чтение payload-поля без чтения тега в той же функции — warning[W016] (эвристика как у W014: факт чтения `.tag` в функции снимает предупреждение, позиция не важна). Сужения типов через `typeof`-подобные механизмы **нет** — единственный способ узнать активный вариант это тег (см. дивергенции в 01-design).
+
+**Generic:** `type Res<T, E> = { ok: true; value: T } | { ok: false; error: E }` — монорфизация как у struct-инстансов: `Res<i32, string>` → именованный инстанс `Res_i32_string` (кеш инстансов до эмита — рекурсивные типы работают).
+
+**Ошибки:**
+
+| Ситуация | Код |
+|---|---|
+| Юнион object-литералов без валидного тега (нет общего поля / тег не литерал / дубликаты значений) | error[E109] с подсказкой про тег |
+| `let s: Shape = { kind: "hexagon", … }` — значение вне tagMembers | error[E114] |
+| Тег-поле в object literal не литерал нужного kind (`kind: 42`) | error[E414] |
+| Payload-имя с разными C-типами в разных вариантах | error[E109] |
+| Методы в variant-объекте | error[E414] — `type` не содержит методов |
 
 
 ## Utility Types

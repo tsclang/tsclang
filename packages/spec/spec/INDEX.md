@@ -68,9 +68,10 @@
 | **Enum** | Числовой, строковый, `const enum`; утилиты; switch/match с enum. |
 | **Type Aliases** | `type UserId = i32` (opaque/номинальный) vs `type Point = { ... }` (структурный). |
 | **Generic Type Aliases** | `type Nullable<T> = T \| null` — мономорфизация в точке использования (AST→AST подстановка); прозрачные инстансы (`Id<T>`→`uint8_t`), именованные struct/tuple (`Pair<i32,string>`→`Pair_i32_string`), рекурсия через indirection; E120 арность/без аргументов. |
-| **String Literal Union** | Compile-time only; компилируется в C enum + rodata таблицу строк; явная конверсия в string. |
+| **String Literal Union** | Compile-time only; компилируется в C enum + rodata таблицу строк; явная конверсия в string; `"a" \| "b" \| null` → `opt_` поверх енума; инлайн-аннотация — error[E109]. |
 | **Boolean Literal Union** | `true \| false` коллапс в `bool`; с `null` — `opt_bool`; строгие подмножества и смешение — error[E109]. |
-| **Numeric Literal Union** | `type N = 1 \| 2` — typedef носителя (дефолт `number`); явный `type N: u8 = …`; E101 носитель, E114 множество; только именованный алиас. |
+| **Numeric Literal Union** | `type N = 1 \| 2` — typedef носителя (дефолт `number`); явный `type N: u8 = …`; E101 носитель, E114 множество; только именованный алиас; `1 \| 2 \| null` → `opt_` поверх носителя. |
+| **Discriminated Unions** | `{ kind: "a"; … } \| { kind: "b"; … }` → tagged struct (bool/string тег, payload-union); сравнение тега с литералом маппится на енум-константу; per-tag `_free`; W016 на unchecked payload; generic `Res<T,E>` → `Res_i32_string`. |
 | **Utility Types** | Compile-time type operators: Partial, Required, Readonly, NonNullable, Pick, Omit, Record, ReturnType, Parameters, Awaited; правило А+Б для generic functions. |
 
 ### 04 — Ownership и модель памяти ([04-ownership/](./04-ownership/))

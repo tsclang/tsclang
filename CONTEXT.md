@@ -563,3 +563,32 @@ Docs-only, код/корпус не менялись. Готчи ревизии:
 **Не поддержано (задокументировано в спеке 03-type-aliases.md):** default type params (`type Res<T, E = ErrCode>` — синтаксическая ошибка), constraints на type-параметры алиаса.
 
 +10 кейсов 03-types/generic-alias (03-types: 582→592). Спека: 03-type-aliases.md раздел «Generic Type Aliases» + INDEX.md.
+
+## 26. #347 — Discriminated Unions + Nullable Literal Unions (шаги 1–7)
+
+`type Res = { ok: true; value: i32 } | { ok: false; error: i32 }` → tagged struct без boxed-динамики.
+
+**Ядро `codegen/types/discriminated-union.ts`:**
+- `detectDiscriminatedUnion(ctx, typeAnn)`: все листья TypeObject; общее поле; литералы одного kind (bool|string); значения попарно различны. Иначе null → дальше по цепочке замков.
+- `emitDiscriminatedUnion(ctx, name, cname, info)`: bool-тег → `typedef struct { bool ok; union {…}; } Res;`; string-тег → `<cname>_tag` enum + `values[]` + класс-енум с `enumConstPrefix: cname` (константы `Shape_circle`, НЕ `Shape_tag_circle`).
+- ClassMeta DU-поля: `isDiscriminatedUnion, tagField, tagKind, tagMembers, tagVariantFields` (+общий `enumConstPrefix`). Payload-слот по имени; одно имя в разных вариантах = один C-тип, иначе E109.
+- Точки вызова: types-alias TypeUnion-ветка (первым делом) и monoGenericAlias (body TypeUnion + disc → именованный инстанс `Res_i32_string`, кеш ДО эмита как у struct-инстансов).
+
+**enumConstPrefix — 6 точек SLU-маппинга** литерал→константа (assign.ts, call-dispatch.ts, control-flow.ts switch, async-stmt.ts, vardecl.ts, operators.ts): `${def.enumConstPrefix ?? type}_${val}`. Бонус: обычные SLU тоже получили сравнение `d == "north"` через operators-перехват.
+
+**Per-tag `_free`** (`_ensureClassFree` DU-ветка): release только String-payload активного варианта — string-тег → `switch` по тегу, bool-тег → `if (self->ok)`.
+
+**W016** (unchecked payload read): эвристика W014 — `_collectMemberReads` собирает `name.prop` Set на тело функции; чтение payload без любого чтения `name.tagField` → warning. Дедуп `_duUnwrapWarned`. Save/restore в func.ts, сеттинг в program.ts рядом с W014.
+
+**Nullable literal unions (ш6):** `type M = "a"|"b"|null` → SLU-енум + `_typeAliases(name→opt_M)` + `_pendingOptTypedefs(opt_M→M)` (resolveType вернёт opt_M через _typeAliases-ветку — она ПОБЕЖДАЕТ classes-lookup); `type L = 1|2|null` → carrier typedef + тот же opt-набор (numeric-ветка фильтрует null-листы через `_isNullLeaf`). Литерал в vardecl/assign перехватывается ДО общего opt_-wrap: string → `{true, M_a}` c E114-member-check, number → только member-check. Сравнение `m == "yes"` (opt_ + SLU-underlying по `_pendingOptTypedefs.get(optT)`) → `m.has_value && m.value == M_a`; `!=` → `!(…)` целиком (null ≠ любому значению, TS-семантика). Внутри narrowing `if (m != null)` inferType уже сужен до SLU → обычный SLU-путь (`m.value == M_a`), opt_-перехват не нужен.
+
+**Замки:** инлайн `"a"|"b"[|null]` в позиции типа → E109 named-alias (resolve.ts TypeUnion-хвост, симметрично numeric — раньше тихий `void *`, дыра закрыта по П6); object-юнион без валидного тега (untagged/не-литеральный тег/дубликаты) → специфичный E109 с подсказкой про тег; ObjLit-тег не литерал kind → E414; значение тега вне tagMembers → E114.
+
+**Готчи:**
+- tagFieldAnn обязан использовать TSC-имя `'boolean'` (не `'bool'` — E106).
+- expected.c НЕ содержит `[R]`/`[F]`-маркер — kind определяется по файлам (expected.out → R). Маркер в файле = вечный diff.
+- payload-печать: `tsc_out_f64((double)(s.r))` с кастом.
+- Write-инструмент резолвит относительный путь от ТЕКУЩЕГО bash-cwd (после `cd` в подкаталог пути ломаются) — и `mv src dst` при существующем dst кладёт src ВНУТРЬ. Оба пойманы прогонами.
+- Носитель numeric-юниона в CLI-дефолте = double (defaultNumber), не i32 — expected.c писать по фактической генерации `--out-dir .tsclang-tmp/`.
+
+Кейсы: +4 DU (03-types/discriminated-union), +2 nullable-literal-union (03-types), +7 errors (09-errors/discriminated-union: payload-no-tag W016, err-inline-nullable-slu, 5×err-du-*). Прогоны: 03-types 598, 09-errors 66, все фазы зелёные. Спека: 03-type-aliases.md (DU-раздел, nullable SLU/numeric, named-alias правила) + INDEX.md + 01-design.md (дивергенции: runtime union без тега, narrowing только по тегу).

@@ -9,7 +9,7 @@
 - `03-special-types.md` — any, unknown, void, never
 - `03-null.md` — T | null, optional (`?`), C-layout, embedded паттерны
 - `03-date.md` — Date (legacy JS-совместимый API)
-- `03-type-aliases.md` — type aliases, String Literal Union, Utility Types
+- `03-type-aliases.md` — type aliases, String Literal Union, Discriminated Unions, Utility Types
 - `03-enum.md` — enum (числовой, строковый, const enum, утилиты)
 - `03-truthy-falsy.md` — truthy/falsy правила, nullable, optional chaining, nullish coalescing
 
