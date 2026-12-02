@@ -118,6 +118,37 @@ const s2 = d as string    // "north" — кратко
 | Runtime union с другим типом (`Dir \| i32`) | ❌ |
 | Автоконверт в `string` | ❌ |
 
+## Boolean Literal Union
+
+`true | false` — **коллапс в `bool`** (как TypeScript упрощает объединение всех литералов базового типа обратно в базовый тип). Носитель — `bool`, отдельного C-типа не создаётся.
+
+```typescript
+type Bool = true | false;
+
+const a: Bool = true    // const bool a = true;
+const b: Bool = false
+```
+
+**С `null`** — общая optional-модель:
+
+```typescript
+type Flag = true | false | null   // opt_bool
+const f: Flag = null              // const opt_bool f = {false, 0};
+```
+
+**Разрешённые позиции:**
+
+| Конструкция | Статус |
+|---|---|
+| `type Bool = true \| false` | ✅ коллапс в `bool` |
+| `true \| false \| null` | ✅ `opt_bool` |
+| Прямая аннотация `let x: true \| false` | ✅ `bool` |
+| Строгое подмножество (`type T = true`) | ❌ error[E109]: must include both true and false |
+| Смешение (`true \| 1`, `true \| "a"`) | ❌ error[E109] |
+
+Строгие подмножества (`type T = false` — валидно в TS) не поддержаны: без fit-check-механизма (появится с numeric literal types, #343) они молча пропускали бы невалидные значения. Расширяются вместе с ним.
+
+
 ## Utility Types
 
 Utility types — **compile-time type operators**. В C не существуют: компилятор разворачивает их в конкретные struct/enum на этапе type checking.

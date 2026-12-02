@@ -1,0 +1,2 @@
+type M = true | 1;
+const x: M = true;

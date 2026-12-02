@@ -1,0 +1,2 @@
+boolean literal union must include both true and false
+error[E109]

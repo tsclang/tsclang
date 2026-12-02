@@ -68,6 +68,7 @@
 | **Enum** | Числовой, строковый, `const enum`; утилиты; switch/match с enum. |
 | **Type Aliases** | `type UserId = i32` (opaque/номинальный) vs `type Point = { ... }` (структурный). |
 | **String Literal Union** | Compile-time only; компилируется в C enum + rodata таблицу строк; явная конверсия в string. |
+| **Boolean Literal Union** | `true \| false` коллапс в `bool`; с `null` — `opt_bool`; строгие подмножества и смешение — error[E109]. |
 | **Utility Types** | Compile-time type operators: Partial, Required, Readonly, NonNullable, Pick, Omit, Record, ReturnType, Parameters, Awaited; правило А+Б для generic functions. |
 
 ### 04 — Ownership и модель памяти ([04-ownership/](./04-ownership/))

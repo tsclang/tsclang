@@ -299,6 +299,9 @@ export function visitTypeAlias(ctx: CodeGenContext, node: TypeAlias) {
         ctx.addTop('');
         ctx.classes.set(name, { isEnum: true, _cname: cname, isStringLiteralUnion: true, isKeyOf: true, members: fieldNames });
       }
+    } else if (typeAnn?.kind === 'TypeLiteral' && typeAnn.litKind === 'boolean') {
+      // Single boolean literal (type T = true) is a strict subset — not supported
+      throw ctx.errorCode('E109', null, { detail: 'boolean literal union must include both true and false' });
     } else if (typeAnn?.kind === 'TypeRef' && typeAnn.typeArgs.length === 0) {
       // Scalar alias: type UserId = i32 → typedef int32_t UserId;
       // Skip generic type aliases (Pick<User, Fields>, etc.) — no C output

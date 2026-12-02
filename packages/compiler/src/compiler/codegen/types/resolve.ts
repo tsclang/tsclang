@@ -215,6 +215,11 @@ export function resolveType(ctx: CodeGenContext, typeNode: TypeAnn | string | nu
       return ctx.resolveTupleType(typeNode);
     }
 
+    // Boolean literal in type position: only meaningful as the full union true | false
+    if (typeNode.kind === 'TypeLiteral' && typeNode.litKind === 'boolean') {
+      throw ctx.errorCode('E109', null, { detail: 'boolean literal union must include both true and false' });
+    }
+
     if (typeNode.kind === 'TypeUnion') {
       // T | null → opt_T
       const allLeaves = ctx.flattenUnion(typeNode);
@@ -237,6 +242,25 @@ export function resolveType(ctx: CodeGenContext, typeNode: TypeAnn | string | nu
         if (!ctx._emittedOptStructs.has(optName)) {
           ctx._emittedOptStructs.add(optName);
           ctx.addTop(`typedef struct { bool has_value; ${inner} value; } ${optName};`);
+        }
+        return optName;
+      }
+      // Boolean literal union: true | false [ | null] collapses to bool / opt_bool (as TS reduces it)
+      const boolLits = nonNull.filter((t: TypeAnn) => t.kind === 'TypeLiteral' && t.litKind === 'boolean');
+      if (boolLits.length > 0) {
+        if (boolLits.length !== nonNull.length) {
+          throw ctx.errorCode('E109', null, { detail: 'boolean literal union cannot be mixed with other types' });
+        }
+        const vals = new Set(boolLits.map((t) => (t as { value: string }).value));
+        if (!(vals.has('true') && vals.has('false'))) {
+          throw ctx.errorCode('E109', null, { detail: 'boolean literal union must include both true and false' });
+        }
+        if (!hasNull) return 'bool';
+        const optName = 'opt_bool';
+        ctx._pendingOptTypedefs.set(optName, 'bool');
+        if (!ctx._emittedOptStructs.has(optName)) {
+          ctx._emittedOptStructs.add(optName);
+          ctx.addTop(`typedef struct { bool has_value; bool value; } ${optName};`);
         }
         return optName;
       }

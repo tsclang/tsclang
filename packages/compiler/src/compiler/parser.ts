@@ -174,6 +174,11 @@ export function parse(tokens: Token[], filename: string = '<input>', src: string
       const val = eat(TK.NUMBER).value;
       return { kind: 'TypeLiteral', litKind: 'number', value: val };
     }
+    // Boolean literal type: true / false (type Bool = true | false)
+    if (cur().type === TK.BOOL) {
+      const val = eat(TK.BOOL).value;
+      return { kind: 'TypeLiteral', litKind: 'boolean', value: val };
+    }
     if (cur().type === TK.BIGINT) {
       err('bigint literal types are not supported; annotate with i64/u64 instead');
     }

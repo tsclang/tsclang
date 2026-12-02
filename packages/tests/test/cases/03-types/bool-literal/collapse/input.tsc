@@ -1,0 +1,6 @@
+type Bool = true | false;
+const a: Bool = true;
+const b: Bool = false;
+console.log(a);
+console.log(b);
+if (a) console.log("yes");

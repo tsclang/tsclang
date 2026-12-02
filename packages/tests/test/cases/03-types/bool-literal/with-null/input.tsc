@@ -1,0 +1,3 @@
+type BoolOrNull = true | false | null;
+const a: BoolOrNull = true;
+const b: BoolOrNull = null;
