@@ -1,0 +1,13 @@
+// Rethrough a caught error from a throws function: the early `return` inside
+// the catch arm exits before Result_free runs, so ownership travels with the
+// copied payload — the outer catch is the one that releases it.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function work(): void throws AppError {
+    throw new AppError("boom");
+}
+function mid(): void throws AppError {
+    try { work(); } catch (e: AppError) { throw e; }
+}
+native "(void)printf(\"start=%u\n\", (unsigned)tsc_debug_live_strings());";
+try { mid(); } catch (e: AppError) { console.log(e.message); }
+native "(void)printf(\"end=%u\n\", (unsigned)tsc_debug_live_strings());";

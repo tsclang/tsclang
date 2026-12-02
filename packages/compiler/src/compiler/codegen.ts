@@ -437,6 +437,7 @@ class Context {
   _emittedGenerics!: Set<string>;
   _emittedPromiseTypes!: Set<string>;
   _emittedResultErrKeys!: Set<string>;
+  _emittedResultFrees!: Set<string>;
   _emittedGenericClasses!: Set<string>;
   _emittedAtomicTypes!: Set<string>;
   _emittedSignalTypedefs!: Set<string>;
@@ -757,6 +758,7 @@ class Context {
     this._emittedGenerics = new Set();
     this._emittedPromiseTypes = new Set();
     this._emittedResultErrKeys = new Set();
+    this._emittedResultFrees = new Set();
     this._emittedGenericClasses = new Set();
     this._emittedAtomicTypes = new Set();
     this._emittedSignalTypedefs = new Set();

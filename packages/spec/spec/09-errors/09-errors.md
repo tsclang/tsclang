@@ -334,8 +334,11 @@ if (_r.ok) {
     NetworkError e = _r.error._1;
     printf("Network: %s\n", e._base.message.data);
 }
+Result_string_FileError_NetworkError_free(&_r);   // release caught error (no-op on ok)
 closeConnection();
 ```
+
+Вызов `Result_..._free` — один, после закрывающей `}` catch-цепочки (до `finally`): пойманная ошибка release'ится ровно один раз; ранние `return`/`throw` из catch-арма выходят до free и уносят владение с собой. Подробности — [09-cleanup.md](09-cleanup.md).
 
 Оператор `?`:
 ```c

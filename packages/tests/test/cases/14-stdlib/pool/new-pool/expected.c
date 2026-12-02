@@ -27,6 +27,12 @@ Result_opt_ref_Particle_TscError make(void) {
     return (Result_opt_ref_Particle_TscError){.ok = true, .value = p};
 }
 
+static void Result_opt_ref_Particle_TscError_free(Result_opt_ref_Particle_TscError *r) {
+    if (!r->ok) {
+        tsc_string_release(r->error.message);
+    }
+}
+
 int main(void) {
     TSC_INIT();
     Result_opt_ref_Particle_TscError _res_1 = make();
@@ -38,5 +44,6 @@ int main(void) {
         (void)_res_1.error;
         tsc_out_str("full\n");
     }
+    Result_opt_ref_Particle_TscError_free(&_res_1);
     return 0;
 }

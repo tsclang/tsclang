@@ -22,11 +22,32 @@ Result_void_ErrA_ErrB fail(void) {
     return (Result_void_ErrA_ErrB){.ok = false, .error = _err};
 }
 
+static void ErrA_free(ErrA *self) {
+    if (!self) return;
+    tsc_string_release(self->_base.message);
+}
+
+static void ErrB_free(ErrB *self) {
+    if (!self) return;
+    tsc_string_release(self->_base.message);
+}
+
+static void Result_void_ErrA_ErrB_free(Result_void_ErrA_ErrB *r) {
+    if (!r->ok) {
+        switch (r->error.tag) {
+            case _Err_ErrA: ErrA_free(&r->error._0); break;
+            case _Err_ErrB: ErrB_free(&r->error._1); break;
+            default: break;
+        }
+    }
+}
+
 int main(void) {
     TSC_INIT();
     Result_void_ErrA_ErrB _res_0 = fail();
     if (!_res_0.ok) {
         tsc_out_str("caught\n");
     }
+    Result_void_ErrA_ErrB_free(&_res_0);
     return 0;
 }

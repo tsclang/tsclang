@@ -3,6 +3,7 @@ import type { ClassMeta } from '../../codegen.js';
 import type { Expression, MatchCase, MatchPattern, VarDecl, Stmt, CatchClause, Match, TryCatch, TypeAnn } from '@tsclang/ast';
 import type { SymbolInfo } from '@tsclang/ast';
 import { escapeCString } from '../expr/literals.js';
+import { ensureResultFree } from '../types/result.js';
 export function _emitMatchCore(ctx: CodeGenContext, discriminant: Expression, cases: MatchCase[], hasParens: boolean,
                                discC: string, discType: string, resultType: string, resultVar: string,
                                lines: string[], depth: number) {
@@ -211,6 +212,20 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
         ctx._emitCatchBodies(catches, resName, calleeSym, lines, depth + 1);
         p('}');
       }
+    }
+
+    // Release the caught/ignored error payload once the arms are done: the
+    // free checks the ok discriminant internally, so the happy path pays
+    // nothing (spec 09-cleanup: Result + ARC — free always checks the tag)
+    const errTypes = (calleeSym?._resultErrTypes ?? []) as string[];
+    if (errTypes.length > 0) {
+      const freeFn = ensureResultFree(ctx, {
+        resultType,
+        valCType: isResultVoid ? null : (calleeSym?._resultValueType ?? 'int'),
+        errCTypes: errTypes,
+        errKey: calleeSym?._resultErrKey ?? errTypes.join('_'),
+      });
+      if (freeFn) p(`${freeFn}(&${resName});`);
     }
 
     // Finally block (always emitted, never inside if)

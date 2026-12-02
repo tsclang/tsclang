@@ -321,9 +321,16 @@ typedef struct {
 } String;
 #define STR_LIT(s) ((String){ .data = (s), .length = sizeof(s) - 1, .capacity = 0, ._refcount = NULL })
 #define STR_LIT_RUNTIME(s) ((String){ .data = (s), .length = strlen(s), .capacity = 0, ._refcount = NULL })
+
+/* Debug ARC balance: heap strings currently alive. Desktop only — AVR
+   strings live in the static pool with no refcounts. Lets tests assert
+   that owned strings (e.g. caught error payloads) are actually released. */
+static uint32_t _tsc_live_strings = 0;
+static inline uint32_t tsc_debug_live_strings(void) { return _tsc_live_strings; }
+
 static inline String _tsc_str_make(const char *data, size_t len, size_t cap) {
     uint32_t *rc = NULL;
-    if (cap > 0) { rc = (uint32_t*)_tsc_xmalloc(sizeof(uint32_t)); *rc = 1; }
+    if (cap > 0) { rc = (uint32_t*)_tsc_xmalloc(sizeof(uint32_t)); *rc = 1; _tsc_live_strings++; }
     return (String){ .data = data, .length = len, .capacity = cap, ._refcount = rc };
 }
 static inline void tsc_string_retain(String s) {
@@ -331,7 +338,7 @@ static inline void tsc_string_retain(String s) {
 }
 static inline void tsc_string_release(String s) {
     if (s._refcount) {
-        if (--(*s._refcount) == 0) { free(s._refcount); free((void*)s.data); }
+        if (--(*s._refcount) == 0) { free(s._refcount); free((void*)s.data); _tsc_live_strings--; }
     } else if (s.capacity > 0) {
         free((void*)s.data);
     }

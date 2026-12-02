@@ -75,3 +75,48 @@ export function emitThrowsResultTypedef(
   }
   return true;
 }
+
+// Emit `Result_<V>_<E>_free` — the discriminant-checked destructor from the
+// spec (09-cleanup): on !ok release the error payload's owned slots (via the
+// class free cascade; TscError inline), on ok release nothing in this pass.
+// Returns the free-fn name, or null when no error payload owns strings and
+// the whole function would be a no-op.
+export function ensureResultFree(ctx: CodeGenContext, spec: ThrowsResultSpec): string | null {
+  const { resultType, errCTypes, errKey } = spec;
+  if (ctx._emittedResultFrees.has(resultType)) return `${resultType}_free`;
+  // Which error arms actually own something? TscError inline; user classes
+  // through their _free cascade. Multi-throw payloads sit in the _ErrUnion_
+  // companion, so arm i is reached as r->error._i (the tagged union member).
+  const multi = errCTypes.length > 1;
+  const arm = (err: string, slot: string): string | null => {
+    if (err === 'TscError') return `tsc_string_release(${slot}.message);`;
+    ctx._ensureClassFree(err);
+    return ctx.classes.get(err)?._classFreeFn ? `${err}_free(&${slot});` : null;
+  };
+  const freeArms = errCTypes.map((err: string, i: number) => ({
+    err,
+    inline: multi ? arm(err, `r->error._${i}`) : arm(err, 'r->error'),
+  }));
+  if (freeArms.every((a: { inline: string | null }) => a.inline === null)) return null;
+  ctx._emittedResultFrees.add(resultType);
+
+  const freeFn = `${resultType}_free`;
+  ctx.addTop(`static void ${freeFn}(${resultType} *r) {`);
+  ctx.addTop(`    if (!r->ok) {`);
+  if (multi) {
+    ctx.addTop(`        switch (r->error.tag) {`);
+    errCTypes.forEach((err: string, i: number) => {
+      if (freeArms[i].inline) {
+        ctx.addTop(`            case _Err_${err}: ${freeArms[i].inline} break;`);
+      }
+    });
+    ctx.addTop(`            default: break;`);
+    ctx.addTop(`        }`);
+  } else if (freeArms[0].inline) {
+    ctx.addTop(`        ${freeArms[0].inline}`);
+  }
+  ctx.addTop(`    }`);
+  ctx.addTop(`}`);
+  ctx.addTop('');
+  return freeFn;
+}

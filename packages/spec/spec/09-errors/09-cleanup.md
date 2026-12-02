@@ -19,22 +19,34 @@ cleanup:
 
 **Result + ARC — `_free` всегда проверяет дискриминант:**
 
-`Result<T, E>` — discriminated union. Когда `?` пропагирует ошибку, T никогда не был создан → утечки нет. Но когда `Result<T, E>` dropped без потребления (например, возвращён из функции и проигнорирован), компилятор генерирует `_free_Result_T_E` который проверяет дискриминант и вызывает нужный деструктор:
+`Result<T, E>` — discriminated union. Когда `?` пропагирует ошибку, T никогда не был создан → утечки нет. Но когда try/catch поглотил ошибку (или `Result` проигнорирован), компилятор генерирует `Result_<T>_<E>_free`, который проверяет дискриминант и вызывает нужный деструктор:
 
 ```c
-// генерируемый _free для Result<Arc<User>, Error>
-void _free_Result_SharedUser_Error(Result_SharedUser_Error* r) {
-    if (r->is_ok) {
-        // успех — освобождаем Arc<User>
-        SharedUser_release(r->value.ok);
-    } else {
-        // ошибка — освобождаем Error
-        Error_free(&r->value.err);
+// генерируемый free для Result<void, AppError> (throws class extends Error)
+static void AppError_free(AppError *self) {
+    if (!self) return;
+    tsc_string_release(self->_base.message);   // базовый TscError владеет message
+}
+
+static void Result_void_AppError_free(Result_void_AppError *r) {
+    if (!r->ok) {
+        AppError_free(&r->error);              // happy path бесплатен
     }
 }
 ```
 
-Это гарантирует отсутствие утечек при любом пути выполнения: `goto cleanup` всегда вызывает `_free_Result_*` для всех Result на стеке функции.
+Правила эмиссии:
+
+- Вызов — **один**, после закрывающей `}` try/catch: `Result_void_AppError_free(&_res_0);`. Дискриминант проверяется внутри — happy path ничего не платит.
+- **Ранние выходы из catch-арма** (`return`, `throw`, `break`) уносят владение с собой: они выполняются до вызова free, а финальный поглотитель ошибки наверху делает release. `throw e` (rethrow пойманного параметра) переносит единственную ссылку — наверху её и release'ят.
+- `TscError` (не-классовый throw) — inline `tsc_string_release(r->error.message);`.
+- Throws-классы — через каскад `X_free`. Класс без собственных string-полей всё равно получает `X_free`: встроенный `TscError _base` владеет `message`.
+- Multi-throw (`throws A | B`) — `switch (r->error.tag)` по слотам `_0`/`_1` юниона `_ErrUnion_`.
+- Value-слот в этой итерации не освобождается: извлечение `value` в try/catch — копия без retain (String) — release не требуется.
+
+Desktop-рантайм даёт `tsc_debug_live_strings()` — счётчик живых heap-строк (инкремент в `tsc_string_make` при capacity > 0, декремент при последнем release). Тесты ARC-баланса печатают его до/после и требуют `0` (см. cases/09-errors/cleanup/).
+
+Это гарантирует отсутствие утечек при любом пути выполнения: `goto cleanup` всегда вызывает free для всех Result на стеке функции.
 
 ## Стратегия cleanup при `throw` / `?` — `goto cleanup`
 

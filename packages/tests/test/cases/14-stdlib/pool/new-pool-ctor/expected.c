@@ -34,6 +34,12 @@ Result_opt_ref_Sensor_TscError makeSensor_i32_i32(int32_t id, int32_t t) {
     return (Result_opt_ref_Sensor_TscError){.ok = true, .value = s};
 }
 
+static void Result_opt_ref_Sensor_TscError_free(Result_opt_ref_Sensor_TscError *r) {
+    if (!r->ok) {
+        tsc_string_release(r->error.message);
+    }
+}
+
 int main(void) {
     TSC_INIT();
     Result_opt_ref_Sensor_TscError _res_1 = makeSensor_i32_i32(1, 36);
@@ -46,5 +52,6 @@ int main(void) {
     } else {
         (void)_res_1.error;
     }
+    Result_opt_ref_Sensor_TscError_free(&_res_1);
     return 0;
 }

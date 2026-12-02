@@ -32,6 +32,17 @@ Result_void_Err process(void) {
         return _result;
 }
 
+static void Err_free(Err *self) {
+    if (!self) return;
+    tsc_string_release(self->_base.message);
+}
+
+static void Result_void_Err_free(Result_void_Err *r) {
+    if (!r->ok) {
+        Err_free(&r->error);
+    }
+}
+
 int main(void) {
     TSC_INIT();
     Result_void_Err _res_1 = process();
@@ -40,5 +51,6 @@ int main(void) {
         tsc_out_string(e._base.message);
         tsc_out_ch('\n');
     }
+    Result_void_Err_free(&_res_1);
     return 0;
 }

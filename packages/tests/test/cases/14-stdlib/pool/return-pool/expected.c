@@ -27,6 +27,12 @@ Result_opt_ref_Spark_TscError create(void) {
     return (Result_opt_ref_Spark_TscError){.ok = true, .value = s};
 }
 
+static void Result_opt_ref_Spark_TscError_free(Result_opt_ref_Spark_TscError *r) {
+    if (!r->ok) {
+        tsc_string_release(r->error.message);
+    }
+}
+
 int main(void) {
     TSC_INIT();
     Result_opt_ref_Spark_TscError _res_1 = create();
@@ -37,5 +43,6 @@ int main(void) {
     } else {
         (void)_res_1.error;
     }
+    Result_opt_ref_Spark_TscError_free(&_res_1);
     return 0;
 }

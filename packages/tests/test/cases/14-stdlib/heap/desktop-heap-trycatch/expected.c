@@ -20,12 +20,19 @@ Result_void_TscError make_bool(bool shouldThrow) {
     return (Result_void_TscError){.ok = true};
 }
 
+static void Result_void_TscError_free(Result_void_TscError *r) {
+    if (!r->ok) {
+        tsc_string_release(r->error.message);
+    }
+}
+
 int32_t _tsc_main(void) {
     Result_void_TscError _res_1 = make_bool(true);
     if (!_res_1.ok) {
         (void)_res_1.error;
         return 1;
     }
+    Result_void_TscError_free(&_res_1);
     return 0;
 }
 

@@ -607,3 +607,22 @@ Docs-only, код/корпус не менялись. Готчи ревизии:
 - **Пробел, отпочкован в #349**: `_free_Result_*` из спеки 09-cleanup не существует; пойманные/проигнорированные ошибки с owned-полями не освобождаются.
 
 Инвариант: C-output байт-в-байт (66 тестов 09-errors без правки expected.c). Корпус после: 2243 passed / 8 skipped (+1 кейс). Спека не менялась — рефакторинг без изменения документированного поведения.
+
+## §28. #349 — деструкция пойманной ошибки: Result_<V>_<E>_free
+
+Пойманная try/catch-ошибка с owned-полями (динамический `message`) раньше утекала — никто её не release'ил. Спека 09-cleanup описывала `_free_Result_*`, которого не существовало.
+
+Механика:
+- `codegen/types/result.ts` → `ensureResultFree(ctx, spec)` — дедуп по `_emittedResultFrees` (по resultType). Эмитит `static void Result_V_E_free(Result_V_E *r) { if (!r->ok) { … } }`. TscError — inline `tsc_string_release(r->error.message);`; юзер-классы — `X_free(&r->error)`. Multi-throw — `switch (r->error.tag)`, слоты `&_0`/`&_1` (НЕ `&r->error` — это `_ErrUnion_`, иначе incompatible pointer). Возвращает null, если ни один error-arm не владеет строками → вызова не будет.
+- Вызов — один, в `stmt/match.ts` `_emitTryCatchResult` после закрывающей `}` catch-цепочки (до finally). Happy path бесплатен: дискриминант внутри.
+- `_ensureClassFree` (top-level/class.ts) расширен: throws-класс всегда получает `X_free` (пусть без собственных string-полей) — встроенный `TscError _base` владеет `message`. `_getStringFields` базу не видит (только собственные fields), поэтому флаг `_isThrowsClass` решает.
+- Debug-счётчик (desktop-ветка runtime.h): `tsc_debug_live_strings()` — инкремент в `_tsc_str_make` при cap>0, декремент при `--rc==0`. Тесты баланса печатают его native-printf (native — ТОЛЬКО statement; tsc_out_* и printf делят stdio-буфер, порядок сохранён).
+- **Семантика владения при раннем выходе**: `return`/`throw` из catch-арма выполняются ДО free → владение уходит с копией, финальный поглотитель release'ит. `throw e` (rethrow) корректен: копия уходит наверх, там один release. Доказано кейсом `09-errors/cleanup/rethrow-arc-balance` ([R], start=0/end=0).
+
+Известные границы (не этой итерацией):
+- `return`/`break` из catch без throw — выходят до free → утечка остаётся (нужен catch-cleanup-стек: free перед early-exit, НО `throw e`-rethrow нельзя освобождать — перенос владения).
+- async try/catch (`async-stmt.ts:279`) — ошибка живёт в `self->_await_N._result`, не release'ится.
+- value-слот Result (String) извлекается копией без retain — release не нужен, но Arc<T>-value потребует retain/release пары.
+- Cleanup слеп к string-полям юзерской базы `extends Foo` (не-Error): `_getStringFields` не ходит по иерархии.
+
+Корпус: все секции зелёные по фазам; реген expected.c: 8 кейсов 09-errors + 4 кейса 14-stdlib (3 pool через `test/regen.ts` — у них meta.json `"profile": "avr"`, голый CLI даёт desktop-вывод!) + 2 новых [R]-кейса cleanup.

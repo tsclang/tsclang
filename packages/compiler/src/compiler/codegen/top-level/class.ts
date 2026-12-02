@@ -476,7 +476,10 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
     const cls = ctx.classes.get(className);
     if (!cls || cls._classFreeEmitted) return;
     const stringFields = ctx._getStringFields(className);
-    if (stringFields.length === 0) return;
+    // A throws class always embeds TscError _base (extends Error): its
+    // message slot is owned even when the class declares no fields of its own
+    const isThrowsClass = !!cls._isThrowsClass;
+    if (stringFields.length === 0 && !isThrowsClass) return;
     cls._classFreeEmitted = true;
     cls._stringFields = stringFields;
     const freeFn = `${className}_free`;
@@ -514,6 +517,9 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
     }
     ctx.addTop(`static void ${freeFn}(${className} *self) {`);
     ctx.addTop(`    if (!self) return;`);
+    if (isThrowsClass) {
+        ctx.addTop(`    tsc_string_release(self->_base.message);`);
+    }
     for (const fname of stringFields) {
         ctx.addTop(`    tsc_string_release(self->${fname});`);
     }
