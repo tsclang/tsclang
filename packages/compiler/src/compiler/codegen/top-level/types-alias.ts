@@ -1,5 +1,5 @@
 import type { CodeGenContext } from '../../codegen.js';
-import type { Interface, TypeAlias, TypeAnn, MethodSig, PropSig, TypeUnion, TypeLiteral, ObjectField, Param, TypeRef, TypeTuple, Literal } from '@tsclang/ast';
+import type { Interface, TypeAlias, TypeAnn, MethodSig, PropSig, TypeUnion, TypeLiteral, ObjectField, Param, TypeRef, TypeTuple, TypeObject, Literal } from '@tsclang/ast';
 
 export interface StructField {
   name: string;
@@ -119,6 +119,28 @@ export function visitInterface(ctx: CodeGenContext, node: Interface) {
   // ----------------------------------------------------------------
   // Enums
   // ----------------------------------------------------------------
+// Named struct instance of a generic alias body (Pair<i32, string> → Pair_i32_string),
+// emitted exactly like a hand-written struct alias. The instance must already be
+// registered in _genericAliasInstances by the caller so recursive references
+// (Tree<T> with a Tree<T>[] field) resolve to the same name.
+export function emitGenericStructInstance(ctx: CodeGenContext, instName: string, body: TypeAnn): void {
+  const typeAnn = body as TypeObject;
+  const hasMethod = typeAnn.fields.some((f: ObjectField) => f.isMethod);
+  if (hasMethod) throw ctx.errorCode('E414', null, { detail: '"type" alias cannot contain methods; use "interface" instead' });
+  const fieldParts: string[] = [];
+  const fieldCTypes: string[] = [];
+  for (const f of typeAnn.fields) {
+    const ct = ctx.resolveType(f.typeAnn);
+    if (ct === instName) {
+      throw ctx.errorCode('E107', f, { name: instName });
+    }
+    fieldCTypes.push(ct);
+    fieldParts.push(`${ct} ${f.name};`);
+  }
+  _emitStructType(ctx, instName, fieldParts, fieldCTypes);
+  ctx.classes.set(instName, { isStruct: true, _cname: instName, fields: typeAnn.fields });
+}
+
 export function visitTypeAlias(ctx: CodeGenContext, node: TypeAlias) {
     const { name, typeAnn } = node;
     if (name.length > 0 && name[0] >= 'a' && name[0] <= 'z') {
@@ -128,7 +150,7 @@ export function visitTypeAlias(ctx: CodeGenContext, node: TypeAlias) {
     // Generic type alias: type Nullable<T> = T | null
     // Stored unresolved; monomorphized at every use site with type args.
     if (node.typeParams?.length) {
-      ctx._genericAliases.set(name, { name, params: node.typeParams, body: typeAnn! });
+      ctx._genericAliases.set(name, { name, cname, params: node.typeParams, body: typeAnn! });
       return;
     }
     // String literal union: type Dir = "north" | "south"

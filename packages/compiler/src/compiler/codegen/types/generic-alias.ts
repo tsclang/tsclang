@@ -8,9 +8,11 @@
 // hand-written alias. Instances are cached per (alias, resolved arg C types).
 import type { CodeGenContext } from '../../codegen.js';
 import type { TypeAnn, TypeRef } from '@tsclang/ast';
+import { emitGenericStructInstance } from '../top-level/types-alias.js';
 
 export interface GenericAliasInfo {
   name: string;   // alias name as written in TSC
+  cname: string;  // module-prefixed C name (instance names are built on it)
   params: string[]; // type parameter names (T, E, ...)
   body: TypeAnn;  // alias body, unresolved, with TypeRef parameters inside
 }
@@ -83,10 +85,28 @@ export function monoGenericAlias(
     throw ctx.errorCode('E107', node, { name });
   }
   ctx._genericAliasInFlight.add(key);
+  const bindings = new Map<string, TypeAnn>();
+  info.params.forEach((p, i) => bindings.set(p, typeArgs[i]));
+  const body = substituteTypeParams(info.body, bindings);
+
+  // Struct/tuple body → named instance (Pair<i32, string> → Pair_i32_string),
+  // emitted like a hand-written alias. The cache is filled BEFORE field
+  // resolution so a recursive reference (Tree<T> with Tree<T>[] kids) picks
+  // up the instance name; _emitStructType forward-declares such self-refs.
+  if (body.kind === 'TypeObject' || body.kind === 'TypeTuple') {
+    const instName = `${info.cname}_${argCts.map(ct => ctx.cTypeToIdent(ct)).join('_')}`;
+    ctx._genericAliasInFlight.delete(key);
+    ctx._genericAliasInstances.set(key, instName);
+    if (body.kind === 'TypeObject') {
+      emitGenericStructInstance(ctx, instName, body);
+    } else {
+      ctx.resolveTupleType(body, instName);
+    }
+    return instName;
+  }
+
   try {
-    const bindings = new Map<string, TypeAnn>();
-    info.params.forEach((p, i) => bindings.set(p, typeArgs[i]));
-    const cType = ctx.resolveType(substituteTypeParams(info.body, bindings));
+    const cType = ctx.resolveType(body);
     ctx._genericAliasInstances.set(key, cType);
     return cType;
   } finally {
