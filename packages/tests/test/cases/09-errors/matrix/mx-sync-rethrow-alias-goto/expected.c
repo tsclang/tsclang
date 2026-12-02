@@ -24,7 +24,7 @@ Result_void_AppError relay_string(String tag) {
     Result_void_AppError _result = {0};
     Array_string keep = {0};
     String _lit_0[] = {STR_LIT("x"), STR_LIT("y")};
-    Array_string keep = {.data = _lit_0, .length = 2, .capacity = 2};
+    keep = (Array_string){.data = _lit_0, .length = 2, .capacity = 2};
     Result_void_AppError _res_1 = fail_string(tag);
     if (!_res_1.ok) {
         AppError e = _res_1.error;

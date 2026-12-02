@@ -1089,20 +1089,34 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
             const dataVar = `_buf_data_${ctx._bufDataCount ?? 0}`;
             ctx._bufDataCount = (ctx._bufDataCount ?? 0) + 1;
             p(`${et} ${dataVar}[${nC}] = {0};`);
-            p(`${arrName} ${name} = {.data = ${dataVar}, .length = ${nC}, .capacity = ${nC}};`);
+            if (ctx._gotoCleanupPreDecls?.has(name)) {
+              // Pre-declared as {0} at fn top (goto-cleanup pattern): assign, don't redeclare
+              p(`${name} = (${arrName}){.data = ${dataVar}, .length = ${nC}, .capacity = ${nC}};`);
+            } else {
+              p(`${arrName} ${name} = {.data = ${dataVar}, .length = ${nC}, .capacity = ${nC}};`);
+            }
             ctx.define(name, { ctype: arrName, elemType: elemIdent, arrElemCType: et, isArray: true, varKind });
             return;
           }
           if (!init || (init.kind === 'ArrayLit' && init.elems.length === 0)) {
             // Empty array literal or no init
-            p(`${qualifier}${arrName} ${name} = {.data = NULL, .length = 0, .capacity = 0};`);
+            if (ctx._gotoCleanupPreDecls?.has(name)) {
+              // Pre-declared as {0} at fn top — already zeroed (data=NULL), nothing to emit
+            } else {
+              p(`${qualifier}${arrName} ${name} = {.data = NULL, .length = 0, .capacity = 0};`);
+            }
           } else if (init.kind === 'ArrayLit') {
             const litVar = `_lit_${ctx.tempCount++}`;
             ctx._expectedType = et?.startsWith('Array_') ? et : null;
             const elems = ctx.arrayLitToC(init, et, lines, depth);
             ctx._expectedType = null;
             p(`${et} ${litVar}[] = {${elems.join(', ')}};`);
-            p(`${qualifier}${arrName} ${name} = {.data = ${litVar}, .length = ${elems.length}, .capacity = ${elems.length}};`);
+            if (ctx._gotoCleanupPreDecls?.has(name)) {
+              // Pre-declared at fn top (goto-cleanup pattern): assign a compound literal
+              p(`${name} = (${arrName}){.data = ${litVar}, .length = ${elems.length}, .capacity = ${elems.length}};`);
+            } else {
+              p(`${qualifier}${arrName} ${name} = {.data = ${litVar}, .length = ${elems.length}, .capacity = ${elems.length}};`);
+            }
           } else {
             ctx._expectedType = arrName;
             ctx._newArrayElemHint = et;
