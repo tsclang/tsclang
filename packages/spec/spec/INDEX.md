@@ -67,6 +67,7 @@
 | **Date** | Legacy JS-совместимый API (0-indexed месяцы); для нового кода — `std/temporal`. |
 | **Enum** | Числовой, строковый, `const enum`; утилиты; switch/match с enum. |
 | **Type Aliases** | `type UserId = i32` (opaque/номинальный) vs `type Point = { ... }` (структурный). |
+| **Generic Type Aliases** | `type Nullable<T> = T \| null` — мономорфизация в точке использования (AST→AST подстановка); прозрачные инстансы (`Id<T>`→`uint8_t`), именованные struct/tuple (`Pair<i32,string>`→`Pair_i32_string`), рекурсия через indirection; E120 арность/без аргументов. |
 | **String Literal Union** | Compile-time only; компилируется в C enum + rodata таблицу строк; явная конверсия в string. |
 | **Boolean Literal Union** | `true \| false` коллапс в `bool`; с `null` — `opt_bool`; строгие подмножества и смешение — error[E109]. |
 | **Numeric Literal Union** | `type N = 1 \| 2` — typedef носителя (дефолт `number`); явный `type N: u8 = …`; E101 носитель, E114 множество; только именованный алиас. |

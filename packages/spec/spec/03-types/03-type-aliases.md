@@ -76,6 +76,83 @@ struct A { B * b; };
 struct B { A * a; };
 ```
 
+## Generic Type Aliases
+
+`type` с type-параметрами мономорфизируется **в точке использования**: аргументы подставляются в тело алиаса (AST → AST), после чего тело резолвится обычным путём. Инстанс — ровно то, что получилось бы, если написать тело вручную с конкретными типами; отдельной дженерик-машины у алиасов нет.
+
+### Прозрачные инстансы
+
+Тело, резолвящееся в существующий C-тип, нового типа не создаёт:
+
+```typescript
+type Nullable<T> = T | null;
+let a: Nullable<i32> = 42;          // → opt_i32
+let r: Nullable<Ref<Node>> = null;  // → const Node * — указатели nullable сами
+                                    //   по себе, opt_-обёртка не вкладывается
+
+type Id<T> = T;
+let b: Id<u8> = 7;                  // → uint8_t
+
+type ReaderOf<T> = Ref<T>;
+function view(n: ReaderOf<Node>): i32 { return n.value; }
+// сигнатура в C: int32_t view_ref_Node(const Node *n) — авто-& при вызове,
+// borrow-проверки работают как с прямым Ref<Node>
+```
+
+Wrapper-семантика после подстановки **не ослабляется**: `type Box<T> = Arc<T>` + `Box<i32>` даёт ту же ошибку E106, что и `Arc<i32>` напрямую (Arc требует non-primitive).
+
+### Именованные инстансы struct/tuple
+
+Тело-объект (или tuple) генерирует именованный typedef по C-типам аргументов — так же, как `Array_T`:
+
+```typescript
+type Pair<A, B> = { a: A; b: B };
+const p: Pair<i32, string> = { a: 1, b: "x" };
+```
+
+```c
+typedef struct { int32_t a; String b; } Pair_i32_string;
+```
+
+- Имя инстанса — `<Alias>_<идентификаторы C-типов аргументов>`: `Pair<i32, string>` → `Pair_i32_string`, `Tree<i32>` → `Tree_i32`
+- Один инстанс эмитится один раз — кеш по (алиас, C-типы аргументов)
+- Поля инстанса проходят полный путь struct-алиаса: авто-free строковых полей, ownership, пустые литералы полей (`kids: []`) типизированы полем
+
+```typescript
+type Tup<A, B> = [A, B];        // tuple-тело → тот же именованный инстанс
+let t: Tup<i32, f64> = [1, 2.5];  // → typedef struct { int32_t _0; double _1; } Tup_i32_f64;
+```
+
+### Рекурсивные generic-алиасы
+
+Рекурсия через indirection (`T[]`, `Ref<T>`, `Arc<T>`) работает через forward declaration:
+
+```typescript
+type Tree<T> = { value: T; kids: Tree<T>[] };
+const leaf: Tree<i32> = { value: 1, kids: [] };
+```
+
+```c
+typedef struct Tree_i32 Tree_i32;
+typedef struct { Tree_i32 *data; size_t length; size_t capacity; } Array_Tree_i32;
+struct Tree_i32 { int32_t value; Array_Tree_i32 kids; };
+```
+
+By-value рекурсия (`type Bad<T> = { x: Bad<T> }`) — ошибка E107: бесконечный размер.
+
+### Ошибки
+
+| Ситуация | Ошибка |
+|----------|--------|
+| Использование без аргументов: `let x: Nullable` | E120 — requires type argument(s) |
+| Неверная арность: `Pair<i32>` (ожидалось 2) | E120 — expects N type argument(s), got M |
+| Wrapper-запрет наследуется: `Box<i32>` где `type Box<T> = Arc<T>` | E106 |
+
+### Не поддерживается
+
+- Default type params (`type Res<T, E = ErrCode>`) — синтаксическая ошибка парсера; будущее расширение
+- Constraints на type-параметры алиаса (`<T extends Shape>`) — не парсится
+
 ## String Literal Union
 
 String literal union — **compile-time концепция**. В runtime не существует — компилируется в C enum.
