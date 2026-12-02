@@ -1,0 +1,8 @@
+type Level = 1 | 2 | null;
+
+const a: Level = 2;
+let b: Level = null;
+if (a != null) {
+    console.log(a);
+}
+b = 1;

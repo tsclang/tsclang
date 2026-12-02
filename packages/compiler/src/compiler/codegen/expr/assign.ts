@@ -201,6 +201,23 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
       const leftSym = ctx.lookup(node.left.name);
       const leftCtype = leftSym?.ctype;
       if (leftCtype?.startsWith('opt_') && !(node.right?.kind === 'Literal' && node.right.litType === 'null')) {
+        // Nullable string literal union: the literal maps onto the inner enum constant
+        const innerT = ctx._pendingOptTypedefs.get(leftCtype);
+        const innerDef = innerT ? ctx.classes.get(innerT) : null;
+        if (innerDef?.isStringLiteralUnion && node.right?.kind === 'Literal' && node.right.litType === 'string') {
+          const val = String(node.right.value);
+          if (!((innerDef.members as string[] | undefined) ?? []).includes(val)) {
+            throw ctx.errorCode('E114', node, { value: val, type: innerT! });
+          }
+          leftSym!.optIsNull = false;
+          return `${l} = (${leftCtype}){true, ${innerDef.enumConstPrefix ?? innerT}_${val}}`;
+        }
+        if (innerDef?.isNumericLiteralUnion && node.right?.kind === 'Literal' && node.right.litType === 'number') {
+          const val = String(node.right.value);
+          if (!((innerDef.members as string[] | undefined) ?? []).includes(val)) {
+            throw ctx.errorCode('E114', node, { value: val, type: innerT! });
+          }
+        }
         const rightType = ctx.inferType(node.right);
         if (rightType !== leftCtype) {
           leftSym!.optIsNull = false;

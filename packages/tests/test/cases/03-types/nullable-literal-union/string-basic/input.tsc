@@ -1,0 +1,7 @@
+type Maybe = "yes" | "no" | null;
+
+const m: Maybe = "yes";
+const n: Maybe = null;
+if (m != null) {
+    console.log(m == "yes");
+}

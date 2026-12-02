@@ -954,6 +954,25 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           if (isNullInit) {
             p(`${qualifier}${ctype} ${name} = {false, 0};`);
           } else {
+            // Nullable literal union: a string literal maps onto the inner SLU
+            // enum constant; a numeric literal is member-checked (E114) first
+            const innerT = ctx._pendingOptTypedefs.get(ctype);
+            const innerDef = innerT ? ctx.classes.get(innerT) : null;
+            if (innerDef?.isStringLiteralUnion && init.kind === 'Literal' && init.litType === 'string') {
+              const val = String(init.value);
+              if (!((innerDef.members as string[] | undefined) ?? []).includes(val)) {
+                throw ctx.errorCode('E114', node, { value: val, type: innerT! });
+              }
+              p(`${qualifier}${ctype} ${name} = {true, ${innerDef.enumConstPrefix ?? innerT}_${val}};`);
+              ctx.define(name, { ctype, varKind });
+              return;
+            }
+            if (innerDef?.isNumericLiteralUnion && init.kind === 'Literal' && init.litType === 'number') {
+              const val = String(init.value);
+              if (!((innerDef.members as string[] | undefined) ?? []).includes(val)) {
+                throw ctx.errorCode('E114', node, { value: val, type: innerT! });
+              }
+            }
             const valC = ctx.exprToC(init, lines, depth);
             // If init already evaluates to opt_T (e.g., from x?.toString()), assign directly
             const initType = ctx.inferType(init);

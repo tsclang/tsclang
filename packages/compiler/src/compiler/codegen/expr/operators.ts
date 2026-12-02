@@ -275,6 +275,32 @@ export function binaryToC(ctx: CodeGenContext, node: Binary, lines: string[], de
         if (t !== undefined && ctx.classes.get(t)?.isEnum) return 'number'; // enum members are numbers
         return null;
       };
+      // Nullable literal union vs one of its values: only a live value can
+      // match — `m == "yes"` is `m.has_value && m.value == Maybe_yes`. For the
+      // negative operators the whole thing is negated (`m != "yes"` is true
+      // when m is null too), matching TS semantics of null comparisons.
+      {
+        const pairs: [string | undefined, Expression][] = [[lt, node.right], [rt, node.left]];
+        for (const [optT, valNode] of pairs) {
+          if (valNode.kind !== 'Literal' || (valNode.litType !== 'string' && valNode.litType !== 'number') || !optT?.startsWith('opt_')) continue;
+          const innerT = ctx._pendingOptTypedefs.get(optT);
+          const innerDef = innerT ? ctx.classes.get(innerT) : null;
+          if (valNode.litType === 'string' ? !innerDef?.isStringLiteralUnion : !innerDef?.isNumericLiteralUnion) continue;
+          const members = (innerDef!.members ?? []) as string[];
+          const val = String(valNode.value);
+          const memberOk = valNode.litType === 'string'
+            ? members.includes(val)
+            : members.some((m) => Number(m) === Number(val));
+          if (!memberOk) {
+            throw ctx.errorCode('E114', node, { value: val, type: innerT! });
+          }
+          const optOperand = optT === lt ? node.left : node.right;
+          const optC = ctx.exprToC(optOperand, lines, depth);
+          const rhsC = valNode.litType === 'string' ? `${innerDef!.enumConstPrefix ?? innerT}_${val}` : val;
+          const pos = `${optC}.has_value && ${optC}.value == ${rhsC}`;
+          return (node.op === '!=' || node.op === '!==') ? `!(${pos})` : pos;
+        }
+      }
       // String literal union (incl. a discriminated union's tag) compared with
       // one of its literal values: map the literal onto the enum constant —
       // `s.kind == "circle"` is `s.kind == Shape_circle`, no coercion.

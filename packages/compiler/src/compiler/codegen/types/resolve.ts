@@ -284,6 +284,15 @@ export function resolveType(ctx: CodeGenContext, typeNode: TypeAnn | string | nu
         }
         throw ctx.errorCode('E109', null, { detail: 'numeric literal union must be declared as a named type alias: type Num = 1 | 2 (or type Num: u8 = 1 | 2)' });
       }
+      // String literal union: same named-alias rule as numeric — inline unions
+      // have no member-set tracking, so an out-of-set value would silently pass
+      const strLits = nonNull.filter((t: TypeAnn) => t.kind === 'TypeLiteral' && t.litKind === 'string');
+      if (strLits.length > 0) {
+        if (strLits.length !== nonNull.length) {
+          throw ctx.errorCode('E109', null, { detail: 'string literal union cannot be mixed with other types' });
+        }
+        throw ctx.errorCode('E109', null, { detail: 'string literal union must be declared as a named type alias: type Dir = "north" | "south" (add | null for a nullable one)' });
+      }
       return 'void *';
     }
 

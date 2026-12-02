@@ -66,6 +66,22 @@ function _hasNumericLit(t: TypeAnn): boolean {
   return _isNumericLit(t);
 }
 
+// Null/undefined leaf of a type union (both parser shapes accepted)
+function _isNullLeaf(t: TypeAnn): boolean {
+  if (t.kind === 'TypeRef') return t.name === 'null' || t.name === 'undefined';
+  return t.kind === 'TypeLiteral' && t.value === 'null';
+}
+
+// A union of same-kind literals plus null: "a" | "b" | null (string) or 1 | 2 | null (number)
+function _isNullableLiteralUnion(ctx: CodeGenContext, typeAnn: TypeAnn, litKind: 'string' | 'number'): boolean {
+  if (typeAnn.kind !== 'TypeUnion') return false;
+  const leaves = ctx.flattenUnion(typeAnn);
+  const nonNull = leaves.filter((t: TypeAnn) => !_isNullLeaf(t));
+  return leaves.length !== nonNull.length
+    && nonNull.length > 0
+    && nonNull.every((t: TypeAnn) => t.kind === 'TypeLiteral' && t.litKind === litKind);
+}
+
 export function visitInterface(ctx: CodeGenContext, node: Interface) {
     const { name, members } = node;
     if (name.length > 0 && name[0] >= 'a' && name[0] <= 'z') {
@@ -196,6 +212,21 @@ export function visitTypeAlias(ctx: CodeGenContext, node: TypeAlias) {
       ctx.addTop(`static const char *${cname}_values[] = { ${strVals} };`);
       ctx.addTop('');
       ctx.classes.set(name, { isEnum: true, _cname: cname, isStringLiteralUnion: true, members });
+    } else if (typeAnn?.kind === 'TypeUnion' && _isNullableLiteralUnion(ctx, typeAnn, 'string')) {
+      // Nullable string literal union: type Maybe = "yes" | "no" | null
+      // → SLU enum + opt_<name> wrapper (typedef emitted lazily on first use)
+      const members = ctx.flattenUnion(typeAnn)
+        .filter((t: TypeAnn) => t.kind === 'TypeLiteral' && t.litKind === 'string')
+        .map((t: TypeAnn) => (t as TypeLiteral).value);
+      const enumVals = members.map((v: string) => `${cname}_${v}`).join(', ');
+      ctx.addTop(`typedef enum { ${enumVals} } ${cname};`);
+      const strVals = members.map((v: string) => `"${v}"`).join(', ');
+      ctx.addTop(`static const char *${cname}_values[] = { ${strVals} };`);
+      ctx.addTop('');
+      ctx.classes.set(name, { isEnum: true, _cname: cname, isStringLiteralUnion: true, members });
+      const optName = `opt_${ctx.cTypeToIdent(cname)}`;
+      ctx._typeAliases.set(name, optName);
+      ctx._pendingOptTypedefs.set(optName, cname);
     } else if (typeAnn?.kind === 'TypeObject') {
       // Struct alias: type Point = { x: f64; y: f64 } → typedef struct { double x; double y; } Point;
       const hasMethod = typeAnn.fields.some((f: ObjectField) => f.isMethod);
@@ -390,8 +421,11 @@ export function visitTypeAlias(ctx: CodeGenContext, node: TypeAlias) {
       // Numeric literal union: type Status = 1 | 2 → typedef <carrier> Status
       // Carrier: explicit `type N: u8 = ...` or the profile defaultNumber otherwise.
       const leaves = ctx.flattenUnion(typeAnn);
-      const numLits = leaves.filter(_isNumericLit);
-      if (numLits.length !== leaves.length) {
+      // null/undefined leaves make the union nullable: opt_ wrapper over the carrier
+      const nonNullL = leaves.filter((t: TypeAnn) => !_isNullLeaf(t));
+      const hasNullL = leaves.length !== nonNullL.length;
+      const numLits = nonNullL.filter(_isNumericLit);
+      if (numLits.length !== nonNullL.length || nonNullL.length === 0) {
         // Boolean literals keep priority in mixed unions (same order as resolveType)
         const hasBoolLit = leaves.some((t) => t.kind === 'TypeLiteral' && t.litKind === 'boolean');
         if (hasBoolLit) {
@@ -425,6 +459,12 @@ export function visitTypeAlias(ctx: CodeGenContext, node: TypeAlias) {
       const members = numLits.map((t) => (t as TypeLiteral).value);
       ctx.addTop(`typedef ${carrier} ${cname};`);
       ctx.classes.set(name, { isScalarAlias: true, _cname: cname, innerType: carrier, isNumericLiteralUnion: true, members });
+      if (hasNullL) {
+        // Nullable numeric literal union: type Level = 1 | 2 | null → opt_Level over the carrier
+        const optName = `opt_${ctx.cTypeToIdent(cname)}`;
+        ctx._typeAliases.set(name, optName);
+        ctx._pendingOptTypedefs.set(optName, cname);
+      }
     } else if (node.underlying) {
       // `underlying` is only meaningful for numeric literal unions (future: enum-underlying)
       throw ctx.errorCode('E109', null, { detail: 'underlying type annotation requires a numeric literal union: type Num: u8 = 1 | 2' });
