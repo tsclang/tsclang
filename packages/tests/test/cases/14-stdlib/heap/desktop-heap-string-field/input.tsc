@@ -1,0 +1,11 @@
+@heap
+class Item {
+    name: string;
+    constructor(n: string) { this.name = n; }
+}
+
+function make(): string {
+    const it = new Item("bolt");
+    return it.name;
+}
+console.log(make());

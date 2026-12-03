@@ -939,6 +939,32 @@ Borrowing a slot INSIDE a complex type stays legal:
 `,
   },
 
+  E129: {
+    code: 'E129',
+    severity: 'error',
+    title: 'Class field value cycle',
+    message: `value cycle through class fields: {cycle}; a by-value field cannot recurse`,
+    help: [
+      'mark the class @heap — the field becomes a pointer (X*) and cycles are fine',
+      'or break the cycle with a pointer form: Ref<T>, Arc<T>, Weak<T>, or a collection (T[])',
+    ],
+    body: `
+A field held by value embeds its storage inside the owner — a plain class
+field, and a nullable one too (\`X | null\` wraps into the opt_ value struct).
+A cycle of such fields (\`class A { b: B }  class B { a: A }\`, or a self
+reference \`class Node { next: Node | null }\`) would need infinite storage:
+the compiler used to emit it silently, producing an opt_ typedef over an
+incomplete struct — uncompilable C with no diagnostic (#355 item 8).
+
+  class Node { next: Node | null; }         // error[E129] — value cycle
+
+Route the back edge through a pointer instead:
+
+  @heap class Node { next: Node | null; }   // ok — Node* field
+  class Node { next: Node[]; }              // ok — collection
+`,
+  },
+
   // ── E2xx: Strict-mode rules ──────────────────────────────────────────────────
   E200: {
     code: 'E200',

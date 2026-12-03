@@ -1,0 +1,4 @@
+class Node {
+    data: i32;
+    next: Node | null;
+}

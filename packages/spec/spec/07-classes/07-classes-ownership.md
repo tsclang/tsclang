@@ -554,7 +554,7 @@ typedef struct HeavyNode HeavyNode;
 struct HeavyNode { String data; HeavyNode *next; };
 
 static void HeavyNode_destructor(HeavyNode *self) {
-    tsc_string_release(&self->data);
+    tsc_string_release(self->data);
 }
 
 int main(void) {
@@ -580,6 +580,27 @@ let a = new HeavyNode("data");
 let b = a;  // Move: pointer copy + a = NULL (zero-out)
 a.value // ❌ use of moved value: "a" (E002)
 ```
+
+### Рекурсивные поля и value-циклы (E129)
+
+Поле **по значению** встраивает хранилище внутрь владельца — это и обычное
+класс-поле, и nullable (`X | null` оборачивается в value-структуру `opt_X`).
+Цикл таких полей требует бесконечного хранения и ранее компилировался молча
+в невалидный C (`opt_X` над незавершённым типом). Теперь — `error[E129]`:
+
+```typescript
+class Node { next: Node | null; }   // ❌ error[E129]: value cycle
+class A { b: B; }
+class B { a: A; }                    // ❌ error[E129]: A -> B -> A
+```
+
+Обратное ребро должно идти через указатель: `@heap` (поле становится `X*`),
+`Ref<T>` / `Arc<T>` / `Weak<T>` или коллекция (`T[]`). Ациклическая вложенность
+по значению остаётся легальной. Деструктор `@heap`-класса освобождает
+собственные ресурсы узла (строки — по значению handle, без `&`) и **не
+каскадирует** по указательным полям: узлы освобождаются своими владельцами
+(локалью с auto-drop, move-целью) — `child.next = root` создаёт alias, а не
+владение.
 
 ### Когда использовать
 

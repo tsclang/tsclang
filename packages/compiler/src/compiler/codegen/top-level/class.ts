@@ -423,11 +423,13 @@ export function _ensureHeapDestructor(ctx: CodeGenContext, className: string) {
     const dtorFn = `${className}_destructor`;
     const param = className[0].toLowerCase();
     ctx.addTop(`static void ${dtorFn}(${className} *${param}) {`);
-    // Release string fields (auto-generated)
+    // Release string fields (auto-generated). tsc_string_release takes the
+    // String handle by value — taking the field's address emits invalid C
+    // (#355 item 8: every @heap class with a string field was uncompilable).
     if (cls.fields) {
       for (const f of cls.fields) {
         if (f.typeAnn?.kind === 'TypeRef' && f.typeAnn.name === 'string') {
-          ctx.addTop(`    tsc_string_release(&${param}->${f.name});`);
+          ctx.addTop(`    tsc_string_release(${param}->${f.name});`);
         }
       }
     }

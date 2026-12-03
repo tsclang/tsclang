@@ -1,0 +1,2 @@
+value cycle through class fields: Node -> Node; a by-value field cannot recurse
+error[E129]

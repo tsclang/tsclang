@@ -749,6 +749,91 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
       }
     }
 
+    // Pre-check: value cycles through class fields (#355 item 8). A by-value
+    // field embeds its storage — a plain class field, and a nullable one too
+    // (`X | null` wraps into the opt_ value struct). A cycle of those would
+    // need infinite storage; it used to compile silently into an opt_ typedef
+    // over an incomplete struct — uncompilable C with no diagnostic. Pointer-
+    // shaped fields (@heap X*, Ref/Arc/Weak, collections) break cycles and
+    // stay legal. Graph nodes are C names; edges come from field type
+    // annotations plus the embedded superclass. Generic instantiations are
+    // out of scope here — their mono layouts are emitted on demand.
+    {
+      const _valueEmbedded = (t: unknown): string[] => {
+        const tt = t as TypeAnn | null | undefined;
+        if (!tt || typeof tt !== 'object') return [];
+        if (tt.kind === 'TypeRef') {
+          if ((tt as TypeRef).typeArgs?.length) return [];
+          const e = ctx.classes.get((tt as TypeRef).name);
+          if (!e || e._isHeap) return [];
+          return [e._cname ?? (tt as TypeRef).name];
+        }
+        if (tt.kind === 'TypeUnion') {
+          const leaves = ctx.flattenUnion(tt).filter((x: TypeAnn) =>
+            !(x.kind === 'TypeRef' && (x.name === 'null' || x.name === 'undefined')) &&
+            !(x.kind === 'TypeLiteral' && (x as { value?: string }).value === 'null'));
+          if (leaves.length === 1) return _valueEmbedded(leaves[0]);
+          return []; // multi-leaf runtime unions are boxed, not embedded
+        }
+        if (tt.kind === 'TypeObject') {
+          return ((tt as { fields?: { typeAnn?: unknown }[] }).fields ?? [])
+            .flatMap((f) => _valueEmbedded(f.typeAnn));
+        }
+        if (tt.kind === 'TypeTuple') {
+          return ((tt as { elements?: unknown[] }).elements ?? []).flatMap(_valueEmbedded);
+        }
+        return []; // TypeArray (collection struct), TypePointer, literals — not by-value
+      };
+      const adj = new Map<string, string[]>();
+      for (const [nm, e] of ctx.classes) {
+        const cn = e._cname ?? nm;
+        if (adj.has(cn)) continue; // cname and source-name keys point at one entry
+        const outs: string[] = [];
+        const sup = e.superClass;
+        if (sup && sup !== 'Error' && ctx.classes.has(sup)) {
+          const se = ctx.classes.get(sup)!;
+          if (!se._isHeap) outs.push(se._cname ?? sup);
+        }
+        for (const f of (e.fields ?? []) as { typeAnn?: unknown }[]) {
+          outs.push(..._valueEmbedded(f.typeAnn));
+        }
+        if (outs.length > 0) adj.set(cn, outs);
+      }
+      const color = new Map<string, number>(); // 1 = on stack, 2 = done
+      const stack: string[] = [];
+      const dfs = (u: string): string[] | null => {
+        color.set(u, 1);
+        stack.push(u);
+        for (const v of adj.get(u) ?? []) {
+          if (color.get(v) === 1) return [...stack.slice(stack.indexOf(v)), v];
+          if (color.get(v) !== 2) {
+            const cyc = dfs(v);
+            if (cyc) return cyc;
+          }
+        }
+        stack.pop();
+        color.set(u, 2);
+        return null;
+      };
+      try {
+        for (const cn of adj.keys()) {
+          if (color.get(cn) === 2) continue;
+          const cyc = dfs(cn);
+          if (cyc) ctx.errorCode('E129', null, { cycle: cyc.join(' -> ') });
+        }
+      } catch (e) {
+        // Pre-scan throws outside Phase B — bag it the same way so the
+        // rendered output keeps the `error[E129]:` header (runner contract)
+        if ((e as Record<string, unknown>)?.isTscError) {
+          const bag = new Error('compilation failed') as Error & { isTscErrorBag: boolean; errors: unknown[] };
+          bag.isTscErrorBag = true;
+          bag.errors = [e];
+          throw bag;
+        }
+        throw e;
+      }
+    }
+
     // #298 s3: flush the promoted `var` loop-binding globals after the type
     // phase — class typedefs they reference are registered by now. Zero-init
     // statics: the runtime value is assigned by the loop init inside main
