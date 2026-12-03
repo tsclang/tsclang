@@ -269,10 +269,33 @@ export function _emitCatchBodies(ctx: CodeGenContext, catches: CatchClause[], re
 
     if (catches.length === 1) {
       const c = catches[0];
-      // Union catch clause: catch (e: ErrA | ErrB) — no binding, just body
+      // Union catch clause: catch (e: ErrA | ErrB) — bind `e` to the shared
+      // TscError base. Every error class embeds it as the leading `_base`
+      // member (a bare `throws Error` arm IS the base), so common fields
+      // (message, code) read uniformly — TS union semantics: only members
+      // common to every arm are reachable; class-specific fields need
+      // separate catch clauses (tag dispatch below). The bound `e` is a
+      // borrow: the Result keeps ownership, Result_free releases it.
       const isUnionCatch = c.typeAnn?.kind === 'TypeUnion';
       if (isUnionCatch) {
+        const errTypes = calleeSym?._resultErrTypes ?? [];
+        const paramUsed = c.param ? JSON.stringify(c.body).includes(`"name":"${c.param}"`) : false;
+        if (paramUsed && errTypes.length > 0) {
+          const arm = (i: number) =>
+            `${resName}.error${errTypes.length > 1 ? `._${i}` : ''}${errTypes[i] === 'TscError' ? '' : '._base'}`;
+          let bindExpr: string;
+          if (errTypes.length === 1) {
+            bindExpr = arm(0);
+          } else {
+            // Ternary chain over the tag; the last arm is the default
+            bindExpr = errTypes.slice(0, -1)
+              .map((err: string, i: number) => `${resName}.error.tag == _Err_${err} ? ${arm(i)} : `)
+              .join('') + arm(errTypes.length - 1);
+          }
+          lines.push(`${I}TscError ${c.param} = ${bindExpr};`);
+        }
         ctx.pushScope();
+        if (paramUsed && errTypes.length > 0) ctx.define(c.param!, { ctype: 'TscError' });
         ctx.visitBlock(c.body, lines, depth);
         ctx.popScope();
       } else {

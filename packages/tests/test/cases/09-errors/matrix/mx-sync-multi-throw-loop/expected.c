@@ -53,12 +53,14 @@ int main(void) {
     for (int32_t i = 0; i < 2; i++) {
         Result_void_FileError_NetError _res_0 = failF_string(STR_LIT("a.txt"));
         if (!_res_0.ok) {
+            TscError e = _res_0.error.tag == _Err_FileError ? _res_0.error._0._base : _res_0.error._1._base;
             tsc_out_string(e.message);
             tsc_out_ch('\n');
         }
         Result_void_FileError_NetError_free(&_res_0);
         Result_void_FileError_NetError _res_1 = failN_string(STR_LIT("h"));
         if (!_res_1.ok) {
+            TscError e = _res_1.error.tag == _Err_FileError ? _res_1.error._0._base : _res_1.error._1._base;
             tsc_out_string(e.message);
             tsc_out_ch('\n');
         }
