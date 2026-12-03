@@ -1,0 +1,9 @@
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function main(): void {
+    const t = spawn throws AppError {
+        if (true) { throw new AppError("nested"); }
+        console.log("no throw");
+    };
+    await t.join();
+    console.log("joined");
+}

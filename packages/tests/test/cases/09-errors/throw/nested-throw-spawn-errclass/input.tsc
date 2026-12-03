@@ -1,0 +1,8 @@
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+class OtherErr extends Error { constructor(msg: string) { super(msg); } }
+async function main(): void {
+    const t = spawn throws AppError {
+        if (true) { throw new OtherErr("wrong"); }
+    };
+    await t.join();
+}

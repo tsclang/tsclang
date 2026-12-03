@@ -255,25 +255,51 @@ export function _emitSpawnBlock(ctx: CodeGenContext, varName: string | null, bod
 
     if (hasThrows && throwsTypeName) {
       let sawThrow = false;
+      // The worker IS a throws function whose result channel is env->result
+      // (#355 item 6). Installing _throwsCtx routes NESTED throws (inside
+      // if/while — used to fall into tsc_throw, an abort that does not even
+      // compile for class payloads) and `?`-propagation from called helpers
+      // (used to be E415 "does not declare throws") through the standard
+      // throws paths. _usesGotoCleanup stays off — the worker has no cleanup
+      // label — so every exit is a plain `return (Result_…)`, rewritten
+      // below into `env->result = …; return NULL;`.
+      const savedThrowsCtx = ctx._throwsCtx;
+      const savedGotoCleanup = ctx._usesGotoCleanup;
+      ctx._throwsCtx = { resultType: resultType!, throwsNames: [throwsTypeName], errKey: throwsTypeName, isVoid: true, origRetType: 'void' };
+      ctx._usesGotoCleanup = false;
       for (const s of bodyStmts) {
         if (sawThrow) break; // dead tail after the first top-level throw
-        if (s.kind === 'Throw') {
-          // pre-only: temp decls stay with this statement. No post-cleanups —
-          // ownership of heap-string temps moves into env->result (struct
-          // copy, no retain); a release would dangle the payload.
-          const pre: string[] = [];
-          const errC = ctx._selfE((s as Throw).value, { pre });
-          for (const l of pre) fnLines.push('    ' + l);
-          fnLines.push(`    env->result = (${resultType}){.ok = false, .error = ${errC}};`);
-          // The throw ends the worker body: the tail below is not emitted and
-          // the trailing `return NULL` closes the fn — statements after the
-          // throw never run (#354). env is NOT freed here — the join reads
-          // env->result and releases the payload + env on its side.
-          sawThrow = true;
+        // The throw ends the worker body: the tail below is not emitted —
+        // statements after the throw never run (#354). env is NOT freed
+        // here — the join reads env->result and releases the payload + env
+        // on its side.
+        if (s.kind === 'Throw') sawThrow = true;
+        const sl: string[] = [];
+        ctx.visitStmt(s as Stmt, sl, 1);
+        for (const l of sl) fnLines.push(l);
+      }
+      ctx._throwsCtx = savedThrowsCtx;
+      ctx._usesGotoCleanup = savedGotoCleanup;
+      // Rewrite the throws-exits into the worker's env->result channel:
+      // `return (Result_…){…};` → `env->result = (Result_…){…}; return NULL;`
+      // Two shapes occur: a return on its own line, and the one-line
+      // `if (!res.ok) { return (Result_…){…}; }` of `?`-propagation.
+      const exitNeedle = `return (${resultType})`;
+      for (let i = 0; i < fnLines.length; i++) {
+        const raw = fnLines[i];
+        if (!raw.includes(exitNeedle)) continue;
+        const t = raw.trim();
+        if (t.startsWith('return (')) {
+          const indent = raw.slice(0, raw.length - raw.trimStart().length);
+          // t ends with `};` already — keep it verbatim, no extra semicolon
+          fnLines.splice(i, 1,
+            `${indent}env->result = ${t.slice('return '.length)}`,
+            `${indent}return NULL;`);
+          i++;
         } else {
-          const sl: string[] = [];
-          ctx.visitStmt(s as Stmt, sl, 1);
-          for (const l of sl) fnLines.push(l);
+          fnLines[i] = raw
+            .replace(exitNeedle, `env->result = (${resultType})`)
+            .replace(/;\s*}\s*$/, '; return NULL; }');
         }
       }
       if (!sawThrow) {
@@ -289,7 +315,12 @@ export function _emitSpawnBlock(ctx: CodeGenContext, varName: string | null, bod
     }
 
     ctx.popScope();
-    fnLines.push(`    return NULL;`);
+    // The common tail return: needed for non-throws workers and for a happy
+    // completion; a rewritten throws-exit already ends the body in its own
+    // `return NULL;` — don't emit a dead duplicate (#355 item 6).
+    if (fnLines[fnLines.length - 1].trim() !== 'return NULL;') {
+      fnLines.push(`    return NULL;`);
+    }
     fnLines.push(`}`);
     fnLines.push('');
     for (const l of fnLines) ctx.addTop(l);

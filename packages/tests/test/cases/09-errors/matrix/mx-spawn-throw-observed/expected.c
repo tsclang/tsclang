@@ -8,8 +8,7 @@ typedef struct { Result_void_AppError result; } _spawn_0_env;
 
 static void *_spawn_0_fn(void *_arg) {
     _spawn_0_env *env = (_spawn_0_env *)_arg;
-    String _arg_0 = tsc_string_concat(STR_LIT("worker failed: "), STR_LIT("disk"));
-    env->result = (Result_void_AppError){.ok = false, .error = AppError_new(_arg_0)};
+    env->result = (Result_void_AppError){.ok = false, .error = AppError_new(tsc_string_concat(STR_LIT("worker failed: "), STR_LIT("disk")))};
     return NULL;
 }
 

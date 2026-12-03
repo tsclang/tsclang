@@ -1379,6 +1379,14 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           const tc = ctx._throwsCtx;
           if (val?.kind === 'New') {
             const errClass = val.name === 'Error' ? 'TscError' : val.name;
+            // Contract check: the thrown class must be covered by the
+            // function's `throws` declaration. A foreign class used to fall
+            // through into the Result union unchecked — invalid C at best,
+            // a silent type confusion at worst (#355 item 6; mirrors the
+            // async throw-slot contract).
+            if (!tc.throwsNames.includes(errClass)) {
+              throw ctx.errorCode('E415', val, { detail: `TypeError: thrown class '${val.name}' is not covered by 'throws ${tc.throwsNames.join(' | ')}'` });
+            }
             // Throws classes get a synthesized `_new(String msg)` — extra
             // constructor arguments have nowhere to go and used to be
             // silently dropped (#355).

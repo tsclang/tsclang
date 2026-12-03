@@ -179,9 +179,11 @@ throws-await'ы с разными Result-типами внутри одного 
 - **Autoprop вне try.** Не-throws caller — E415: ожидание throws-функции вне try обязано быть покрыто `throws` самой функции (раньше ошибка молча глоталась bare-exit'ом, fn репортила успех). Throws caller с непокрытым классом (`throws ErrB` против callee `ErrA`) — тоже E415: raw-копия шла бы в чужой Result-тип. Покрытие — по точному имени, как у sync `?`. Совпавший класс — копия ошибки в `self->_result` до выхода; молчаливое чтение `.value` из упавшего union не генерируется ни в одной позе.
 - **Union throws в async.** `async function f(): Promise<T> throws ErrA | ErrB` — E415: машина слотов await/bind одно-классовая (один throwsKey на Result). Объявляйте один класс ошибки (sync-функции union поддерживают).
 
-### 7.8 `spawn throws T` (#354)
+### 7.8 `spawn throws T` (#354, #355)
 
 Throwing spawn: worker хранит исход в `env->result` и **не** освобождает env — указатель живёт в state-frame caller'а. `await t.join()` при не-ok исходе вызывает `Result_..._free(&env->result)` (payload уничтожается; ошибка пока не наблюдается — `join` возвращает void), затем `free(env)`. Не-throws spawn освобождает env внутри worker'а сам. Класс `T` становится throws-классом: `_free` через `TscError _base` каскад, `_new` синтезируется как у классов из `throws`-сигнатур.
+
+**Worker — полноценная throws-функция (#355, п.6).** Тело worker'а компилируется с контрактом `throws T`: любые `throw` — не только top-level, но и вложенные в `if`/`while` — идут штатным throws-путём (payload в Result, а не глобальный `tsc_throw`-abort, который для классов даже не компилировался), а `helper()?` из worker'а — обычное `?`-распространение (раньше E415 «function does not declare throws»). Каждый throws-выход переписывается в канал worker'а: `return (Result_…){…};` → `env->result = (Result_…){…}; return NULL;`. Хвост после top-level `throw` не эмитится (#354); happy-завершение без throw пишет маркер `env->result = (Result_…){.ok = true}` — env аллоцируется malloc'ом без обнуления, без маркера join прочитал бы мусор. Чужой класс (`throw new OtherErr` в `spawn throws AppError`) — E415 по общему контракту класса throw. Ограничение: промоутенные переменные async-функции (живущие в `self->`) пока не капчурятся в env worker'а — отдельная рана.
 
 ### Почему так
 

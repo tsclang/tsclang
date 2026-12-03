@@ -1,0 +1,12 @@
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function helper(): i32 throws AppError {
+    throw new AppError("from helper");
+}
+async function main(): void {
+    const t = spawn throws AppError {
+        const v = helper()?;
+        console.log("v");
+    };
+    await t.join();
+    console.log("joined");
+}

@@ -1,0 +1,1 @@
+error[E415]: TypeError: thrown class 'OtherErr' is not covered by 'throws AppError'
