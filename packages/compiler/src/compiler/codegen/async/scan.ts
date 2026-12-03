@@ -3,7 +3,7 @@ import type { Stmt, Expression, Param, Block, Ident, ArrayPatternElement, Call, 
 import { _awaitItemCallName } from './helpers.js';
 
 export interface FieldInfo { name: string; ctype: string; }
-export interface SpawnInfo { userVar: string; threadVar: string; envType: string; fnName: string; envVar: string; freeVars: { name: string; ctype: string }[]; }
+export interface SpawnInfo { userVar: string; threadVar: string; envType: string; fnName: string; envVar: string; freeVars: { name: string; ctype: string }[]; throwsTypeName: string | null; }
 export interface AwaitStateField { fieldName: string; stateType: string; isUnknown?: boolean; isGen?: boolean; }
 
 // scan.ts
@@ -40,10 +40,19 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
           const envType = `_spawn_${spawnIdx}_env`;
           const fnName  = `_spawn_${spawnIdx}_fn`;
           const envVar  = `_env_${spawnIdx}`;
+          const throwsTypeName = s.init.throwsTypes?.length
+            ? ((s.init.throwsTypes[0] as { name?: string }).name ?? (s.init.throwsTypes[0] as unknown as string))
+            : null;
           const synLambda = { params: [] as Param[], body: s.init.body.kind === 'Block' ? s.init.body : { kind: 'Block' as const, body: [s.init.body] } };
           const fvArr = ctx._collectFreeVars(synLambda);
           if (!seen.has(threadVar)) { seen.add(threadVar); bodyFields.push({ name: threadVar, ctype: 'tsc_thread_t' }); }
-          spawnInfos.push({ userVar: s.name, threadVar, envType, fnName, envVar, freeVars: fvArr });
+          if (throwsTypeName && !seen.has(envVar)) {
+            // Throwing spawn: the worker does NOT free env (the join reads
+            // env->result), so the pointer must live in the state frame (#354)
+            seen.add(envVar);
+            bodyFields.push({ name: envVar, ctype: `${envType} *` });
+          }
+          spawnInfos.push({ userVar: s.name, threadVar, envType, fnName, envVar, freeVars: fvArr, throwsTypeName });
           for (const fv of fvArr) {
             if (!paramFields.some((f: FieldInfo) => f.name === fv.name) && !extraPollParams.some((f: FieldInfo) => f.name === fv.name)) {
               extraPollParams.push({ name: fv.name, ctype: fv.ctype });

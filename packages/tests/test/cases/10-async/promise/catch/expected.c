@@ -17,6 +17,16 @@ static void fail_poll(fail_state *self) {
 }
 
 typedef struct { int32_t _state; int _result; bool _done; fail_state _await_0; } main_state;
+static void Err_free(Err *self) {
+    if (!self) return;
+    tsc_string_release(self->_base.message);
+}
+
+static void Result_void_Err_free(Result_void_Err *r) {
+    if (!r->ok) {
+        Err_free(&r->error);
+    }
+}
 
 static void main_poll(main_state *self) {
     switch (self->_state) {
@@ -27,12 +37,14 @@ static void main_poll(main_state *self) {
         case 1:
             fail_poll(&self->_await_0);
             if (!self->_await_0._done) return;
-            if (!self->_await_0._result.ok) {
+            if (!self->_await_0._result.ok) goto _catch_0;
+            goto _after_0;
+            _catch_0: {
                 (void)self->_await_0._result.error;
                 tsc_out_str("caught\n");
-                self->_done = true;
-                return;
+                Result_void_Err_free(&self->_await_0._result);
             }
+            _after_0: ;
             self->_done = true;
             return;
     }

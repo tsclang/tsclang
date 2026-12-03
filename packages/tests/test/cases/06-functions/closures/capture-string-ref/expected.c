@@ -11,8 +11,10 @@ static const String prefix = STR_LIT("Hello");
 int main(void) {
     TSC_INIT();
     tsc_closure greet = {.env = NULL, .fn = (void*)_lambda_0_string};
-    tsc_out_string(((String (*)(void *, String))greet.fn)(greet.env, STR_LIT("World")));
+    String _tmp_0 = ((String (*)(void *, String))greet.fn)(greet.env, STR_LIT("World"));
+    tsc_out_string(_tmp_0);
     tsc_out_ch('\n');
+    tsc_string_release(_tmp_0);
     tsc_string_release(prefix);
     return 0;
 }

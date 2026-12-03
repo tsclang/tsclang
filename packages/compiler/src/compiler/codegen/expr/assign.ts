@@ -355,6 +355,22 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
       return null;
     }
 
+    // Plain `=` for a class-typed field with owned resources (#354): copy the
+    // RHS into a temp, retain a borrowed RHS (Ident/Member/Index/Ternary — the
+    // source keeps its own ref, e.g. a catch bind outliving the Result slot),
+    // then release the payload being replaced and move the temp in.
+    if (node.op === '=' && node.left.kind === 'Member' && ctx.classes.has(leftType)) {
+      const retains = ctx._classRetainCalls(leftType, '_tsc_tmp');
+      if (retains.length > 0 && l !== r) {
+        const rhsIsBorrow = node.right?.kind === 'Ident' || node.right?.kind === 'Member'
+          || node.right?.kind === 'Index' || node.right?.kind === 'Ternary';
+        const freeFn = ctx.classes.get(leftType)!._classFreeFn!;
+        const I = ' '.repeat(ctx.indent * depth);
+        lines.push(`${I}{ ${leftType} _tsc_tmp = ${r}; ${rhsIsBorrow ? retains.join(' ') + ' ' : ''}${freeFn}(&${l}); ${l} = _tsc_tmp; }`);
+        return null;
+      }
+    }
+
     const intTypes = new Set(['int8_t','int16_t','int32_t','int64_t','uint8_t','uint16_t','uint32_t','uint64_t','char','bool']);
     if (node.op === '+=' || node.op === '-=' || node.op === '*=') {
       const hasSafeMath = ctx._strictRules?.has('safe-math');

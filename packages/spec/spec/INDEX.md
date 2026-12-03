@@ -341,7 +341,7 @@
 | `16-tooling` | 46 | LSP, linter, formatter, optimizer, sourcemap, wasm, capabilities, retro platforms |
 | `book` | 6 | Примеры из документации |
 
-**Всего: 2153 кейсов** (по прогону раннера; CLI-секции считают мультиварианты; +4 skipped). Прогон 2026-11-30: полный корпус — все 16 секций + book ✓ (#318: Result typecheck — +9 кейсов 09-errors; 11 кейсов переведены с console auto-unwrap на явный `!`). Прогон 2026-11-03: полный корпус ✓ (fix: bigint mixing, +5 кейсов). 2026-11-04: `@struct` разрешён на всех платформах (#236).
+**Всего: 2153 кейсов** (по прогону раннера; CLI-секции считают мультиварианты; +4 skipped). Прогон 2026-12-03: полный корпус — все 16 секций + book ✓ (#354 scope-exit: honest async catch с divert'ами и arm-end free, Promise.all divert + нормализация слота, spawn throws env/join, ownership-aware class-field assign, X_free-каскад, array push/free классовых элементов, throw-Ident move; ~15 expected.c регенерированы). Прогон 2026-11-30: полный корпус — все 16 секций + book ✓ (#318: Result typecheck — +9 кейсов 09-errors; 11 кейсов переведены с console auto-unwrap на явный `!`). Прогон 2026-11-03: полный корпус ✓ (fix: bigint mixing, +5 кейсов). 2026-11-04: `@struct` разрешён на всех платформах (#236).
 
 ## Roadmap
 

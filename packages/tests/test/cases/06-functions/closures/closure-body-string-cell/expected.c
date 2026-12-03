@@ -38,7 +38,7 @@ static String _lambda_0_string(void *_env) {
 int main(void) {
     TSC_INIT();
     tsc_closure f = {.env = NULL, .fn = (void*)_lambda_0_string};
-    const String r = ((String (*)(void *))f.fn)(f.env);
+    String r = ((String (*)(void *))f.fn)(f.env);
     String _tmp_1 = r;
     tsc_out_string(_tmp_1);
     tsc_out_ch('\n');

@@ -18,6 +18,11 @@ typedef struct {
     int32_t i;
     mayFail_state _await_0;
 } tryBreak_state;
+static void Result_i32_TscError_free(Result_i32_TscError *r) {
+    if (!r->ok) {
+        tsc_string_release(r->error.message);
+    }
+}
 
 static void tryBreak_poll(tryBreak_state *self) {
     switch (self->_state) {
@@ -35,12 +40,15 @@ case_1:
         case 2:
             mayFail_poll(&self->_await_0);
             if (!self->_await_0._done) return;
+            if (!self->_await_0._result.ok) goto _catch_0;
             int32_t v = self->_await_0._result.value;
             if (v == 10) goto while_1_end;
-            if (!self->_await_0._result.ok) {
+            goto _after_0;
+            _catch_0: {
                 (void)self->_await_0._result.error;
                 goto while_1_end;
             }
+            _after_0: ;
             self->_state = 1;
             goto case_1;
 while_1_end:

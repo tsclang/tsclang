@@ -274,6 +274,17 @@ export function _ensureArrayStruct(ctx: CodeGenContext, arrName: string, et: str
         ctx._ensureArrayFreeMacro('tsc_closure', arrName, et);
         ctx._ensureArrayPushMacro('tsc_closure', arrName, et);
       }
+      if (et !== 'tsc_unknown' && et !== 'tsc_closure' && !ctx._isOptType(et) && ctx.classes.has(et)) {
+        // #354: class-typed elements are owned by the array — the free macro
+        // cascades into the class _free per element, and push retains the
+        // element's owned string slots. Ensure the class helper exists first
+        // so the macros can reference it.
+        ctx._ensureClassFree(et);
+        if (ctx.classes.get(et)?._classFreeFn) {
+          ctx._ensureArrayFreeMacro(ctx.cTypeToIdent(et), arrName, et);
+          ctx._ensureArrayPushMacro(ctx.cTypeToIdent(et), arrName, et);
+        }
+      }
       if (ctx._isOptType(et)) {
         const ident = ctx.cTypeToIdent(et);
         ctx._ensureOptArrayMacros(ident, arrName, et);
@@ -288,9 +299,15 @@ export function _ensureArrayFreeMacro(ctx: CodeGenContext, elemIdent: string, ar
     if (elemIdent === 'tsc_unknown') {
       ctx.addFwd(`#define tsc_array_free_tsc_unknown(arr) do { Array_tsc_unknown *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) tsc_unknown_drop(&_a_->data[_i_]); if (_a_->capacity > 0) free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     } else if (elemIdent === 'tsc_closure') {
-      // #298 s3: closure arrays own their element envs — release each before
-      // freeing the store (matches the inline cleanup the literal path emits).
-      ctx.addFwd(`#define tsc_array_free_tsc_closure(arr) do { Array_tsc_closure *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) tsc_env_release(_a_->data[_i_].env); if (_a_->capacity > 0) free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
+        // #298 s3: closure arrays own their element envs — release each before
+        // freeing the store (matches the inline cleanup the literal path emits).
+        ctx.addFwd(`#define tsc_array_free_tsc_closure(arr) do { Array_tsc_closure *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) tsc_env_release(_a_->data[_i_].env); if (_a_->capacity > 0) free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
+    } else if (ctx.classes.has(et) && ctx.classes.get(et)?._classFreeFn) {
+        // #354: class-typed elements are owned by the array — each element is
+        // released through its class _free (tag-aware for error subclasses)
+        // before the backing store.
+        const efree = ctx.classes.get(et)!._classFreeFn!;
+        ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) ${efree}(&_a_->data[_i_]); if (_a_->capacity > 0) free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     } else {
       ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data && _a_->capacity > 0) free(_a_->data); _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     }
@@ -327,7 +344,12 @@ export function _ensureArrayPushMacro(ctx: CodeGenContext, elemIdent: string, ar
     ctx._emittedHelpers.add(key);
     // Variadic value parameter: struct-valued elements (compound literals
     // contain commas) would otherwise split the macro arguments.
-    ctx.addFwd(`#define tsc_array_push_${elemIdent}(arr, ...) do { ${arrName} *_a_ = (arr); ${et} _v_ = (__VA_ARGS__); if (_a_->length >= _a_->capacity) { size_t _nc_ = _a_->capacity == 0 ? 8 : _a_->capacity * 2; _a_->data = (${et}*)realloc(_a_->data, _nc_ * sizeof(${et})); _a_->capacity = _nc_; } _a_->data[_a_->length++] = _v_; } while(0)`);
+    // #354: pushing a class-typed element copies the struct by value — retain
+    // its owned string slots so the array's copy survives the source being
+    // freed (e.g. the catch-arm Result slot flush).
+    const retains = ctx._classRetainCalls(et, '_v_');
+    const retainC = retains.length ? ` ${retains.join(' ')}` : '';
+    ctx.addFwd(`#define tsc_array_push_${elemIdent}(arr, ...) do { ${arrName} *_a_ = (arr); ${et} _v_ = (__VA_ARGS__);${retainC} if (_a_->length >= _a_->capacity) { size_t _nc_ = _a_->capacity == 0 ? 8 : _a_->capacity * 2; _a_->data = (${et}*)realloc(_a_->data, _nc_ * sizeof(${et})); _a_->capacity = _nc_; } _a_->data[_a_->length++] = _v_; } while(0)`);
 }
 
 export function _ensureArrayCreateMacro(ctx: CodeGenContext, elemIdent: string, arrName: string, et: string) {

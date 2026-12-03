@@ -1918,14 +1918,13 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                             ...(_refInnerType ? { isPointer: true, derefType: _refInnerType } : {}),
                             ...(_isPtrByCtype ? { isPointer: true } : {}),
                             ...(_resSym ? { _resultType: _resSym._resultType, _resultIsVoid: _resSym._resultIsVoid, _resultValueType: _resSym._resultValueType, _resultErrKey: _resSym._resultErrKey, _resultErrTypes: _resSym._resultErrTypes } : {}) });
-        // Register cleanup for class variables with string fields
+        // Register cleanup for class variables with owned resources: string
+        // fields, a throws _base message, or class-typed fields that cascade
+        // into their own _free (#354)
         if (init && ctx.classes.has(ctype)) {
-          const stringFields = ctx._getStringFields(ctype);
-          if (stringFields.length > 0) {
-            ctx._ensureClassFree(ctype);
-            const freeFn = ctx.classes.get(ctype)?._classFreeFn;
-            if (freeFn) ctx._registerCleanup(`${freeFn}(&${name})`);
-          }
+          ctx._ensureClassFree(ctype);
+          const freeFn = ctx.classes.get(ctype)?._classFreeFn;
+          if (freeFn) ctx._registerCleanup(`${freeFn}(&${name})`);
         }
         // Track pool vars for auto-drop at block exit
         if (ctype?.startsWith('opt_ref_') && ctx._currentBlockPoolVars) {

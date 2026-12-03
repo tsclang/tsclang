@@ -28,6 +28,16 @@ static void b_poll(b_state *self) {
 }
 
 typedef struct { int32_t _state; int _result; bool _done; a_state _await_0; b_state _await_1; } main_state;
+static void Err_free(Err *self) {
+    if (!self) return;
+    tsc_string_release(self->_base.message);
+}
+
+static void Result_i32_Err_free(Result_i32_Err *r) {
+    if (!r->ok) {
+        Err_free(&r->error);
+    }
+}
 
 static void main_poll(main_state *self) {
     switch (self->_state) {
@@ -40,14 +50,17 @@ static void main_poll(main_state *self) {
             a_poll(&self->_await_0);
             b_poll(&self->_await_1);
             if (!self->_await_0._done || !self->_await_1._done) return;
+            if (!self->_await_0._result.ok) { self->_await_1._result = self->_await_0._result; goto _catch_0; }
+            if (!self->_await_1._result.ok) goto _catch_0;
             int32_t x = self->_await_0._result.value;
             int32_t y = self->_await_1._result.value;
-            if (!self->_await_1._result.ok) {
+            goto _after_0;
+            _catch_0: {
                 (void)self->_await_1._result.error;
                 tsc_out_str("error\n");
-                self->_done = true;
-                return;
+                Result_i32_Err_free(&self->_await_1._result);
             }
+            _after_0: ;
             self->_done = true;
             return;
     }

@@ -132,6 +132,38 @@ Borrow не может быть сохранён в SM struct — нет гар�
 
 **Liveness optimization:** переменные, не пересекающие yield-границы и имеющие примитивный тип, не промоутятся в SM struct — остаются локальными переменными внутри case-блока. String/class типы всегда промоутятся (нужен cleanup).
 
+### 7.7 try/catch внутри async: divert и единый слот ошибки (#354)
+
+Каждый throws-await внутри try эмитит divert **до любого чтения `.value`**:
+
+```c
+fail_poll(&self->_await_0);
+if (!self->_await_0._done) return;
+if (!self->_await_0._result.ok) goto _catch_0;   // divert
+int32_t v = self->_await_0._result.value;         // .value читается только после ok
+```
+
+Правила:
+
+- **Bind-слот** catch-арма — последний **throws**-await try, а не последний await вообще: trailing-таймер или не-throws Promise.all-item не имеют Result-union, из которого можно биндить ошибку.
+- **Arm-end free.** Fall-through catch-арм освобождает слот `Result_..._free(&self->_await_N._result);` и **возобновляет** выполнение после try (раньше goto `_cleanup` завершал всю SM после одной итерации). Ранние выходы из арма (return/break/throw) сбрасывают живой слот перед выходом.
+- **try без catch.** finally выполняется первым, затем ошибка копируется в `self->_result` и функция выходит. Функция без `throws` — E415. Try, чьи await'ы не могут упасть (ни один callee не throws, нет top-level `throw`), — finally-only: err-путь и E415 не генерируются вовсе.
+- **`Promise.all([a(), b()])` в try.** Divert на каждый throws-item до деструктуризации. Упавший не-последний item переносит свой Result в слот последнего throws-item (struct move — владение едет вместе), чтобы bind и arm-end free видели реальный payload:
+
+```c
+if (!self->_await_0._done || !self->_await_1._done) return;
+if (!self->_await_0._result.ok) { self->_await_1._result = self->_await_0._result; goto _catch_0; }
+if (!self->_await_1._result.ok) goto _catch_0;
+int32_t x = self->_await_0._result.value;   // только когда все ok
+```
+
+Items с разными Result-типами внутри try/catch — E415 (гетерогенный catch-слот пока не поддержан).
+- **Autoprop вне try.** Не-throws caller — bare exit (`self->_done = true; return;`); throws caller — копия ошибки в `self->_result` до выхода. Молчаливое чтение `.value` из упавшего union не генерируется ни в одной позе.
+
+### 7.8 `spawn throws T` (#354)
+
+Throwing spawn: worker хранит исход в `env->result` и **не** освобождает env — указатель живёт в state-frame caller'а. `await t.join()` при не-ok исходе вызывает `Result_..._free(&env->result)` (payload уничтожается; ошибка пока не наблюдается — `join` возвращает void), затем `free(env)`. Не-throws spawn освобождает env внутри worker'а сам. Класс `T` становится throws-классом: `_free` через `TscError _base` каскад, `_new` синтезируется как у классов из `throws`-сигнатур.
+
 ### Почему так
 
 Async-функция — это state machine с неопределённым временем жизни. Переменные переживают `await` и должны быть независимыми владельцами данных. Retain-on-capture для строк — минимальная цена за безопасность: на embedded это no-op, на desktop — один increment. Централизованный cleanup через `goto _cleanup` исключает утечки и минимизирует ROM.

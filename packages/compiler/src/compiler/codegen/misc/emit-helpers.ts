@@ -254,22 +254,32 @@ export function _emitSpawnBlock(ctx: CodeGenContext, varName: string | null, bod
     }
 
     if (hasThrows && throwsTypeName) {
+      let sawThrow = false;
       for (const s of bodyStmts) {
+        if (sawThrow) break; // dead tail after the first top-level throw
         if (s.kind === 'Throw') {
           // pre-only: temp decls stay with this statement. No post-cleanups —
           // ownership of heap-string temps moves into env->result (struct
           // copy, no retain); a release would dangle the payload.
-          // NOTE: no `return` after the store and no free(env) on the throw
-          // path yet — WRONG-SEM + env leak tracked separately in #354.
           const pre: string[] = [];
           const errC = ctx._selfE((s as Throw).value, { pre });
           for (const l of pre) fnLines.push('    ' + l);
           fnLines.push(`    env->result = (${resultType}){.ok = false, .error = ${errC}};`);
+          // The throw ends the worker body: the tail below is not emitted and
+          // the trailing `return NULL` closes the fn — statements after the
+          // throw never run (#354). env is NOT freed here — the join reads
+          // env->result and releases the payload + env on its side.
+          sawThrow = true;
         } else {
           const sl: string[] = [];
           ctx.visitStmt(s as Stmt, sl, 1);
           for (const l of sl) fnLines.push(l);
         }
+      }
+      if (!sawThrow) {
+        // Happy completion marker: env is malloc'd (not zeroed), so without
+        // this the join would read garbage in env->result (#354)
+        fnLines.push(`    env->result = (${resultType}){.ok = true};`);
       }
     } else {
       const bodyLines2: string[] = [];

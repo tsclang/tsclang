@@ -69,6 +69,9 @@ export function _isHeapStringInit(ctx: CodeGenContext, node: Expression | null) 
       // User-defined function call that heap-allocates its String return value
       if (node.callee.kind === 'Ident') {
         const sym = ctx.lookup(node.callee.name);
+        // Closure call returning String: the call moves the payload out, so
+        // the statement owns it and must release after use (#354)
+        if (sym?.ctype === 'tsc_closure' && ctx.inferType(node) === 'String') return true;
         if (sym?.ctype === 'String') {
           // Check the mangled name (accounting for overloads)
           const funcName = sym.funcName ?? node.callee.name;

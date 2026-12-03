@@ -262,6 +262,9 @@ export interface AsyncFuncInfo {
   pollFn: string;
   resultCType: string | null;
   innerResultCType?: string;
+  /** Single throws error key (async fns take one error type); needed to
+   *  build the Result slot free for try/catch exits (#354 phase 2) */
+  throwsKey?: string | null;
   params: unknown[];
 }
 
@@ -634,6 +637,11 @@ class Context {
   _forOfCount!: number;
   _fetchOptsCount!: number;
   _inAsyncTryCatch!: boolean;
+  // While a try/catch body with awaits is being emitted, every awaited
+  // Result's !ok guard jumps here instead of running the try tail on a zero
+  // value (#354 phase 2). `_catch_N` (catch present) or `_err_N` (finally
+  // without catch — error path runs finally, then propagates).
+  _asyncTryCatchDivert!: string | null;
   _expectedType!: string | null;
 
   // Iteration / spawn
@@ -2014,6 +2022,7 @@ class Context {
   emitVtableConstant(className: string, ifaceName: string, classNode: ClassDecl | null = null) { return topLevelFns.emitVtableConstant(this, className, ifaceName, classNode); }
   _getStringFields(className: string) { return topLevelFns._getStringFields(this, className); }
   _ensureClassFree(className: string) { return topLevelFns._ensureClassFree(this, className); }
+  _classRetainCalls(className: string, varC: string) { return topLevelFns._classRetainCalls(this, className, varC); }
   _analyzeClassDecorator(decFn: Parameters<typeof topLevelFns._analyzeClassDecorator>[1]) { return topLevelFns._analyzeClassDecorator(this, decFn); }
   _deepSubstOrigApply(node: unknown, replacement: Expression, isVoid = false) { return topLevelFns._deepSubstOrigApply(this, node, replacement, isVoid); }
   _substituteInAst(node: unknown, bindings: Map<string, Expression>) { return topLevelFns._substituteInAst(this, node, bindings); }

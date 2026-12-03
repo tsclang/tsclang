@@ -44,6 +44,21 @@ static void Result_void_AppError_free(Result_void_AppError *r) {
 - Multi-throw (`throws A | B`) — `switch (r->error.tag)` по слотам `_0`/`_1` юниона `_ErrUnion_`.
 - Value-слот: извлечение `value` через присваивание (`v = res.value`) — перенос владения в assign-pose (`if (res.ok) { release старой; v = res.value; }`). Если Result-значение **отброшено** (void-стейтмент без присваивания), при ok генерируется release value-части (`tsc_string_release` / `tsc_array_free_<T>` / `X_free`).
 
+**Каскад владения в полях и контейнерах (#354):**
+
+- **Классы-обёртки без string-полей.** VarDecl класса получает cleanup `X_free(&v)`, если у класса есть `_free` — не только при собственных String-полях, но и при throws-`_base` (владеет `message`) или при class-полях с собственным каскадом. Класс без owned-ресурсов `_free` не получает и cleanup не регистрирует.
+- **Каскад `X_free` по class-полям.** `_free` владельца вызывает `_free` каждого class-поля. Вложенный хелпер эмитится раньше (выше по top-level порядку). Циклические графы полей: флаг эмиссии ставится до скана полей — back-edge каскад дропается, а не зацикливается. Class-поля discriminated union требуют per-tag каскада — пока не эмитируется (см. follow-up #354).
+- **Присваивание в class-поле** (`obj.f = rhs`) для класса с owned-ресурсами — ownership-aware:
+
+```c
+{ X _tsc_tmp = rhs; tsc_string_retain(_tsc_tmp.<owned slots>…); X_free(&obj.f); obj.f = _tsc_tmp; }
+```
+
+RHS-borrow (Ident/Member/Index/Ternary) — retain-копия: источник сохраняет свою ссылку (например, catch-bind, переживший Result-слот). Fresh RHS (литерал/конкат/вызов) — move без retain. Прежнее значение освобождается всегда (кроме `x.f = x.f`).
+- **`throw t` (Ident) при живом cleanup на `t`** — move: scope-cleanup переменной подавляется, payload переезжает в Result без дублей ссылок (аналог `return e` из catch-арма).
+- **Closure-вызов, возвращающий String** — heap-init: результат вызова владеется стейтментом, после использования — `tsc_string_release(_tmp_N)`.
+- **Массивы классовых элементов.** `tsc_array_push_<T>` делает retain-копию owned-строк элемента; `tsc_array_free_<T>` гонит `X_free(&data[i])` по всем элементам. Макросы ссылаются на `X_free`, поэтому хелпер класса эмитится раньше макросов.
+
 **Владение на ранних выходах из catch-арма (#350):**
 
 | Выход | Владение ошибкой | Генерация |

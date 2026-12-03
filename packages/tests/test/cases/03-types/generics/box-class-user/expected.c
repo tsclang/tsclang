@@ -13,14 +13,24 @@ static String User_greet(const User *self) {
     return tsc_string_concat(STR_LIT("Hello, "), self->name);
 }
 
+static void User_free(User *self) {
+    if (!self) return;
+    tsc_string_release(self->name);
+}
+
 static Box_User Box_User_new(User v) {
     Box_User self = {0};
-    self.value = v;
+    { User _tsc_tmp = v; tsc_string_retain(_tsc_tmp.name); User_free(&self.value); self.value = _tsc_tmp; }
     return self;
 }
 
 static User Box_User_get(Box_User *self) {
     return self->value;
+}
+
+static void Box_User_free(Box_User *self) {
+    if (!self) return;
+    User_free(&self->value);
 }
 
 int main(void) {
@@ -29,5 +39,6 @@ int main(void) {
     User _chain_0 = Box_User_get(&b);
     tsc_out_string(User_greet(&_chain_0));
     tsc_out_ch('\n');
+    Box_User_free(&b);
     return 0;
 }

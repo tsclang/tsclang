@@ -1381,6 +1381,13 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
               }
             }
           } else {
+            // Throwing an owned local moves its payload into the Result —
+            // suppress the scope cleanup of that variable, or the free after
+            // the move would release the transferred ownership (#354)
+            if (val?.kind === 'Ident' && ctx._hasCleanupFor(val.name)) {
+              ctx._suppressCleanupFor(val.name);
+              ctx._markPoolVarMoved(val);
+            }
             const errC = ctx.exprToC(val!, lines, depth);
             if (ctx._usesGotoCleanup) {
               ctx._emitFuncCleanup(lines, I);

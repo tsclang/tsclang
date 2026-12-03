@@ -12,8 +12,7 @@ static void _closure_2_destroy(void *_env) {
 }
 
 static String _closure_2_fn(_closure_2_env *env) {
-    String _ret_1 = tsc_string_concat(STR_LIT("!"), env->e->_base.message);
-    return _ret_1;
+    return tsc_string_concat(STR_LIT("!"), env->e->_base.message);
 }
 
 Result_void_AppError fail_string(String path) {
@@ -41,8 +40,10 @@ int main(void) {
             _closure_2_env *shout_env = tsc_malloc(sizeof(_closure_2_env));
             *shout_env = (_closure_2_env){._hdr = {._refcount = 1, ._destroy = _closure_2_destroy}, .e = &e};
             tsc_closure shout = {.env = shout_env, .fn = (void*)_closure_2_fn};
-            tsc_out_string(((String (*)(void *))shout.fn)(shout.env));
+            String _tmp_1 = ((String (*)(void *))shout.fn)(shout.env);
+            tsc_out_string(_tmp_1);
             tsc_out_ch('\n');
+            tsc_string_release(_tmp_1);
             tsc_env_release(shout_env);
         }
         Result_void_AppError_free(&_res_0);

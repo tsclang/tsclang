@@ -465,11 +465,26 @@ export function _getStringFields(ctx: CodeGenContext, className: string): string
     if (!cls?.fields) return [];
     const result: string[] = [];
     for (const f of cls.fields) {
-      const fname = typeof f === 'string' ? f : (f.name ?? f);
-      const ftype = f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t';
-      if (ftype === 'String') result.push(fname);
+        const fname = typeof f === 'string' ? f : (f.name ?? f);
+        const ftype = f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t';
+        if (ftype === 'String') result.push(fname);
     }
     return result;
+}
+
+// Retain statements for every owned string slot of a class value (throws
+// _base message + declared String fields) — used wherever a class value is
+// copied and both sides must hold their own ref (array push, field assign).
+// Discriminated unions are excluded: dormant variant slots must never be
+// retained (#354).
+export function _classRetainCalls(ctx: CodeGenContext, className: string, varC: string): string[] {
+    const cls = ctx.classes.get(className);
+    if (!cls || cls.isDiscriminatedUnion) return [];
+    ctx._ensureClassFree(className);
+    const calls: string[] = [];
+    if (cls._isThrowsClass) calls.push(`tsc_string_retain(${varC}._base.message);`);
+    for (const sf of ctx._getStringFields(className)) calls.push(`tsc_string_retain(${varC}.${sf});`);
+    return calls;
 }
 
 export function _ensureClassFree(ctx: CodeGenContext, className: string) {
@@ -479,8 +494,24 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
     // A throws class always embeds TscError _base (extends Error): its
     // message slot is owned even when the class declares no fields of its own
     const isThrowsClass = !!cls._isThrowsClass;
-    if (stringFields.length === 0 && !isThrowsClass) return;
+    // Mark before the field scan: the nested _ensureClassFree calls below can
+    // recurse back into this class through cyclic field graphs, and this flag
+    // is what terminates them (a back-edge cascade is dropped, not looped).
     cls._classFreeEmitted = true;
+    // Class-typed fields cascade: freeing the owner releases each owned field
+    // through the field class's own _free (#354). Emit the nested helper first
+    // so its definition sits above this caller in the top-level order.
+    const classFields: { name: string; freeFn: string }[] = [];
+    for (const f of cls.fields ?? []) {
+        const fname = typeof f === 'string' ? f : (f.name ?? f);
+        const ftype = f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t';
+        if (ftype !== 'String' && ctx.classes.has(ftype)) {
+            ctx._ensureClassFree(ftype);
+            const nested = ctx.classes.get(ftype)?._classFreeFn;
+            if (nested) classFields.push({ name: fname, freeFn: nested });
+        }
+    }
+    if (stringFields.length === 0 && classFields.length === 0 && !isThrowsClass) return;
     cls._stringFields = stringFields;
     const freeFn = `${className}_free`;
     cls._classFreeFn = freeFn;
@@ -513,6 +544,8 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
             ctx.addTop(`}`);
             ctx.addTop('');
         }
+        // TODO: [codegen] class-typed variant fields of a discriminated union
+        // need a per-tag cascade (classFields is computed but not emitted here)
         return;
     }
     ctx.addTop(`static void ${freeFn}(${className} *self) {`);
@@ -522,6 +555,9 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
     }
     for (const fname of stringFields) {
         ctx.addTop(`    tsc_string_release(self->${fname});`);
+    }
+    for (const cf of classFields) {
+        ctx.addTop(`    ${cf.freeFn}(&self->${cf.name});`);
     }
     ctx.addTop(`}`);
     ctx.addTop('');

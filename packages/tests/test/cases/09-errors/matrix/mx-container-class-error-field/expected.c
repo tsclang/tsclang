@@ -15,6 +15,11 @@ static void AppError_free(AppError *self) {
     tsc_string_release(self->_base.message);
 }
 
+static void Holder_free(Holder *self) {
+    if (!self) return;
+    AppError_free(&self->last);
+}
+
 static void Result_void_AppError_free(Result_void_AppError *r) {
     if (!r->ok) {
         AppError_free(&r->error);
@@ -26,11 +31,12 @@ void record(void) {
     Result_void_AppError _res_0 = fail_string(STR_LIT("a.txt"));
     if (!_res_0.ok) {
         AppError e = _res_0.error;
-        h.last = e;
+        { AppError _tsc_tmp = e; tsc_string_retain(_tsc_tmp._base.message); AppError_free(&h.last); h.last = _tsc_tmp; }
     }
     Result_void_AppError_free(&_res_0);
     tsc_out_string(h.last._base.message);
     tsc_out_ch('\n');
+    Holder_free(&h);
 }
 
 int main(void) {

@@ -16,8 +16,10 @@ static String _nested_2_pong(void *_env, int32_t n) {
 void _tsc_main(void) {
     tsc_closure ping = {.env = NULL, .fn = (void*)_nested_1_ping};
     tsc_closure pong = {.env = NULL, .fn = (void*)_nested_2_pong};
-    tsc_out_string(((String (*)(void *, int32_t))ping.fn)(ping.env, 2));
+    String _tmp_0 = ((String (*)(void *, int32_t))ping.fn)(ping.env, 2);
+    tsc_out_string(_tmp_0);
     tsc_out_ch('\n');
+    tsc_string_release(_tmp_0);
 }
 
 int main(void) {

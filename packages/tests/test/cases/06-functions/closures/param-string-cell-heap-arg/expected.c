@@ -34,8 +34,10 @@ tsc_closure greet_string(String prefix) {
 int main(void) {
     TSC_INIT();
     tsc_closure g = greet_string(tsc_string_concat(STR_LIT("aaaa"), STR_LIT("bbbb")));
-    tsc_out_string(((String (*)(void *))g.fn)(g.env));
+    String _tmp_0 = ((String (*)(void *))g.fn)(g.env);
+    tsc_out_string(_tmp_0);
     tsc_out_ch('\n');
+    tsc_string_release(_tmp_0);
     tsc_env_release(g.env);
     return 0;
 }

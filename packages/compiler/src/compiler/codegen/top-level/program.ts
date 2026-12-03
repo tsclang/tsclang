@@ -310,6 +310,28 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
         }
       }
     }
+    // `spawn throws T { ... }` makes T a throws class too: the worker stores
+    // the payload in env->result, and the join releases it through the
+    // TscError _base cascade — the class needs a _free (#354)
+    const _walkSpawnThrows = (n: unknown, depth: number) => {
+      if (!n || typeof n !== 'object' || depth > 14) return;
+      const nd = n as Record<string, unknown>;
+      if (nd.kind === 'Spawn' && Array.isArray(nd.throwsTypes)) {
+        _collectThrows(nd.throwsTypes as TypeAnn[]);
+      }
+      for (const k of Object.keys(nd)) {
+        const v = nd[k];
+        if (Array.isArray(v)) {
+          for (const c of v) if (c && typeof c === 'object') _walkSpawnThrows(c, depth + 1);
+        } else if (v && typeof v === 'object' && typeof (v as { kind?: string }).kind === 'string') {
+          _walkSpawnThrows(v, depth + 1);
+        }
+      }
+    };
+    for (const node of ast.body) {
+      const n = node.kind === 'Export' ? node.decl : node;
+      if (n) _walkSpawnThrows(n, 0);
+    }
     // Determine hasMessage/hasStack for each throws class; also check all classes for embedded stack
     for (const node of ast.body) {
       const n = node.kind === 'Export' ? node.decl : node;

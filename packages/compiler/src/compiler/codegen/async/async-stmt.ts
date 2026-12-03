@@ -3,9 +3,38 @@ import type { CodeGenContext } from '../../codegen.js';
 import type { AsyncEmitCtx } from './async-emit.js';
 import type { SpawnInfo } from './scan.js';
 import { _awaitItemCallName } from './helpers.js';
+import { ensureResultFree } from '../types/result.js';
 // async-stmt.ts
 
 interface AsyncSub { stateType: string; pollFn: string; resultCType?: string | null; }
+
+// Auto-propagation for an awaited Result outside any try/catch (#351): copy
+// the error payload into our own Result BEFORE leaving — the old emission
+// jumped to _cleanup with a zero-filled _result, so the caller's catch saw an
+// empty error. The copy is a struct move: ownership travels to _result, the
+// await slot is dead after this (its state is reset on re-entry).
+function _emitAsyncAutoprop(ctx: CodeGenContext, awaitIdx: number, lines: string[], I: string, calleeName: string | null) {
+  const sctx = ctx._selfCtx;
+  if (!sctx?.hasThrows || !sctx.resultCType) {
+    // Non-throws caller: nothing to copy into — keep the legacy bare exit.
+    if (sctx?.hasCleanup) {
+      lines.push(`${I}if (!self->_await_${awaitIdx}._result.ok) { goto _cleanup; }`);
+    } else {
+      lines.push(`${I}if (!self->_await_${awaitIdx}._result.ok) { self->_done = true; return; }`);
+    }
+    return;
+  }
+  lines.push(`${I}if (!self->_await_${awaitIdx}._result.ok) {`);
+  lines.push(`${I}    self->_result = (${sctx.resultCType}){.ok = false, .error = self->_await_${awaitIdx}._result.error};`);
+  if (sctx.hasCleanup) {
+    lines.push(`${I}    goto _cleanup;`);
+  } else {
+    lines.push(`${I}    self->_done = true;`);
+    lines.push(`${I}    return;`);
+  }
+  lines.push(`${I}}`);
+  void calleeName;
+}
 
 // Copy call arguments into the callee's state frame — user async fns take no
 // C parameters in their poll fn; params live as struct fields. Without this
@@ -46,11 +75,18 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       if (!si) return;
       // Patch previous line (e.g. "        case 0:") to open a block
       if (lines.length > 0) lines[lines.length - 1] += ' {';
-      lines.push(`${I}${si.envType} *${si.envVar} = malloc(sizeof(${si.envType}));`);
-      for (const fv of si.freeVars) {
-        lines.push(`${I}${si.envVar}->${fv.name} = ${fv.name};`);
+      // Throwing spawn: the env pointer lives in the state frame — the join
+      // reads env->result and frees env after tsc_thread_join (#354)
+      const envRef = si.throwsTypeName ? `self->${si.envVar}` : si.envVar;
+      if (si.throwsTypeName) {
+        lines.push(`${I}self->${si.envVar} = malloc(sizeof(${si.envType}));`);
+      } else {
+        lines.push(`${I}${si.envType} *${si.envVar} = malloc(sizeof(${si.envType}));`);
       }
-      lines.push(`${I}self->${si.threadVar} = tsc_thread_spawn(${si.fnName}, ${si.envVar});`);
+      for (const fv of si.freeVars) {
+        lines.push(`${I}${envRef}->${fv.name} = ${fv.name};`);
+      }
+      lines.push(`${I}self->${si.threadVar} = tsc_thread_spawn(${si.fnName}, ${envRef});`);
       lines.push(`${I}self->_state = ${actx.nextCase};`);
       lines.push('        }');
       lines.push(`        case ${actx.nextCase}:`);
@@ -150,13 +186,14 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       }
       lines.push(`${I}${ai.pollFn}(&self->_await_${awaitIdx});`);
       lines.push(`${I}if (!self->_await_${awaitIdx}._done) return;`);
+      actx.awaitMeta.push({ idx: awaitIdx, name: ai.kind === 'async' ? (ai.name ?? null) : null });
       if (ai.isResult) {
         if (!ctx._inAsyncTryCatch) {
-          if (ctx._selfCtx!.hasCleanup) {
-            lines.push(`${I}if (!self->_await_${awaitIdx}._result.ok) { goto _cleanup; }`);
-          } else {
-            lines.push(`${I}if (!self->_await_${awaitIdx}._result.ok) { self->_done = true; return; }`);
-          }
+          _emitAsyncAutoprop(ctx, awaitIdx, lines, I, ai.kind === 'async' ? (ai.name ?? null) : null);
+        } else if (ctx._asyncTryCatchDivert) {
+          // Inside a try: never run the try tail on the zero-filled union —
+          // divert straight to the catch / propagate path
+          lines.push(`${I}if (!self->_await_${awaitIdx}._result.ok) ${ctx._asyncTryCatchDivert};`);
         }
         if (ctx._selfCtx!.promoted.has(s.name) && ai.resultCType) {
           lines.push(`${I}self->${s.name} = self->_await_${awaitIdx}._result.value;`);
@@ -209,9 +246,45 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         if (sub) {
           lines.push(`${I}${sub.pollFn}(&self->_await_${baseIdx + j});`);
           notDone.push(`!self->_await_${baseIdx + j}._done`);
+          // Record the item like any other await: the try's catch computes
+          // its bind slot / free fn and its tryCanFail from awaitMeta (#354)
+          actx.awaitMeta.push({ idx: baseIdx + j, name: callName });
         }
       }
       if (notDone.length) lines.push(`${I}if (${notDone.join(' || ')}) return;`);
+
+      // Failure handling BEFORE any .value read (#354): a failed item's
+      // union must never be unwrapped. The catch binds the group's LAST
+      // throws item — an earlier failing item moves its Result into that
+      // slot first (struct move: ownership travels, the source slot is dead
+      // after the divert), so the bind and the arm-end free see the real
+      // payload. Outside a try, auto-propagate like any awaited Result.
+      let throwsBound = -1;
+      let boundSub: { resultCType?: string | null } | null = null;
+      for (let j = 0; j < ai!.items!.length; j++) {
+        const callName = _awaitItemCallName(ai!.items![j]?.expr);
+        const sub = callName && ctx._asyncFuncs?.has(callName)
+          ? ctx._asyncFuncs.get(callName) : null;
+        if (sub?.throwsKey) { throwsBound = baseIdx + j; boundSub = sub; }
+      }
+      for (let j = 0; j < ai!.items!.length; j++) {
+        const callName = _awaitItemCallName(ai!.items![j]?.expr);
+        const sub = callName && ctx._asyncFuncs?.has(callName)
+          ? ctx._asyncFuncs.get(callName) : null;
+        if (!sub?.throwsKey) continue;
+        if (!ctx._inAsyncTryCatch) {
+          _emitAsyncAutoprop(ctx, baseIdx + j, lines, I, callName);
+        } else if (ctx._asyncTryCatchDivert) {
+          if (baseIdx + j === throwsBound) {
+            lines.push(`${I}if (!self->_await_${baseIdx + j}._result.ok) ${ctx._asyncTryCatchDivert};`);
+          } else {
+            if (boundSub?.resultCType !== sub.resultCType) {
+              throw ctx.errorCode('E415', s, { detail: `TypeError: Promise.all items with differently-typed Result values cannot share one catch slot yet: homogeneous throws items are required inside try/catch` });
+            }
+            lines.push(`${I}if (!self->_await_${baseIdx + j}._result.ok) { self->_await_${throwsBound}._result = self->_await_${baseIdx + j}._result; ${ctx._asyncTryCatchDivert}; }`);
+          }
+        }
+      }
 
       // Assign results to destructured vars (unwrap .value for Result_T_Err types)
       // NOTE: VarDestructArr.pattern is an array at runtime (parser emits elems directly)
@@ -250,10 +323,33 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       const awaitInner = s.expr.expr;
       if (awaitInner?.kind === 'Call' && awaitInner.callee?.kind === 'Member' && awaitInner.callee.prop === 'join') {
         const tObj = awaitInner.callee.object;
-        const alias = ctx._selfCtx?.spawnVarAlias?.get((tObj as Ident | undefined)?.name ?? '');
+        const joinVar = (tObj as Ident | undefined)?.name ?? '';
+        const alias = ctx._selfCtx?.spawnVarAlias?.get(joinVar);
+        const si = alias ? ctx._selfCtx?.spawnInfos?.find((info: SpawnInfo) => info.threadVar === alias) ?? null : null;
         if (alias) {
           lines.push(`${I}if (!tsc_thread_done(self->${alias})) return;`);
           lines.push(`${I}tsc_thread_join(self->${alias});`);
+          // Throwing spawn: the worker stored the outcome in env->result and
+          // left env alive — release the payload and the env here (#354).
+          // Today the error is deliberately NOT observed (join returns void);
+          // the payload is simply destroyed.
+          if (si?.throwsTypeName) {
+            const resultType = `Result_void_${si.throwsTypeName}`;
+            const freeFn = ensureResultFree(ctx, {
+              resultType,
+              valCType: null,
+              errCTypes: [si.throwsTypeName],
+              errKey: si.throwsTypeName,
+            });
+            if (freeFn) {
+              lines.push(`${I}if (!self->${si.envVar}->result.ok) {`);
+              lines.push(`${I}    ${freeFn}(&self->${si.envVar}->result);`);
+              lines.push(`${I}}`);
+            }
+            // Non-throws spawns free env inside the worker — only the
+            // throwing ones hand it to the join
+            lines.push(`${I}free(self->${si.envVar});`);
+          }
           return;
         }
       }
@@ -315,33 +411,135 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       ctx._emitAsyncTransition(lines, actx, I);
       lines.push(`${I}${ai.pollFn}(&self->_await_${awaitIdx});`);
       lines.push(`${I}if (!self->_await_${awaitIdx}._done) return;`);
+      actx.awaitMeta.push({ idx: awaitIdx, name: ai.kind === 'async' ? (ai.name ?? null) : null });
+      if (ai.isResult) {
+        if (!ctx._inAsyncTryCatch) {
+          // Statement-position await had NO ok check at all: the error was
+          // dropped and the fn completed "successfully" (#351)
+          _emitAsyncAutoprop(ctx, awaitIdx, lines, I, ai.kind === 'async' ? (ai.name ?? null) : null);
+        } else if (ctx._asyncTryCatchDivert) {
+          lines.push(`${I}if (!self->_await_${awaitIdx}._result.ok) ${ctx._asyncTryCatchDivert};`);
+        }
+      }
       return;
     }
 
     // ── try/catch/finally with await ──
     if (s.kind === 'TryCatch') {
+      const catchClause = s.catches?.[0];
+      const hasCatch = !!catchClause;
       const savedInTryCatch = ctx._inAsyncTryCatch;
+      const savedDivert = ctx._asyncTryCatchDivert;
+      const awaitBefore = actx.awaitIdx;
+      const metaBefore = actx.awaitMeta.length;
+      const K = ctx.tempCount++;
+      const errLabel = hasCatch ? `_catch_${K}` : `_err_${K}`;
+      const afterLabel = `_after_${K}`;
       ctx._inAsyncTryCatch = true;
+      ctx._asyncTryCatchDivert = `goto ${errLabel}`;
       for (const ts of s.body?.body || []) ctx._emitAsyncStmt(ts, lines, actx, I);
       ctx._inAsyncTryCatch = savedInTryCatch;
+      ctx._asyncTryCatchDivert = savedDivert;
       const lastAwaitIdx = actx.awaitIdx - 1;
 
-      const catchClause = s.catches?.[0];
-      if (catchClause) {
-        const { param, body: catchBody } = catchClause;
-        if (param && !catchClause.typeAnn) {
-          throw ctx.errorCode('E111', catchClause);
+      if (actx.awaitIdx === awaitBefore) {
+        // No awaits inside this try — legacy emission (catch checks whatever
+        // Result the enclosing flow left in the last _await slot)
+        if (catchClause) {
+          const { param, body: catchBody } = catchClause;
+          if (param && !catchClause.typeAnn) {
+            throw ctx.errorCode('E111', catchClause);
+          }
+          lines.push(`${I}if (!self->_await_${lastAwaitIdx}._result.ok) {`);
+          let pct: string | null = null;
+          if (param) {
+            pct = catchClause.typeAnn ? ctx.resolveType(catchClause.typeAnn) : 'void *';
+            const bodyStr = JSON.stringify(catchBody);
+            const paramUsed = bodyStr.includes(`"name":"${param}"`);
+            if (paramUsed) {
+              lines.push(`${I}    ${pct} ${param} = self->_await_${lastAwaitIdx}._result.error;`);
+            } else {
+              lines.push(`${I}    (void)self->_await_${lastAwaitIdx}._result.error;`);
+            }
+          }
+          ctx.pushScope();
+          if (param && pct) ctx.define(param, { ctype: pct });
+          for (const cs of catchBody?.body || []) ctx._emitAsyncRegStmt(cs, lines, I + '    ');
+          ctx.popScope();
+          const catchEndsControl = (catchBody?.body || []).some((cs: Stmt) => cs.kind === 'Return' || cs.kind === 'Break' || cs.kind === 'Throw');
+          if (!catchEndsControl) {
+            if (ctx._selfCtx!.hasCleanup) {
+              lines.push(`${I}    goto _cleanup;`);
+            } else {
+              lines.push(`${I}    self->_done = true;`);
+              lines.push(`${I}    return;`);
+            }
+          }
+          lines.push(`${I}}`);
         }
-        lines.push(`${I}if (!self->_await_${lastAwaitIdx}._result.ok) {`);
+        if (s.finally) {
+          for (const fs of s.finally.body || []) ctx._emitAsyncRegStmt(fs, lines, I);
+        }
+        return;
+      }
+
+      // Slot free for the caught error: while the arm runs, the last await's
+      // Result owns the payload (#354 phase 2). Exits out of the arm flush it
+      // through the live-slot stack; a fall-through arm releases it here.
+      // The bound slot is the try's LAST THROWS await, not merely its last
+      // await: a trailing non-Result await (timer, non-throws Promise.all
+      // item) has no union to bind from and no payload to free (#354).
+      let bindIdx = lastAwaitIdx;
+      let bindSub: { resultCType?: string | null; throwsKey?: string | null; innerResultCType?: string | null } | null = null;
+      for (const m of actx.awaitMeta.slice(metaBefore)) {
+        const ms = m.name ? ctx._asyncFuncs.get(m.name) : null;
+        if (ms?.resultCType?.startsWith('Result_') && ms.throwsKey) {
+          bindIdx = m.idx;
+          bindSub = ms;
+        }
+      }
+      let freeFn: string | null = null;
+      if (bindSub?.resultCType?.startsWith('Result_') && bindSub.throwsKey) {
+        freeFn = ensureResultFree(ctx, {
+          resultType: bindSub.resultCType,
+          valCType: bindSub.innerResultCType ?? null,
+          errCTypes: [bindSub.throwsKey],
+          errKey: bindSub.throwsKey,
+        });
+      }
+      const slotRes = `self->_await_${bindIdx}._result`;
+
+      // A try whose awaits cannot fail (no throws callee awaited, no
+      // top-level throw) has no error path at all: finally-only semantics,
+      // no label plumbing and no E415 — the function needs no `throws`
+      // because nothing can propagate (#354)
+      const tryCanFail = (s.body?.body || []).some((ts: Stmt) => ts.kind === 'Throw')
+        || actx.awaitMeta.slice(metaBefore).some((m: { name: string | null }) => !!(m.name && ctx._asyncFuncs.get(m.name)?.throwsKey));
+      if (!tryCanFail && !hasCatch) {
+        if (s.finally) {
+          for (const fs of s.finally.body || []) ctx._emitAsyncRegStmt(fs, lines, I);
+        }
+        return;
+      }
+
+      // Happy tail skips the catch: the label below is only reachable from
+      // the per-await !ok diverts emitted above
+      lines.push(`${I}goto ${afterLabel};`);
+      if (hasCatch) {
+        const { param, body: catchBody } = catchClause!;
+        if (param && !catchClause!.typeAnn) {
+          throw ctx.errorCode('E111', catchClause!);
+        }
+        lines.push(`${I}${errLabel}: {`);
         let pct: string | null = null;
         if (param) {
-          pct = catchClause.typeAnn ? ctx.resolveType(catchClause.typeAnn) : 'void *';
+          pct = catchClause!.typeAnn ? ctx.resolveType(catchClause!.typeAnn) : 'void *';
           const bodyStr = JSON.stringify(catchBody);
           const paramUsed = bodyStr.includes(`"name":"${param}"`);
           if (paramUsed) {
-            lines.push(`${I}    ${pct} ${param} = self->_await_${lastAwaitIdx}._result.error;`);
+            lines.push(`${I}    ${pct} ${param} = self->_await_${bindIdx}._result.error;`);
           } else {
-            lines.push(`${I}    (void)self->_await_${lastAwaitIdx}._result.error;`);
+            lines.push(`${I}    (void)self->_await_${bindIdx}._result.error;`);
           }
         }
         // Define the catch param in scope so member access on it (e.message)
@@ -349,19 +547,38 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         // bare unknown symbol.
         ctx.pushScope();
         if (param && pct) ctx.define(param, { ctype: pct });
+        if (freeFn) ctx._resultSlotStack.push({ res: slotRes, freeFn, catchParams: param ? [param] : [] });
         for (const cs of catchBody?.body || []) ctx._emitAsyncRegStmt(cs, lines, I + '    ');
+        ctx._resultSlotStack.pop();
         ctx.popScope();
         const catchEndsControl = (catchBody?.body || []).some((cs: Stmt) => cs.kind === 'Return' || cs.kind === 'Break' || cs.kind === 'Throw');
-        if (!catchEndsControl) {
-          if (ctx._selfCtx!.hasCleanup) {
-            lines.push(`${I}    goto _cleanup;`);
-          } else {
-            lines.push(`${I}    self->_done = true;`);
-            lines.push(`${I}    return;`);
-          }
+        if (!catchEndsControl && freeFn) {
+          // Arm fell through: the error is consumed here — release it and
+          // RESUME after the try (was: goto _cleanup ending the whole state
+          // machine after one iteration, #354)
+          lines.push(`${I}    ${freeFn}(&${slotRes});`);
         }
         lines.push(`${I}}`);
+      } else {
+        // try without catch: finally runs first, then the error propagates
+        // (was: the error was silently destroyed and the fn reported success)
+        lines.push(`${I}${errLabel}:`);
+        if (s.finally) {
+          for (const fs of s.finally.body || []) ctx._emitAsyncRegStmt(fs, lines, I + '    ');
+        }
+        const sctx0 = ctx._selfCtx!;
+        if (!sctx0.hasThrows || !sctx0.resultCType) {
+          throw ctx.errorCode('E415', s, { detail: `TypeError: try without catch propagates its error: '${ctx.currentFuncName ?? '<function>'}' must declare 'throws'` });
+        }
+        lines.push(`${I}    self->_result = (${sctx0.resultCType}){.ok = false, .error = ${slotRes}.error};`);
+        if (sctx0.hasCleanup) {
+          lines.push(`${I}    goto _cleanup;`);
+        } else {
+          lines.push(`${I}    self->_done = true;`);
+          lines.push(`${I}    return;`);
+        }
       }
+      lines.push(`${I}${afterLabel}: ;`);
       if (s.finally) {
         for (const fs of s.finally.body || []) ctx._emitAsyncRegStmt(fs, lines, I);
       }
@@ -419,13 +636,13 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
 
     // ── throw (in async throws function) ──
     if (s.kind === 'Throw' && ctx._selfCtx?.hasThrows) {
-      // pre-only: ownership of heap-string temps moves into self->_result
-      // (struct copy, no retain) — a release here would free the payload the
-      // caller is about to read. Leak stays for scope-exit refactor (#354).
       const pre: string[] = [];
       const errC = ctx._selfE(s.value, { pre });
       for (const l of pre) lines.push(I + l);
       lines.push(`${I}self->_result = (${ctx._selfCtx.resultCType}){.ok = false, .error = ${errC}};`);
+      // The new error is already materialized in self->_result, so live try
+      // slots can be flushed now (throw e skips — ownership moves up, #354)
+      ctx._emitLiveSlotFrees(lines, I, s.value);
       if (ctx._selfCtx!.hasCleanup) {
         lines.push(`${I}goto _cleanup;`);
       } else {
@@ -451,6 +668,9 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       } else if (retCtx?.hasThrows) {
         lines.push(`${I}self->_result = (${retCtx.resultCType}){.ok = true};`);
       }
+      // Return out of a catch arm: the awaited slot dies here unless the
+      // returned expression carries the error's ownership away (#354)
+      ctx._emitLiveSlotFrees(lines, I, s.value);
       if (ctx._selfCtx!.hasCleanup) {
         lines.push(`${I}goto _cleanup;`);
       } else {
@@ -530,6 +750,8 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
       } else if (sctx?.hasThrows) {
         lines.push(`${I}self->_result = (${sctx.resultCType}){.ok = true};`);
       }
+      // Catch-arm return: flush live awaited slots (return e skips, #354)
+      ctx._emitLiveSlotFrees(lines, I, stmt.value);
       if (sctx?.hasCleanup) {
         lines.push(`${I}goto _cleanup;`);
       } else {
@@ -543,6 +765,9 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
         const errC = ctx._selfE(stmt.value, { pre });
         for (const l of pre) lines.push(I + l);
         lines.push(`${I}self->_result = (${sctx.resultCType}){.ok = false, .error = ${errC}};`);
+        // New error already in self->_result — safe to flush live slots
+        // (throw e skips — ownership moves up, #354)
+        ctx._emitLiveSlotFrees(lines, I, stmt.value);
         if (sctx.hasCleanup) {
           lines.push(`${I}goto _cleanup;`);
         } else {

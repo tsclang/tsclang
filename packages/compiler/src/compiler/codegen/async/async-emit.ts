@@ -10,6 +10,10 @@ export interface AsyncEmitCtx {
   nextCase: number;
   loopLabels: string[];
   terminated: boolean;
+  // Trail of awaited user async fns in emission order: lets the try/catch
+  // emitter resolve the LAST await's Result type (for its slot free) and
+  // detect a try that emitted no awaits at all (#354 phase 2).
+  awaitMeta: { idx: number; name: string | null }[];
 }
 interface FieldInfo { name: string; ctype: string; }
 
@@ -77,7 +81,7 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
     // (or a forward reference to a not-yet-emitted async fn) must resolve to
     // this poll fn, otherwise the await state is marked unknown and the poll
     // function is silently dropped, leaving an undeclared reference in C.
-    ctx._asyncFuncs.set(name, { stateType, pollFn, resultCType, innerResultCType: innerResultCType ?? undefined, params });
+    ctx._asyncFuncs.set(name, { stateType, pollFn, resultCType, innerResultCType: innerResultCType ?? undefined, throwsKey: throwsKey ?? null, params });
     ctx.define(name, {
       ctype: resultCType ?? 'int', funcName: name,
       _isAsync: true, _stateType: stateType, _pollFn: pollFn, params,
@@ -220,8 +224,12 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
 export function _buildAsyncPoll(ctx: CodeGenContext, body: Block | null) {
     const stmts = body?.kind === 'Block' ? body.body : [];
     const lines: string[] = [];
-    const actx: AsyncEmitCtx = { awaitIdx: 0, genIdx: 0, nextCase: 1, loopLabels: [], terminated: false };
+    const actx: AsyncEmitCtx = { awaitIdx: 0, genIdx: 0, nextCase: 1, loopLabels: [], terminated: false, awaitMeta: [] };
     const sc = ctx._selfCtx!;
+    // Fresh per-function try/catch state (was never reset before: a flag left
+    // set by a previous async fn silently changed the next one's emission)
+    ctx._inAsyncTryCatch = false;
+    ctx._asyncTryCatchDivert = null;
 
     lines.push('    switch (self->_state) {');
     lines.push('        case 0:');
