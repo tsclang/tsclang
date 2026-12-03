@@ -1,0 +1,10 @@
+async function getTotal(): Promise<number> { return 42; }
+async function main(): Promise<void> {
+    try {
+        await sleep(10);
+        console.log("body");
+    } finally {
+        const t = await getTotal();
+        console.log("t", t);
+    }
+}

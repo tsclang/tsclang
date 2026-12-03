@@ -25,12 +25,13 @@ static void mayFail_poll(mayFail_state *self) {
             _try_err_0 = (Result_void_ErrA){.ok = false, .error = ErrA_new(STR_LIT("boom"))};
             goto _err_0;
             _err_0:
-                tsc_out_str("fin\n");
                 self->_result = (Result_void_ErrA){.ok = false, .error = _try_err_0.error};
+                tsc_out_str("fin\n");
                 self->_done = true;
                 return;
             _after_0: ;
             tsc_out_str("fin\n");
+            self->_result = (Result_void_ErrA){.ok = true};
             self->_done = true;
             return;
     }

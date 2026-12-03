@@ -1,0 +1,15 @@
+class FailErr { message: string; }
+async function fail(): Promise<void> throws FailErr {
+    throw new FailErr("boom");
+}
+async function main(): Promise<void> {
+    try {
+        await fail();
+        console.log("unreachable");
+    } catch (e: FailErr) {
+        console.log("caught");
+    } finally {
+        await sleep(5);
+        console.log("fin");
+    }
+}

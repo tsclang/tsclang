@@ -38,6 +38,7 @@ static void relay_poll(relay_state *self) {
                 self->_result = (Result_void_AppError){.ok = false, .error = self->_await_0._result.error};
                 goto _cleanup;
             }
+            self->_result = (Result_void_AppError){.ok = true};
             goto _cleanup;
         _cleanup:
             tsc_string_release(self->path);

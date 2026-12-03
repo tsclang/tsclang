@@ -526,7 +526,12 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         || actx.awaitMeta.slice(metaBefore).some((m: { name: string | null }) => !!(m.name && ctx._asyncFuncs.get(m.name)?.throwsKey));
       if (!tryCanFail) {
         if (s.finally) {
-          for (const fs of s.finally.body || []) ctx._emitAsyncRegStmt(fs, lines, I);
+          // Route the finally through the async emitter (#355): an `await`
+          // here is a real state transition, not a plain call — the regular
+          // path used to drop it to a bare `*_awaitable(...)` ctor call with
+          // no slot, no poll and no ok-check. No-await finallys fall through
+          // to the regular statement path unchanged.
+          for (const fs of s.finally.body || []) ctx._emitAsyncStmt(fs, lines, actx, I);
         }
         return;
       }
@@ -692,12 +697,15 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         }
         lines.push(`${I}}`);
       } else {
-        // try without catch: finally runs first, then the error propagates
+        // try without catch: the payload moves into self->_result BEFORE the
+        // finally runs (#355): a finally holding an `await` switches state
+        // mid-way and remounts the poll fn, and the error carrier — a
+        // synthesized LOCAL Result slot — would not survive that jump. A
+        // state field does. JS keeps the same observable order either way:
+        // an error raised by the finally itself overwrites self->_result
+        // afterwards (last write wins).
         // (was: the error was silently destroyed and the fn reported success)
         lines.push(`${I}${errLabel}:`);
-        if (s.finally) {
-          for (const fs of s.finally.body || []) ctx._emitAsyncRegStmt(fs, lines, I + '    ');
-        }
         const sctx0 = ctx._selfCtx!;
         if (!sctx0.hasThrows || !sctx0.resultCType) {
           throw ctx.errorCode('E415', s, { detail: `TypeError: try without catch propagates its error: '${ctx.currentFuncName ?? '<function>'}' must declare 'throws'` });
@@ -709,16 +717,31 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           throw ctx.errorCode('E415', s, { detail: `TypeError: try without catch propagates '${slotErrCls}' but '${ctx.currentFuncName ?? '<function>'}' declares 'throws ${sctx0.throwsKey}': catch it with a matching catch clause or declare a compatible throws` });
         }
         lines.push(`${I}    self->_result = (${sctx0.resultCType}){.ok = false, .error = ${slotRes}.error};`);
+        const savedAwaitIdx = actx.awaitIdx;
+        const savedMetaLen = actx.awaitMeta.length;
+        if (s.finally) {
+          for (const fs of s.finally.body || []) ctx._emitAsyncStmt(fs, lines, actx, I + '    ');
+        }
         if (sctx0.hasCleanup) {
           lines.push(`${I}    goto _cleanup;`);
         } else {
           lines.push(`${I}    self->_done = true;`);
           lines.push(`${I}    return;`);
         }
+        // The catch-less finally is emitted twice (error path here, happy
+        // path below `_after`). The copies are mutually exclusive at
+        // runtime, so they SHARE the await slots: roll the counters back
+        // instead of declaring a second set of fields the scan never
+        // reserved (#355). Case numbers keep counting — the copies must not
+        // share labels.
+        actx.awaitIdx = savedAwaitIdx;
+        actx.awaitMeta.length = savedMetaLen;
       }
       lines.push(`${I}${afterLabel}: ;`);
       if (s.finally) {
-        for (const fs of s.finally.body || []) ctx._emitAsyncRegStmt(fs, lines, I);
+        // Same async routing as above (#355); a catch-less try rolled the
+        // counters back, so this copy reuses the error-path copy's slots.
+        for (const fs of s.finally.body || []) ctx._emitAsyncStmt(fs, lines, actx, I);
       }
       return;
     }

@@ -455,6 +455,10 @@ export function _collectAwaitStates(ctx: CodeGenContext, body: Block | null) {
         if (s.kind === 'TryCatch') {
           walk(s.body?.body || []);
           if (s.catches) for (const c of s.catches) walk(c.body?.body || []);
+          // The finally can hold awaits too — without this walk their state
+          // fields are never declared and the emitted C references missing
+          // struct members (#355).
+          if (s.finally) walk(s.finally.body || []);
         }
       }
     };

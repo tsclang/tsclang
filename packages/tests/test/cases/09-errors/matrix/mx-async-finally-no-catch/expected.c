@@ -47,11 +47,12 @@ static void relay_poll(relay_state *self) {
             if (!self->_await_0._result.ok) goto _err_1;
             goto _after_1;
             _err_1:
-                tsc_out_str("cleanup\n");
                 self->_result = (Result_void_AppError){.ok = false, .error = self->_await_0._result.error};
+                tsc_out_str("cleanup\n");
                 goto _cleanup;
             _after_1: ;
             tsc_out_str("cleanup\n");
+            self->_result = (Result_void_AppError){.ok = true};
             goto _cleanup;
         _cleanup:
             tsc_string_release(self->path);

@@ -56,6 +56,7 @@ static void relay_poll(relay_state *self) {
                 goto _cleanup;
             }
             _after_1: ;
+            self->_result = (Result_void_AppError){.ok = true};
             goto _cleanup;
         _cleanup:
             tsc_string_release(self->path);

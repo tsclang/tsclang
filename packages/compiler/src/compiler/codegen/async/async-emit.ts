@@ -263,6 +263,13 @@ export function _buildAsyncPoll(ctx: CodeGenContext, body: Block | null) {
 
     // Implicit done at end of function (if not already terminated by explicit return)
     if (!actx.terminated) {
+      // A throws fn that reaches the bottom succeeded: its zero-filled
+      // _result union otherwise reads ok=false, and every caller diverts
+      // into its catch with an empty payload (#355). Explicit returns
+      // already write ok=true in their own path.
+      if (sc.hasThrows && sc.resultCType) {
+        lines.push(`            self->_result = (${sc.resultCType}){.ok = true};`);
+      }
       if (sc.hasCleanup) {
         lines.push('            goto _cleanup;');
       } else {

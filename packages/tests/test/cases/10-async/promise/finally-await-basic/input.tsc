@@ -1,0 +1,9 @@
+async function main(): Promise<void> {
+    try {
+        await sleep(10);
+        console.log("body");
+    } finally {
+        await sleep(5);
+        console.log("fin");
+    }
+}

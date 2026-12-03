@@ -1,0 +1,17 @@
+class ErrA { message: string; }
+async function mayFail(): Promise<void> throws ErrA {
+    try {
+        await sleep(1);
+        throw new ErrA("boom");
+    } finally {
+        await sleep(5);
+        console.log("fin");
+    }
+}
+async function main(): Promise<void> {
+    try {
+        await mayFail();
+    } catch (e: ErrA) {
+        console.log("caught");
+    }
+}
