@@ -1,9 +1,17 @@
-# Error-ownership matrix — inventory (#350/#351 probe, NO FIXES APPLIED)
+# Error-ownership matrix — inventory (#350/#351 probe)
 
 33 cases: expected.c = CURRENT codegen (fact), expected.out / target-C = SPEC
 (goal). Red = hole. Written 2026-12-03 after code audit; classified by severity.
 Counters via `tsc_debug_live_strings()` (desktop only; AVR = static ring pool,
 release is a no-op there by design).
+
+**Fix series #353 in progress** (invalid-C only, leaks stay for scope-exit
+refactor #354): fix 1 — throws-fn array slot-assign (6f37c974); fix 2 —
+throws-call assignment pose (a067580a); fix 3 — loop-body cleanup mark
+(e810610f); fix 4 — union-catch base binding (854f1956); fix 5 — inherited
+`._base` member resolution + `a[a.length]=v` push idiom + checked-get macro for
+class elements. Remaining BAD-C cluster: async/spawn `_arg_0` ctor + `consume`
+emission order (fix 6).
 
 ## Legend
 - **LEAK-N** — N payload strings leaked per run (counter)
@@ -37,8 +45,8 @@ release is a no-op there by design).
 | mx-sync-value-slot-captured | OK (was **BAD-C**) | fixed by assign-pose try emission: `if (_res.ok) { tsc_string_release(v); v = _res.value; }` — after=0 |
 | mx-assign-autoprop | OK (new) | `v = make()` bare inside a throws fn auto-propagates + moves value; bare outside → E415 (err-bare-throws-assign) |
 | — (found while testing) | LEAK (for #354) | `const s = <Result>.value` unwrap VarDecl inside try ok-arm: `String s` never released on scope exit (loop/if block) — scope-exit pass territory |
-| mx-sync-array-redecl | **BAD-C** (target-C red) | annotated array literal in throws fn → `T x = {0}; T x = {.data=…}` redefinition |
-| mx-sync-rethrow-alias-goto | **BAD-C** | same redecl (non-empty literal this time) — blocks the goto+rethrow leak probe |
+| mx-sync-array-redecl | OK-C (was **BAD-C**) | empty/non-empty literals assign the pre-declared slot instead of redeclaring (fix 1, 6f37c974); goto+rethrow probe unblocked |
+| mx-sync-rethrow-alias-goto | OK-C (was **BAD-C**) | same slot-assign fix (fix 1, 6f37c974) |
 
 ### Async
 | case | status | hole |
@@ -66,9 +74,9 @@ releases only promoted string/class/array fields.
 ### Containers
 | case | status | hole |
 |---|---|---|
-| mx-container-array-of-errors | **BAD-C** | `tsc_array_get_checked_AppError` not generated + `.message` unresolved; separately: generic `tsc_array_free_<T>` never destructs class elements (LEAK once readable) |
-| mx-container-class-error-field | **BAD-C** | `.message` on field access unresolved; separately: `X_free` never cascades into class-typed fields (LEAK once readable) |
-| mx-container-closure-capture | **BAD-C** | env declaration/release now correct after loop-body mark; remaining: `env->e->message` in lambda → `._base` member resolution for error subclasses (fix 5) |
+| mx-container-array-of-errors | OK-C / LEAK (was **BAD-C**) | C compiles now: `_ensureArrayGetCheckedMacro` generates the class-element twin of the runtime macro; inherited `.message` routes via `._base` (fix 5). Remaining: generic `tsc_array_free_<T>` never destructs class elements — #354 |
+| mx-container-class-error-field | OK-C / LEAK (was **BAD-C**) | C compiles now: field-access `.message` routes via `._base` (fix 5). Remaining: `X_free` never cascades into class-typed fields — #354 |
+| mx-container-closure-capture | OK-C / LEAK (was **BAD-C**) | C compiles now: captured class slots normalize `Cls *` → `Cls` before the class lookup, `env->e->_base.message` emitted (fix 5). Remaining: concat result in `console.log` never released (after=3) — #354 |
 
 ### AVR
 | case | status | note |
@@ -76,12 +84,12 @@ releases only promoted string/class/array fields.
 | mx-avr-throw-catch | OK (C-snapshot) | no malloc/free on error path; strings land in the 256-byte ring pool; release is no-op — no leaks possible, price: silent overwrite of long-lived messages under churn (platform trade-off, document) |
 
 ## Severity ranking
-(verified by runner 2026-12-03: gcc-fail ×14 + array-redecl c-compare-against-target = 15 BAD-C)
-1. **BAD-C × 15** — constructs are unusable today: async/spawn throw ctor `_arg_0` (7: 5 async + spawn-payload-freed + spawn-observed), union-catch binding (1), vardecl/closure in catch arm (2), array-of-class read (2), array literal in throws fn (2), try-value assign (1)
+(updated 2026-12-03 after fix series #353 fixes 1-5: all non-async invalid C closed)
+1. **BAD-C × 7** — async/spawn throw ctor `_arg_0` + `consume` emission order (5 async + spawn-payload-freed + spawn-observed) — fix 6 pending
 2. **LOST × 1** — try/finally w/o catch silently converts error to ok (control-flow lie; also the async auto-prop variant per code audit)
 3. **WRONG-SEM × 1** — spawn throw does not stop the body
-4. **LEAK × 8 case-runs** — break/continue/return exits, throw-new-from-catch, dropped value slot, (async payload — blocked by BAD-C, confirmed by audit)
-5. **OK × 10** — controls proving what already works (arm-end incl. goto-fn, all rethrow forms, `?` out of goto-fn, finally+catch, spawn non-throws env)
+4. **LEAK × 8 case-runs** — break/continue/return exits, throw-new-from-catch, dropped value slot, container leaks (array-free no element destruct / X_free no cascade / concat in console.log) — scope-exit pass #354
+5. **OK × 10 controls + 6 recovered** — controls prove what already works; recovered: array-redecl ×2, loop-catch cleanups, union-catch bind, try-value assign, containers ×3 (C-valid, leaks only)
 
 ## Not covered by cases (audit-only)
 - Async auto-prop zero-filled error at caller (blocked by ctor BAD-C; audit: async-stmt.ts:120-127)

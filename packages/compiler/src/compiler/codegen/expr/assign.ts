@@ -551,5 +551,43 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
       }
     }
 
+    // Array element assignment `a[i] = v` — two jobs beyond the plain store:
+    // (1) `a[a.length] = v` is the TS append idiom — emit the push macro (the
+    //     raw `.data[length]` store would write into NULL / past capacity);
+    // (2) any element write invalidates the compile-time length knowledge:
+    //     a later literal read `a[0]` must not fold into the checked-get OOB
+    //     path against the stale literal size (e.g. `= []` starts at 0).
+    if (node.op === '=' && node.left.kind === 'Index' && node.left.object.kind === 'Ident') {
+      const arrSym = ctx.lookup(node.left.object.name);
+      if (arrSym?.ctype?.startsWith('Array_') && !arrSym.isFixedArray) {
+        const idx = node.left.index;
+        const isAppendAtLength = idx.kind === 'Member'
+          && idx.object.kind === 'Ident'
+          && idx.object.name === node.left.object.name
+          && idx.prop === 'length';
+        if (isAppendAtLength) {
+          const elemIdent = arrSym.elemType ?? arrSym.ctype.slice(6);
+          const et = ctx._arrIdentToCType(elemIdent);
+          ctx._ensureArrayStruct(arrSym.ctype, et);
+          // User-class elements have no runtime.h free/push macros — both are
+          // generated (the method path ensures free only for decimal/closure)
+          if (ctx.classes.get(elemIdent) || elemIdent.startsWith('Array_')) {
+            ctx._ensureArrayFreeMacro(elemIdent, arrSym.ctype, et);
+          }
+          ctx._ensureArrayPushMacro(elemIdent, arrSym.ctype, et);
+          // Same ownership anchor as the .push() method: the free registers
+          // at the array's declaration scope (deduped), length knowledge drops
+          if (!arrSym._promotedGlobal && !arrSym._isStaticArray) {
+            ctx._registerSymCleanup(node.left.object.name, `tsc_array_free_${elemIdent}(&${node.left.object.name})`);
+          }
+          arrSym.arraySize = undefined;
+          const pushVal = ctx.exprToC(node.right, lines, depth);
+          const pushSym = node.right?.kind === 'Ident' ? ctx.lookup(node.right.name) : null;
+          return `tsc_array_push_${elemIdent}(&${node.left.object.name}, ${ctx._derefStrPtr(pushSym, pushVal)})`;
+        }
+        arrSym.arraySize = undefined;
+      }
+    }
+
     return `${l} ${node.op} ${r}`;
 }

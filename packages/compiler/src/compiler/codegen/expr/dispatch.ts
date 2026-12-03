@@ -286,6 +286,21 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
         }
         ctx._checkMoved(sym, node, objName);
         ctx._checkFieldMoved(sym, node.prop, node, objName);
+        // Closure-captured class object: the sym keeps the value ctype, but
+        // the C base is the env pointer slot (env->e is `Cls *`). Inherited
+        // fields route through ->_base like the alias path below; own fields
+        // of captured class objects stay on the generic fallback (documented
+        // gap — pointer-vs-dot for own fields is not yet wired here).
+        if (sym?._closureEnvVar && sym?.ctype) {
+          // Captured class slots carry the pointer ctype (`Cls *`, see the
+          // env define) — normalize before the class lookup
+          const _capT = sym.ctype.endsWith(' *') ? sym.ctype.slice(0, -2) : sym.ctype;
+          const capCls = ctx.classes.get(_capT);
+          const isOwn = capCls?.fields?.some((f: { name: string }) => f.name === node.prop);
+          if (!isOwn && (capCls?.superClass || capCls?._isThrowsClass)) {
+            return `${sym._closureEnvLocal ?? 'env'}->${objName}->_base.${node.prop}`;
+          }
+        }
         // Error subclass: e.message → _err_0._base.message (parent fields via _base)
         if (sym?._alias && sym?.ctype) {
           const errClass = ctx.classes.get(sym.ctype);
@@ -400,6 +415,15 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
         }
         if (!sym) {
           const inferredType = ctx.inferType(node.object);
+          // Inherited field on a non-Ident base (h.last.message, arr[0].message,
+          // env->e->message in lambdas): classes embed their superclass as the
+          // leading _base member — same routing as the sym-based path above
+          const _ptrBase = inferredType?.endsWith(' *') ?? false;
+          const _baseCls = inferredType ? ctx.classes.get(_ptrBase ? inferredType.slice(0, -2) : inferredType) : null;
+          if (_baseCls?.fields && !_baseCls.fields.some((f: { name: string }) => f.name === node.prop)
+              && (_baseCls.superClass || _baseCls._isThrowsClass)) {
+            return _ptrBase ? `${objC}->_base.${node.prop}` : `${objC}._base.${node.prop}`;
+          }
           if (inferredType?.endsWith(' *')) {
             return `${objC}->${node.prop}`;
           }
@@ -485,6 +509,9 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
             const idxVal = parseFloat(node.index.value);
             if (!isNaN(idxVal) && idxVal >= arrSym.arraySize) {
               const elemIdent = arrSym.elemType ?? objType.slice(6);
+              // Element types without a runtime.h macro (user classes) get a
+              // generated twin — an undeclared one is invalid C
+              ctx._ensureArrayGetCheckedMacro(elemIdent, objType, ctx._arrIdentToCType(elemIdent));
               return `tsc_array_get_checked_${elemIdent}(${obj}, ${idx})`;
             }
           }

@@ -6,6 +6,9 @@ static AppError AppError_new(String msg) { AppError s = {0}; s._base.message = m
 typedef struct { bool ok; union { int _dummy; AppError error; }; } Result_void_AppError;
 typedef struct { AppError *data; size_t length; size_t capacity; } Array_AppError;
 
+#define tsc_array_free_AppError(arr) do { Array_AppError *_a_ = (arr); if (_a_->data && _a_->capacity > 0) free(_a_->data); _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)
+#define tsc_array_push_AppError(arr, ...) do { Array_AppError *_a_ = (arr); AppError _v_ = (__VA_ARGS__); if (_a_->length >= _a_->capacity) { size_t _nc_ = _a_->capacity == 0 ? 8 : _a_->capacity * 2; _a_->data = (AppError*)realloc(_a_->data, _nc_ * sizeof(AppError)); _a_->capacity = _nc_; } _a_->data[_a_->length++] = _v_; } while(0)
+
 Result_void_AppError fail_string(String path) {
     return (Result_void_AppError){.ok = false, .error = AppError_new(tsc_string_concat(STR_LIT("cannot open: "), path))};
 }
@@ -27,12 +30,13 @@ void collect(void) {
         Result_void_AppError _res_0 = fail_string(STR_LIT("a.txt"));
         if (!_res_0.ok) {
             AppError e = _res_0.error;
-            errs.data[errs.length] = e;
+            tsc_array_push_AppError(&errs, e);
         }
         Result_void_AppError_free(&_res_0);
     }
-    tsc_out_string(tsc_array_get_checked_AppError(errs, 0).message);
+    tsc_out_string(errs.data[0]._base.message);
     tsc_out_ch('\n');
+    tsc_array_free_AppError(&errs);
 }
 
 int main(void) {

@@ -29,7 +29,7 @@ void record(void) {
         h.last = e;
     }
     Result_void_AppError_free(&_res_0);
-    tsc_out_string(h.last.message);
+    tsc_out_string(h.last._base.message);
     tsc_out_ch('\n');
 }
 

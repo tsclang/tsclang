@@ -339,6 +339,24 @@ export function _ensureArrayCreateMacro(ctx: CodeGenContext, elemIdent: string, 
     ctx.addFwd(`#define tsc_array_create_${elemIdent}(cap) ({ size_t _c_ = (size_t)(cap); ${et} *_d_ = (${et}*)_tsc_xmalloc(_c_ * sizeof(${et})); (${arrName}){ .data = _d_, .length = 0, .capacity = _c_ }; })`);
 }
 
+// Compile-time-known OOB read (literal index vs literal length) routes to a
+// checked access that panics instead of reading garbage. runtime.h ships the
+// i32/string/f64 macros; every other element type (user classes incl. error
+// subclasses) gets this generated twin — without it the call site would be
+// an implicit declaration (invalid C).
+export function _ensureArrayGetCheckedMacro(ctx: CodeGenContext, elemIdent: string, arrName: string, et: string) {
+    const key = `get_checked_${elemIdent}`;
+    if (ctx._emittedHelpers.has(key)) return;
+    ctx._emittedHelpers.add(key);
+    if (['i32', 'string', 'f64'].includes(elemIdent)) return; // in runtime.h
+    ctx.addFwd(`#define tsc_array_get_checked_${elemIdent}(arr, idx) ({ \\`);
+    ctx.addFwd(`    ${arrName} _a_ = (arr); int32_t _i_ = (idx); \\`);
+    ctx.addFwd(`    if (_i_ < 0 || (size_t)_i_ >= _a_.length) { \\`);
+    ctx.addFwd(`        fprintf(stderr, "panic[E405]: array index %d out of bounds (length %u)\\n", _i_, (unsigned)_a_.length); exit(1); } \\`);
+    ctx.addFwd(`    _a_.data[_i_]; \\`);
+    ctx.addFwd(`})`);
+}
+
 export function _isOptType(ctx: CodeGenContext, elemType: string) {
     return elemType?.startsWith('opt_');
 }

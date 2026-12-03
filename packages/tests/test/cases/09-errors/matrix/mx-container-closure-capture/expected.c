@@ -12,7 +12,7 @@ static void _closure_2_destroy(void *_env) {
 }
 
 static String _closure_2_fn(_closure_2_env *env) {
-    return tsc_string_concat(STR_LIT("!"), env->e->message);
+    return tsc_string_concat(STR_LIT("!"), env->e->_base.message);
 }
 
 Result_void_AppError fail_string(String path) {
