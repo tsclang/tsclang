@@ -46,6 +46,7 @@ case_1:
             goto _after_0;
             _catch_0: {
                 (void)self->_await_0._result.error;
+                Result_i32_TscError_free(&self->_await_0._result);
                 goto while_1_end;
             }
             _after_0: ;

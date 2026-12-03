@@ -1979,7 +1979,7 @@ class Context {
   _emitAsyncTransition(lines: string[], actx: Parameters<typeof asyncFns._emitAsyncTransition>[2], I: string) { return asyncFns._emitAsyncTransition(this, lines, actx, I); }
   _checkAwaitTarget(awaitNode: Parameters<typeof asyncFns._checkAwaitTarget>[1]) { return asyncFns._checkAwaitTarget(this, awaitNode); }
   _emitAsyncStmt(s: Stmt, lines: string[], actx: Parameters<typeof asyncFns._emitAsyncStmt>[3], I: string) { return asyncFns._emitAsyncStmt(this, s, lines, actx, I); }
-  _emitAsyncRegStmt(stmt: Stmt, lines: string[], I: string) { return asyncFns._emitAsyncRegStmt(this, stmt, lines, I); }
+  _emitAsyncRegStmt(stmt: Stmt, lines: string[], actx: Parameters<typeof asyncFns._emitAsyncRegStmt>[3], I: string) { return asyncFns._emitAsyncRegStmt(this, stmt, lines, actx, I); }
   _emitAsyncSwitch(node: Switch, lines: string[], actx: Parameters<typeof asyncFns._emitAsyncSwitch>[3], I: string) { return asyncFns._emitAsyncSwitch(this, node, lines, actx, I); }
   _selfE(expr: Expression | null | undefined, out?: { pre?: string[]; post?: string[] }) { return asyncFns._selfE(this, expr, out); }
   emitGeneratorFunc(node: FuncDecl) { return asyncFns.emitGeneratorFunc(this, node); }

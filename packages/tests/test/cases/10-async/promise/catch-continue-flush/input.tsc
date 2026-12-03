@@ -1,0 +1,17 @@
+class ErrA { message: string; }
+async function fail(): Promise<void> throws ErrA {
+    throw new ErrA("boom");
+}
+async function main(): Promise<void> {
+    let n: i32 = 0;
+    while (n < 3) {
+        n = n + 1;
+        try {
+            await fail();
+            console.log("unreachable");
+        } catch (e: ErrA) {
+            continue;
+        }
+    }
+    console.log("done");
+}

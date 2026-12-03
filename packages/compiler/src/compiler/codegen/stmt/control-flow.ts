@@ -1273,6 +1273,9 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           ctx._emitAllLoopCleanups(lines, I);
           p(`goto ${node.label}_break;`);
         } else if (ctx._asyncBreakStack?.length) {
+          // Async loop exit out of a catch arm: the awaited slot dies here
+          // (#355 — same flush the labeled and plain-sync paths already do)
+          ctx._emitLiveSlotFrees(lines, I);
           p(`goto ${ctx._asyncBreakStack[ctx._asyncBreakStack.length - 1]};`);
         } else {
           ctx._emitLiveSlotFrees(lines, I);
@@ -1286,6 +1289,10 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           ctx._emitAllLoopCleanups(lines, I);
           p(`goto ${node.label}_continue;`);
         } else if (ctx._asyncContinueStack?.length) {
+          // Async loop continue out of a catch arm: flush the live awaited
+          // slot before the jump — the arm-end free is skipped for Continue
+          // (#355) and would be dead code after the goto anyway
+          ctx._emitLiveSlotFrees(lines, I);
           p(`goto ${ctx._asyncContinueStack[ctx._asyncContinueStack.length - 1]};`);
         } else {
           ctx._emitLiveSlotFrees(lines, I);

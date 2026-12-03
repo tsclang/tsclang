@@ -685,10 +685,10 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         ctx.pushScope();
         if (param && pct) ctx.define(param, { ctype: pct });
         if (freeFn) ctx._resultSlotStack.push({ res: slotRes, freeFn, catchParams: param ? [param] : [] });
-        for (const cs of catchBody?.body || []) ctx._emitAsyncRegStmt(cs, lines, I + '    ');
+        for (const cs of catchBody?.body || []) ctx._emitAsyncRegStmt(cs, lines, actx, I + '    ');
         ctx._resultSlotStack.pop();
         ctx.popScope();
-        const catchEndsControl = (catchBody?.body || []).some((cs: Stmt) => cs.kind === 'Return' || cs.kind === 'Break' || cs.kind === 'Throw');
+        const catchEndsControl = (catchBody?.body || []).some((cs: Stmt) => cs.kind === 'Return' || cs.kind === 'Break' || cs.kind === 'Continue' || cs.kind === 'Throw');
         if (!catchEndsControl && freeFn) {
           // Arm fell through: the error is consumed here — release it and
           // RESUME after the try (was: goto _cleanup ending the whole state
@@ -839,20 +839,28 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
 
     // ── break/continue in async while/do-while → goto ──
     if (s.kind === 'Break' && !s.label && ctx._asyncBreakStack?.length) {
+      // Early exit out of a catch arm: the live Result slot must be flushed
+      // before the jump (#355 — outside an arm the stack is empty, no-op)
+      ctx._emitLiveSlotFrees(lines, I);
       lines.push(`${I}goto ${ctx._asyncBreakStack[ctx._asyncBreakStack.length - 1]};`);
       return;
     }
     if (s.kind === 'Continue' && !s.label && ctx._asyncContinueStack?.length) {
+      ctx._emitLiveSlotFrees(lines, I);
       lines.push(`${I}goto ${ctx._asyncContinueStack[ctx._asyncContinueStack.length - 1]};`);
       return;
     }
 
     // ── regular statement ──
-    ctx._emitAsyncRegStmt(s, lines, I);
+    ctx._emitAsyncRegStmt(s, lines, actx, I);
 }
 
-  // Emit a regular statement (non-VarDecl, non-Return, non-Await) in async context
-export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string[], I: string) {
+  // Emit a regular statement (non-VarDecl, non-Return, non-Await) in async context.
+  // actx is needed for Switch: the async if/else switch form is the only one
+  // with correct break semantics here — a sync C-switch reached through
+  // visitStmt would let `break` fall into the async loop-goto substitution and
+  // break the LOOP instead of ending the case (#355).
+export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string[], actx: AsyncEmitCtx, I: string) {
     if (!stmt) return;
     if (stmt.kind === 'VarDecl') {
       const { name, init } = stmt;
@@ -913,6 +921,11 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
       // surrounds the arm, E415 in a non-throws fn (#355 — was: tsc_throw,
       // a global abort)
       _emitAsyncThrowStmt(ctx, stmt, lines, I);
+    } else if (stmt.kind === 'Switch') {
+      // Async if/else switch form — correct break/continue semantics (#355);
+      // the sync C-switch below visitStmt would misroute them (see header
+      // comment on this function)
+      ctx._emitAsyncSwitch(stmt as Switch, lines, actx, I);
     } else {
       const tmp: string[] = [];
       ctx.visitStmt(stmt, tmp, 0);
@@ -980,21 +993,29 @@ export function _emitAsyncSwitch(ctx: CodeGenContext, node: Switch, lines: strin
             continue;
           }
           if (bs.kind === 'Continue' && !bs.label) {
-            // continue to outer while loop — use goto
-            const loopLabel = actx.loopLabels?.length > 0 ? actx.loopLabels[actx.loopLabels.length - 1] : null;
-            if (loopLabel) {
-              lines.push(`${I}    goto case_${loopLabel};`);
+            // continue to the enclosing async loop — same stack the plain
+            // Continue branch of _emitAsyncStmt uses (actx.loopLabels is a
+            // generator-only field, always empty here — the old lookup made
+            // every async switch-continue silently vanish). Flush the live
+            // awaited slot first: a switch in a catch arm leaves it live (#355).
+            if (ctx._asyncContinueStack?.length) {
+              ctx._emitLiveSlotFrees(lines, I + '    ');
+              lines.push(`${I}    goto ${ctx._asyncContinueStack[ctx._asyncContinueStack.length - 1]};`);
             } else {
-              // No outer while — bare continue is an error in switch
+              // No outer async loop — bare continue is an error in switch
               lines.push(`${I}    /* continue without outer loop */`);
             }
             continue;
           }
           if (bs.kind === 'Break' && bs.label) {
+            // Labeled break leaves any enclosing catch arm — flush (#355)
+            ctx._emitLiveSlotFrees(lines, I + '    ');
             lines.push(`${I}    goto ${bs.label}_break;`);
             continue;
           }
           if (bs.kind === 'Continue' && bs.label) {
+            // Labeled continue leaves any enclosing catch arm — flush (#355)
+            ctx._emitLiveSlotFrees(lines, I + '    ');
             lines.push(`${I}    goto ${bs.label}_continue;`);
             continue;
           }
