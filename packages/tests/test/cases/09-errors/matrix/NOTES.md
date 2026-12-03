@@ -32,7 +32,7 @@ release is a no-op there by design).
 | mx-sync-finally-with-catch | OK | control |
 | mx-sync-finally-no-catch | **LOST** | `if (!_res.ok) { }` empty block: error destroyed, fn returns ok=true — silent swallow + lie |
 | mx-sync-multi-throw-loop | **BAD-C** | union-catch `catch (e: A \| B)` never binds `e`, `.message` unresolved |
-| mx-sync-catch-owned-locals | **BAD-C** | VarDecl inside catch arm: declaration lost, cleanup `tsc_string_release(note)` kept → undeclared |
+| mx-sync-catch-owned-locals | OK (was **BAD-C**) | fixed by loop-body mark: only the loop's own body block feeds `_loopBodyCleanups`; nested blocks (catch arm) release owned locals at their scope end inside the block |
 | mx-sync-value-slot-dropped | LEAK-3 | happy-path value (dynamic string) discarded in try → never released |
 | mx-sync-value-slot-captured | OK (was **BAD-C**) | fixed by assign-pose try emission: `if (_res.ok) { tsc_string_release(v); v = _res.value; }` — after=0 |
 | mx-assign-autoprop | OK (new) | `v = make()` bare inside a throws fn auto-propagates + moves value; bare outside → E415 (err-bare-throws-assign) |
@@ -68,7 +68,7 @@ releases only promoted string/class/array fields.
 |---|---|---|
 | mx-container-array-of-errors | **BAD-C** | `tsc_array_get_checked_AppError` not generated + `.message` unresolved; separately: generic `tsc_array_free_<T>` never destructs class elements (LEAK once readable) |
 | mx-container-class-error-field | **BAD-C** | `.message` on field access unresolved; separately: `X_free` never cascades into class-typed fields (LEAK once readable) |
-| mx-container-closure-capture | **BAD-C** | lambda in catch arm: env declaration lost, `tsc_env_release(shout_env)` kept → undeclared |
+| mx-container-closure-capture | **BAD-C** | env declaration/release now correct after loop-body mark; remaining: `env->e->message` in lambda → `._base` member resolution for error subclasses (fix 5) |
 
 ### AVR
 | case | status | note |

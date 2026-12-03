@@ -3,6 +3,15 @@ import type { Stmt, Block, VarDeclItem } from '@tsclang/ast';
 import type { CodeGenContext } from '../codegen.js';
 
 export function visitBlock(ctx: CodeGenContext, block: Block, lines: string[], depth: number) {
+    // The loop's own body block keeps feeding the loop's break/continue
+    // cleanup frame; any nested block (if/catch/match arm) suspends that
+    // interception — its owned locals are released at its scope end, which
+    // always executes, so they must stay block-scoped (releasing them at
+    // the end of the loop iteration would reference out-of-scope names).
+    const _isLoopBody = ctx._inLoopBodyVisit;
+    ctx._inLoopBodyVisit = false;
+    const _savedLoopCleanups = ctx._loopBodyCleanups;
+    if (!_isLoopBody) ctx._loopBodyCleanups = null;
     ctx.pushScope();
     ctx._blockCleanupStack.push({ list: [], set: new Set(), scopeIdx: ctx.scopes.length - 1 });
     const blockPoolVars: { name: string; className: string }[] = [];
@@ -56,6 +65,7 @@ export function visitBlock(ctx: CodeGenContext, block: Block, lines: string[], d
     ctx._poolVarStack.pop();
     ctx._heapVarStack.pop();
     ctx.popScope();
+    if (!_isLoopBody) ctx._loopBodyCleanups = _savedLoopCleanups;
     // #295 v2b: nested-fn bodies build after this block's frames are gone so
     // their Returns can't flush (and consume) the enclosing block's cleanups.
     if (_nestedFnBodies) _nestedFnBodies();
@@ -73,6 +83,10 @@ export function visitStmtInMain(ctx: CodeGenContext, node: Stmt) {
 export function visitStmt(ctx: CodeGenContext, node: Stmt, lines: string[], depth: number) {
     ctx._currentNode = node;
     if (!node) return;
+    // A non-block loop body (`for (...) if (c) foo();`) never reaches
+    // visitBlock: clear the loop-body mark so nested blocks of that single
+    // statement are not mistaken for the loop's own body
+    ctx._inLoopBodyVisit = false;
     // #298 s3: closure hoists memoize per statement — the double evaluation
     // they guard against (push call line vs element) happens inside a single
     // statement visit, while generic re-emission of the SAME nodes must start

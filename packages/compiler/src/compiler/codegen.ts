@@ -426,6 +426,9 @@ class Context {
   _loopDepth!: number;
   _loopCleanupStack!: string[][];
   _loopBodyCleanups!: string[] | null;
+  // True between _pushLoopCleanups() and the body block visit: identifies
+  // the loop's own body block (vs nested if/catch/match blocks inside it)
+  _inLoopBodyVisit!: boolean;
 
   // Emitted structs tracking
   _emittedArrayStructs!: Set<string>;
@@ -747,6 +750,7 @@ class Context {
     this._loopDepth = 0;
     this._loopCleanupStack = [];
     this._loopBodyCleanups = null;
+    this._inLoopBodyVisit = false;
 
     // Types predefined in runtime.h — prevent codegen from re-emitting them
     this._emittedArrayStructs = new Set(['Array_string', 'Array_u8']);
@@ -1466,6 +1470,12 @@ class Context {
     const arr: string[] = [];
     this._loopCleanupStack.push(arr);
     this._loopBodyCleanups = arr;
+    // Mark: the very next block visited is this loop's own body — only it
+    // feeds _loopBodyCleanups (break/continue need its releases at the end
+    // of the iteration). Nested blocks inside the body suspend the loop
+    // interception in visitBlock: their scope-end release always executes,
+    // so their owned locals must stay block-scoped.
+    this._inLoopBodyVisit = true;
   }
 
   _popLoopCleanups() {

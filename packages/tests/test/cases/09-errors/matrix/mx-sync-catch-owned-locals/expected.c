@@ -32,9 +32,9 @@ int main(void) {
             Array_string parts = {.data = _lit_1, .length = 2, .capacity = 2};
             tsc_out_string(parts.data[0]);
             tsc_out_ch('\n');
+            tsc_string_release(note);
         }
         Result_void_AppError_free(&_res_0);
-        tsc_string_release(note);
     }
     (void)printf("after=%u\n", (unsigned)tsc_debug_live_strings());
     return 0;

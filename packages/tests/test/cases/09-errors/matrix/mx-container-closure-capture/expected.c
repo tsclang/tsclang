@@ -42,9 +42,9 @@ int main(void) {
             tsc_closure shout = {.env = shout_env, .fn = (void*)_closure_2_fn};
             tsc_out_string(((String (*)(void *))shout.fn)(shout.env));
             tsc_out_ch('\n');
+            tsc_env_release(shout_env);
         }
         Result_void_AppError_free(&_res_0);
-        tsc_env_release(shout_env);
     }
     (void)printf("after=%u\n", (unsigned)tsc_debug_live_strings());
     return 0;
