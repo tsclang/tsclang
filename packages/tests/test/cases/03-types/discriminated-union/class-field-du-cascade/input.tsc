@@ -1,0 +1,19 @@
+class Inner {
+    name: string;
+}
+
+type Ev = { kind: "err"; inner: Inner } | { kind: "ok"; code: i32 };
+
+class Holder {
+    ev: Ev;
+}
+
+function main(): void {
+    const h = new Holder();
+    h.ev = { kind: "err", inner: { name: "boom" } };
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    if (h.ev.kind == "err") {
+        console.log(h.ev.inner.name);
+    }
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

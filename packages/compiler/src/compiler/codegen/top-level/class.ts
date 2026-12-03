@@ -520,22 +520,43 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
     // bool tag), never the slots of the dormant variants.
     if (cls.isDiscriminatedUnion && cls.tagField && cls.tagVariantFields) {
         const owned = new Set(stringFields);
+        // Class-typed payload fields cascade per tag too: a nested class value
+        // lives only in its variant's union slot, so its _free must run under
+        // the same per-tag arm as the string releases (#355 item 7). A field
+        // shared by several variants (same name, one C type) frees under each
+        // of them — exactly one arm is ever taken.
+        const classByTag = new Map<string, { name: string; freeFn: string }[]>();
+        for (const cf of classFields) {
+            for (const [tag, fields] of Object.entries(cls.tagVariantFields)) {
+                if (!(fields as string[]).includes(cf.name)) continue;
+                const arr = classByTag.get(tag) ?? [];
+                arr.push(cf);
+                classByTag.set(tag, arr);
+            }
+        }
         const releases = Object.entries(cls.tagVariantFields)
-            .map(([tag, fields]) => ({ tag, str: fields.filter((fn: string) => owned.has(fn)) }))
-            .filter((v) => v.str.length > 0);
+            .map(([tag, fields]) => ({
+                tag,
+                parts: [
+                    ...(fields as string[]).filter((fn: string) => owned.has(fn))
+                        .map((fn: string) => `tsc_string_release(self->${fn});`),
+                    ...(classByTag.get(tag) ?? []).map((c) => `${c.freeFn}(&self->${c.name});`),
+                ],
+            }))
+            .filter((v) => v.parts.length > 0);
         if (releases.length > 0) {
             ctx.addTop(`static void ${freeFn}(${className} *self) {`);
             ctx.addTop(`    if (!self) return;`);
             if (cls.tagKind === 'bool') {
                 for (const v of releases) {
                     const cond = v.tag === 'true' ? `self->${cls.tagField}` : `!self->${cls.tagField}`;
-                    const rel = v.str.map((fn: string) => `tsc_string_release(self->${fn});`).join(' ');
+                    const rel = v.parts.join(' ');
                     ctx.addTop(`    if (${cond}) { ${rel} }`);
                 }
             } else {
                 ctx.addTop(`    switch (self->${cls.tagField}) {`);
                 for (const v of releases) {
-                    const rel = v.str.map((fn: string) => `tsc_string_release(self->${fn});`).join(' ');
+                    const rel = v.parts.join(' ');
                     ctx.addTop(`        case ${cls.enumConstPrefix ?? className}_${v.tag}: ${rel} break;`);
                 }
                 ctx.addTop(`        default: break;`);
@@ -544,8 +565,6 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
             ctx.addTop(`}`);
             ctx.addTop('');
         }
-        // TODO: [codegen] class-typed variant fields of a discriminated union
-        // need a per-tag cascade (classFields is computed but not emitted here)
         return;
     }
     ctx.addTop(`static void ${freeFn}(${className} *self) {`);

@@ -147,9 +147,20 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
     if (r === undefined) {
       const _prevET_asn = ctx._expectedType;
       const _asnLt = ctx.inferType(node.left);
-      ctx._expectedType = resolveDecimalBase(ctx, _asnLt);
+      // Decimal bases scale literals; every other LHS type must still flow
+      // through — nulling it here used to strip the ObjLit context, so a DU
+      // literal in an assignment emitted its tag as STR_LIT instead of the
+      // tag enum constant (#355 item 7, found via the holder cascade test).
+      ctx._expectedType = resolveDecimalBase(ctx, _asnLt) ?? _asnLt;
       r = ctx.exprToC(node.right, lines, depth);
       ctx._expectedType = _prevET_asn;
+      // A struct-typed literal assigned to a slot is only valid C as a
+      // compound literal — `h.ev = { ... }` needs the `(Ev)` cast the
+      // declaration initializer form gets for free (#355 item 7).
+      const _asnDef = _asnLt ? ctx.classes.get(_asnLt) : null;
+      if (_asnDef?.fields && !_asnDef.isEnum && r.trim().startsWith('{')) {
+        r = `(${_asnLt})${r}`;
+      }
     }
 
     // Move tracking for `b = a` where a is Ident of owned type (opt_ref_, heap ptr, or struct)

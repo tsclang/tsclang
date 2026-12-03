@@ -1,0 +1,12 @@
+class Inner {
+    name: string;
+}
+
+type Ev = { kind: "err"; inner: Inner } | { kind: "ok"; code: i32 };
+
+const e: Ev = { kind: "err", inner: { name: "boom" } };
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+if (e.kind == "err") {
+    console.log(e.inner.name);
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
