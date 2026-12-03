@@ -4,6 +4,7 @@ import type { Assign, Expression, MatchCase, MatchPattern, VarDecl, Stmt, CatchC
 import type { SymbolInfo } from '@tsclang/ast';
 import { escapeCString } from '../expr/literals.js';
 import { ensureResultFree } from '../types/result.js';
+import { _errTypeName } from './control-flow.js';
 export function _emitMatchCore(ctx: CodeGenContext, discriminant: Expression, cases: MatchCase[], hasParens: boolean,
                                discC: string, discType: string, resultType: string, resultVar: string,
                                lines: string[], depth: number) {
@@ -358,6 +359,21 @@ export function _emitCatchBodies(ctx: CodeGenContext, catches: CatchClause[], re
     const I = ' '.repeat(ctx.indent * depth);
     const II = ' '.repeat(ctx.indent * (depth + 1));
     const isUnion = (calleeSym?._resultErrTypes?.length ?? 0) > 1;
+    // Normalized callee error classes (Error → TscError, {name} unwrapped) —
+    // the union's _N field order follows this list, so arm indices must come
+    // from indexOf on it, never from catch-clause position (#355).
+    const calleeErrs = (calleeSym?._resultErrTypes ?? []).map(_errTypeName).filter(Boolean);
+
+    // Throws-contract check (#355): every catch clause must name a class the
+    // try actually throws — an unknown class used to emit a bind into an
+    // undeclared (or mistyped) C variable silently.
+    const validateCatchClass = (c: CatchClause, errClassRaw: string): string => {
+        const errClass = errClassRaw === 'Error' ? 'TscError' : errClassRaw;
+        if (errClass !== 'void' && calleeErrs.length > 0 && !calleeErrs.includes(errClass)) {
+            throw ctx.errorCode('E415', c, { detail: `TypeError: catch clause type '${errClassRaw}' does not match the error thrown here (throws ${calleeErrs.join(' | ')})` });
+        }
+        return errClass;
+    };
 
     if (catches.length === 0) return;
 
@@ -393,9 +409,10 @@ export function _emitCatchBodies(ctx: CodeGenContext, catches: CatchClause[], re
         ctx.visitBlock(c.body, lines, depth);
         ctx.popScope();
       } else {
-        const errClass = (c.typeAnn?.kind === 'TypeRef' ? c.typeAnn.name : null) ?? 'void';
+        const errClassRaw = (c.typeAnn?.kind === 'TypeRef' ? c.typeAnn.name : null) ?? 'void';
+        const errClass = validateCatchClass(c, errClassRaw);
         const errExpr = isUnion
-          ? `${resName}.error._${calleeSym?._resultErrTypes?.indexOf(errClass) ?? 0}`
+          ? `${resName}.error._${calleeErrs.indexOf(errClass)}`
           : `${resName}.error`;
         const bodyStr = JSON.stringify(c.body);
         const paramUsed = bodyStr.includes(`"name":"${c.param}"`);
@@ -413,13 +430,18 @@ export function _emitCatchBodies(ctx: CodeGenContext, catches: CatchClause[], re
       // Multiple catch clauses → union tag dispatch (if/else if chain)
       for (let i = 0; i < catches.length; i++) {
         const c = catches[i];
-        const errClass = (c.typeAnn?.kind === 'TypeRef' ? c.typeAnn.name : null) ?? 'void';
+        const errClassRaw = (c.typeAnn?.kind === 'TypeRef' ? c.typeAnn.name : null) ?? 'void';
+        const errClass = validateCatchClass(c, errClassRaw);
+        // Arm payload index = position of the class in the throws union, NOT
+        // the catch-clause position: a reversed catch order used to bind
+        // `error._0` as ErrB — invalid C ("invalid initializer") (#355).
+        const armIdx = calleeErrs.length > 0 ? calleeErrs.indexOf(errClass) : i;
         if (i === 0) {
           lines.push(`${I}if (${resName}.error.tag == _Err_${errClass}) {`);
         } else {
           lines.push(`${I}} else if (${resName}.error.tag == _Err_${errClass}) {`);
         }
-        const errExpr = `${resName}.error._${i}`;
+        const errExpr = isUnion ? `${resName}.error._${armIdx}` : `${resName}.error`;
         const bodyStr = JSON.stringify(c.body);
         const paramUsed = bodyStr.includes(`"name":"${c.param}"`);
         if (paramUsed) {

@@ -1,0 +1,6 @@
+class ErrA { message: string; }
+async function inner(): i32 throws ErrA { throw new ErrA("boom"); }
+async function main(): void {
+    const v = await inner();
+    console.log(v);
+}

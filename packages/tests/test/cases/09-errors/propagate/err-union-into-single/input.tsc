@@ -1,0 +1,4 @@
+class ErrA { msg: string; }
+class ErrB { msg: string; }
+function inner(): i32 throws ErrA | ErrB { throw new ErrA("boom"); }
+function main(): i32 throws ErrA { return inner()?; }

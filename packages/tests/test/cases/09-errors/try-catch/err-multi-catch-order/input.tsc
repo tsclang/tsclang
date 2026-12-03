@@ -1,0 +1,16 @@
+class ErrA { msg: string; }
+class ErrB { msg: string; }
+function inner(kind: i32): i32 throws ErrA | ErrB {
+    if (kind === 0) throw new ErrA("a");
+    throw new ErrB("b");
+}
+function main(): void {
+    try {
+        const v = inner(1);
+        console.log(v);
+    } catch (e: ErrB) {
+        console.log("B-arm");
+    } catch (e: ErrA) {
+        console.log("A-arm");
+    }
+}

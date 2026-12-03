@@ -1,0 +1,9 @@
+async function mayFail(): i32 throws Error { throw new Error("boom"); }
+async function main(): void {
+    try {
+        const v = await mayFail();
+        console.log(v);
+    } catch (e: Error) {
+        console.log(e.message);
+    }
+}

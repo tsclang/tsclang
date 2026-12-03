@@ -155,7 +155,7 @@ if (!self->_await_1._result.ok) goto _catch_0;   // bind-слот — plain dive
 
 Владение: байты едут в единственный канонический слот, слот-источник мёртв после divert — catch-бинд и arm-end free видят реальный payload. Правило единообразно для последовательных throws-await'ов и items Promise.all: нормализация делается на уровне try, а не группы.
 - **Arm-end free.** Fall-through catch-арм освобождает слот `Result_..._free(&self->_await_N._result);` и **возобновляет** выполнение после try (раньше goto `_cleanup` завершал всю SM после одной итерации). Ранние выходы из арма (return/break/throw) сбрасывают живой слот перед выходом.
-- **try без catch.** finally выполняется первым, затем ошибка копируется в `self->_result` и функция выходит. Функция без `throws` — E415. Try, чьи await'ы не могут упасть (ни один callee не throws, нет top-level `throw`), — finally-only: err-путь и E415 не генерируются вовсе.
+- **try без catch.** finally выполняется первым, затем ошибка копируется в `self->_result` и функция выходит. Функция без `throws` — E415. Класс ошибки bind-слота, не покрытый `throws` функции (`throws ErrB` против упавшего `ErrA`), — E415 (#355): копия шла бы raw в чужой Result-тип. Try, чьи await'ы не могут упасть (ни один callee не throws, нет top-level `throw`), — finally-only: err-путь и E415 не генерируются вовсе.
 - **`Promise.all([a(), b()])` в try.** Divert на каждый throws-item до деструктуризации; упавший item — struct move в bind-слот try по общему правилу нормализации выше (bind-слот может быть и более поздним throws-await **вне группы**):
 
 ```c
@@ -167,7 +167,9 @@ int32_t x = self->_await_0._result.value;   // только когда все ok
 ```
 
 throws-await'ы с разными Result-типами внутри одного try/catch — E415 (гетерогенный catch-слот пока не поддержан; правило применяется ко всем throws-await'ам try, не только к items Promise.all).
-- **Autoprop вне try.** Не-throws caller — bare exit (`self->_done = true; return;`); throws caller — копия ошибки в `self->_result` до выхода. Молчаливое чтение `.value` из упавшего union не генерируется ни в одной позе.
+- **Catch-контракт (#355).** Тип catch-параметра должен совпадать с классом ошибки bind-слота; `catch (e: Error)` нормализуется к C-типу `TscError`. Чужой класс — E415 (раньше payload молча биндился в неверный/несуществующий C-тип).
+- **Autoprop вне try.** Не-throws caller — E415: ожидание throws-функции вне try обязано быть покрыто `throws` самой функции (раньше ошибка молча глоталась bare-exit'ом, fn репортила успех). Throws caller с непокрытым классом (`throws ErrB` против callee `ErrA`) — тоже E415: raw-копия шла бы в чужой Result-тип. Покрытие — по точному имени, как у sync `?`. Совпавший класс — копия ошибки в `self->_result` до выхода; молчаливое чтение `.value` из упавшего union не генерируется ни в одной позе.
+- **Union throws в async.** `async function f(): Promise<T> throws ErrA | ErrB` — E415: машина слотов await/bind одно-классовая (один throwsKey на Result). Объявляйте один класс ошибки (sync-функции union поддерживают).
 
 ### 7.8 `spawn throws T` (#354)
 

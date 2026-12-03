@@ -229,7 +229,14 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
       if (!allReadonly) ctx._lastSuppressConst = true;
       if (hasCtor) return `${cname}_new(${argsC})`;
       // Throws classes have a synthesized _new(String msg) function
-      if (cls._isThrowsClass) return `${cname}_new(${argsC})`;
+      if (cls._isThrowsClass) {
+        // Extra args would be passed to a single-parameter C function and
+        // silently dropped by the compiler — refuse instead (#355).
+        if ((node.args?.length ?? 0) > 1) {
+          throw ctx.errorCode('E415', node, { detail: `TypeError: throws class constructor '${name}' currently takes a single message argument: extra constructor arguments are not supported yet` });
+        }
+        return `${cname}_new(${argsC})`;
+      }
       // Class decorator inits: flag for injection after VarDecl emit
       if (cls._decoratorInits?.length) ctx._pendingDecoratorInits = cls._decoratorInits;
       // Field defaults (plain, readonly modifier or @readonly decorator) →

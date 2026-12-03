@@ -1,0 +1,14 @@
+class ErrA { message: string; }
+class ErrB { message: string; }
+class ErrC { message: string; }
+function inner(): i32 throws ErrA | ErrB { throw new ErrA("boom"); }
+function main(): void {
+    try {
+        const v = inner();
+        console.log(v);
+    } catch (e: ErrC) {
+        console.log(e.message);
+    } catch (e: ErrA) {
+        console.log(e.message);
+    }
+}

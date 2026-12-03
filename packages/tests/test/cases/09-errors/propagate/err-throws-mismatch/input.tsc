@@ -1,0 +1,10 @@
+class ErrA { message: string; }
+class ErrB { message: string; }
+function inner(): i32 throws ErrA { throw new ErrA("boom"); }
+function outer(): i32 throws ErrB {
+    return inner()?;
+}
+function main(): void {
+    const r = outer()!;
+    console.log(r);
+}

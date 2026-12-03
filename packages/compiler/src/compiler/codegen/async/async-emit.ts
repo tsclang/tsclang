@@ -1,4 +1,4 @@
-﻿import type { FuncDecl, Decorator, Block, Stmt, While, DoWhile, For, ForOf, Expression, TypeRef } from '@tsclang/ast';
+﻿import type { FuncDecl, Decorator, Block, Stmt, While, DoWhile, For, ForOf, Expression, TypeRef, TypeUnion } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import { emitThrowsResultTypedef } from '../types/result.js';
 import { liftAwaits } from './lift.js';
@@ -49,10 +49,28 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
       }
     }
 
-    // throws handling: async fn that throws → _result is Result_T_Err
+    // throws handling: async fn that throws → _result is Result_T_Err.
+    // Flatten the throws list (a TypeUnion arm contributes each member) and
+    // normalize `Error` → `TscError`, mirroring the sync func.ts flatten.
+    // Union throws in async is E415 for now: the await-slot / bind-slot
+    // machinery is single-class (one throwsKey per Result) — a union key
+    // used to produce `Result_T_undefined`, invalid C (#355).
     const throwsTypes = node.throwsTypes || [];
-    const hasThrows = throwsTypes.length > 0;
-    const throwsKey = hasThrows ? ((throwsTypes[0] as TypeRef).name === 'Error' ? 'TscError' : (throwsTypes[0] as TypeRef).name) : null;
+    const throwsNames: string[] = [];
+    for (const t of throwsTypes) {
+      if (t.kind === 'TypeRef') {
+        throwsNames.push((t as TypeRef).name === 'Error' ? 'TscError' : (t as TypeRef).name);
+      } else if (t.kind === 'TypeUnion') {
+        for (const inner of (t as TypeUnion).types) {
+          if (inner.kind === 'TypeRef') throwsNames.push((inner as TypeRef).name === 'Error' ? 'TscError' : (inner as TypeRef).name);
+        }
+      }
+    }
+    if (throwsNames.length > 1) {
+      throw ctx.errorCode('E415', node, { detail: `TypeError: union throws ('throws ${throwsNames.join(' | ')}') is not supported in async functions yet: declare a single error class` });
+    }
+    const hasThrows = throwsNames.length > 0;
+    const throwsKey = hasThrows ? throwsNames[0] : null;
 
     const innerResultCType = ctx._asyncRetType(returnType ?? null);
     // isVoidReturn: return type is void (no meaningful return value)

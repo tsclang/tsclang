@@ -22,12 +22,47 @@ export function _emitRetainIfNeeded(ctx: CodeGenContext, valC: string, valNode: 
     }
 }
 
+// Normalize a user-written error class name to its C type: the built-in
+// `Error` is emitted as `TscError`. Function signatures already normalize
+// when building throwsNames; catch params and coverage checks must apply
+// the same mapping to compare like with like.
+export function _normErrName(name: string): string {
+    return name === 'Error' ? 'TscError' : name;
+}
+
+// _resultErrTypes entries are either plain names or {name} refs — normalize
+// both spellings to a plain C type name.
+export function _errTypeName(t: string | { name?: string } | undefined): string {
+    return _normErrName(typeof t === 'string' ? t : (t?.name ?? ''));
+}
+
 export function _wrapErrForCaller(ctx: CodeGenContext, throwsCtx: ThrowsCtx, errExpr: string, calleeSym: SymbolInfo | null) {
-    if (throwsCtx.throwsNames.length <= 1) return errExpr;
-    const calleeErrTypes = calleeSym?._resultErrTypes ?? [];
-    if (calleeErrTypes.length > 1) return errExpr;
-    const errType = calleeErrTypes[0];
+    // Throws-contract check (#355): a propagated error must be covered by the
+    // caller's own throws list. Without this a foreign class used to fall
+    // through as a raw struct copy — invalid C at best, a silently mistyped
+    // payload at worst. Coverage is by exact name for now; inheritance-aware
+    // coverage (a `throws Error` caller covering subclass callees) is a
+    // follow-up.
+    const callerErrs = throwsCtx.throwsNames.map(_normErrName);
+    const calleeErrs = (calleeSym?._resultErrTypes ?? []).map(_errTypeName).filter(Boolean);
+    if (calleeErrs.length > 1) {
+        // Identical throws lists propagate as-is: the callee's error payload
+        // is already the caller's exact union C type. Any other combination
+        // (different classes, or same classes in a different order — the
+        // tag/_N numbering differs) used to fall through as a raw struct copy
+        // into a mismatched type.
+        const identical = calleeErrs.length === callerErrs.length && calleeErrs.every((e, i) => e === callerErrs[i]);
+        if (!identical) {
+            throw ctx.errorCode('E415', null, { detail: `TypeError: propagating a union-throws call (throws ${calleeErrs.join(' | ')}) into 'throws ${callerErrs.join(' | ')}' is not supported yet: catch it with try/catch or repack the error` });
+        }
+        return errExpr;
+    }
+    const errType = calleeErrs[0];
     if (!errType) return errExpr;
+    if (!callerErrs.includes(errType)) {
+        throw ctx.errorCode('E415', null, { detail: `TypeError: call throws ${errType} which is not covered by the enclosing 'throws ${callerErrs.join(' | ')}': catch it with try/catch or declare a compatible throws` });
+    }
+    if (throwsCtx.throwsNames.length <= 1) return errExpr;
     const idx = throwsCtx.throwsNames.indexOf(errType);
     if (idx === -1) return errExpr;
     return `(_ErrUnion_${throwsCtx.errKey}){.tag = _Err_${errType}, ._${idx} = ${errExpr}}`;
@@ -1327,6 +1362,12 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           const tc = ctx._throwsCtx;
           if (val?.kind === 'New') {
             const errClass = val.name === 'Error' ? 'TscError' : val.name;
+            // Throws classes get a synthesized `_new(String msg)` — extra
+            // constructor arguments have nowhere to go and used to be
+            // silently dropped (#355).
+            if ((val.args?.length ?? 0) > 1) {
+              throw ctx.errorCode('E415', val, { detail: `TypeError: throws class constructor '${val.name}' currently takes a single message argument: extra constructor arguments are not supported yet` });
+            }
             const msgArg = val.args?.[0];
             const msgC = msgArg ? ctx.exprToC(msgArg.expr ?? msgArg, lines, depth) : 'STR_LIT("")';
             const errCtor = errClass === 'TscError' ? `(TscError){ .message = ${msgC} }` : `${errClass}_new(${msgC})`;

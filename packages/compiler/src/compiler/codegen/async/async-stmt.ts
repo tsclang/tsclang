@@ -13,10 +13,25 @@ interface AsyncSub { stateType: string; pollFn: string; resultCType?: string | n
 // jumped to _cleanup with a zero-filled _result, so the caller's catch saw an
 // empty error. The copy is a struct move: ownership travels to _result, the
 // await slot is dead after this (its state is reset on re-entry).
-function _emitAsyncAutoprop(ctx: CodeGenContext, awaitIdx: number, lines: string[], I: string, calleeName: string | null) {
+// Throws-contract check (#355): a throws callee awaited outside a try must be
+// covered by this function's own throws declaration — the same rule as sync
+// `?` propagation. Without it the raw payload copy could stuff a foreign
+// error struct into a mismatched Result type, and a non-throws caller used
+// to swallow the error entirely (bare exit, fn reporting success).
+function _emitAsyncAutoprop(ctx: CodeGenContext, awaitIdx: number, lines: string[], I: string, calleeName: string | null, stmt: Stmt) {
   const sctx = ctx._selfCtx;
+  const sub = calleeName ? ctx._asyncFuncs.get(calleeName) : null;
+  if (sub?.throwsKey) {
+    if (!sctx?.hasThrows || !sctx.resultCType) {
+      throw ctx.errorCode('E415', stmt, { detail: `TypeError: awaited function '${calleeName}' throws ${sub.throwsKey} but '${ctx.currentFuncName ?? '<function>'}' does not declare 'throws': handle it with try/catch or declare a compatible throws` });
+    }
+    if (sctx.throwsKey !== sub.throwsKey) {
+      throw ctx.errorCode('E415', stmt, { detail: `TypeError: awaited function '${calleeName}' throws ${sub.throwsKey} which is not covered by '${ctx.currentFuncName ?? '<function>'}'s 'throws ${sctx.throwsKey}': catch it with try/catch or declare a compatible throws` });
+    }
+  }
   if (!sctx?.hasThrows || !sctx.resultCType) {
     // Non-throws caller: nothing to copy into — keep the legacy bare exit.
+    // (Unreachable for a throws callee: the contract check above fired.)
     if (sctx?.hasCleanup) {
       lines.push(`${I}if (!self->_await_${awaitIdx}._result.ok) { goto _cleanup; }`);
     } else {
@@ -33,7 +48,6 @@ function _emitAsyncAutoprop(ctx: CodeGenContext, awaitIdx: number, lines: string
     lines.push(`${I}    return;`);
   }
   lines.push(`${I}}`);
-  void calleeName;
 }
 
 // Record one `if (!ok) divert` line (the LAST line just pushed) so the
@@ -200,7 +214,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       actx.awaitMeta.push({ idx: awaitIdx, name: ai.kind === 'async' ? (ai.name ?? null) : null });
       if (ai.isResult) {
         if (!ctx._inAsyncTryCatch) {
-          _emitAsyncAutoprop(ctx, awaitIdx, lines, I, ai.kind === 'async' ? (ai.name ?? null) : null);
+          _emitAsyncAutoprop(ctx, awaitIdx, lines, I, ai.kind === 'async' ? (ai.name ?? null) : null, s);
         } else if (ctx._asyncTryCatchDivert) {
           // Inside a try: never run the try tail on the zero-filled union —
           // divert straight to the catch / propagate path
@@ -277,7 +291,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           ? ctx._asyncFuncs.get(callName) : null;
         if (!sub?.throwsKey) continue;
         if (!ctx._inAsyncTryCatch) {
-          _emitAsyncAutoprop(ctx, baseIdx + j, lines, I, callName);
+          _emitAsyncAutoprop(ctx, baseIdx + j, lines, I, callName, s);
         } else if (ctx._asyncTryCatchDivert) {
           lines.push(`${I}if (!self->_await_${baseIdx + j}._result.ok) ${ctx._asyncTryCatchDivert};`);
           _recordDivertSite(ctx, lines, I, baseIdx + j, callName, s);
@@ -414,7 +428,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         if (!ctx._inAsyncTryCatch) {
           // Statement-position await had NO ok check at all: the error was
           // dropped and the fn completed "successfully" (#351)
-          _emitAsyncAutoprop(ctx, awaitIdx, lines, I, ai.kind === 'async' ? (ai.name ?? null) : null);
+          _emitAsyncAutoprop(ctx, awaitIdx, lines, I, ai.kind === 'async' ? (ai.name ?? null) : null, s);
         } else if (ctx._asyncTryCatchDivert) {
           lines.push(`${I}if (!self->_await_${awaitIdx}._result.ok) ${ctx._asyncTryCatchDivert};`);
           _recordDivertSite(ctx, lines, I, awaitIdx, ai.kind === 'async' ? (ai.name ?? null) : null, s);
@@ -558,7 +572,15 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         lines.push(`${I}${errLabel}: {`);
         let pct: string | null = null;
         if (param) {
-          pct = catchClause!.typeAnn ? ctx.resolveType(catchClause!.typeAnn) : 'void *';
+          const annRaw = catchClause!.typeAnn ? ctx.resolveType(catchClause!.typeAnn) : 'void *';
+          // Normalize `Error` → `TscError` (the emitted C type name) and
+          // validate the clause against the bind slot's throws class (#355):
+          // a mistyped param used to bind the raw payload into an
+          // undeclared/wrong C type silently.
+          pct = annRaw === 'Error' ? 'TscError' : annRaw;
+          if (bindSub?.throwsKey && pct !== 'void *' && pct !== bindSub.throwsKey) {
+            throw ctx.errorCode('E415', catchClause!, { detail: `TypeError: catch clause type '${annRaw}' does not match the error '${bindSub.throwsKey}' thrown in this try` });
+          }
           const bodyStr = JSON.stringify(catchBody);
           const paramUsed = bodyStr.includes(`"name":"${param}"`);
           if (paramUsed) {
@@ -594,6 +616,12 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         const sctx0 = ctx._selfCtx!;
         if (!sctx0.hasThrows || !sctx0.resultCType) {
           throw ctx.errorCode('E415', s, { detail: `TypeError: try without catch propagates its error: '${ctx.currentFuncName ?? '<function>'}' must declare 'throws'` });
+        }
+        // Throws-contract check (#355): the propagated payload belongs to the
+        // bind slot's class — a foreign class would be copied raw into a
+        // mismatched Result type.
+        if (bindSub?.throwsKey && sctx0.throwsKey && bindSub.throwsKey !== sctx0.throwsKey) {
+          throw ctx.errorCode('E415', s, { detail: `TypeError: try without catch propagates '${bindSub.throwsKey}' but '${ctx.currentFuncName ?? '<function>'}' declares 'throws ${sctx0.throwsKey}': catch it with a matching catch clause or declare a compatible throws` });
         }
         lines.push(`${I}    self->_result = (${sctx0.resultCType}){.ok = false, .error = ${slotRes}.error};`);
         if (sctx0.hasCleanup) {

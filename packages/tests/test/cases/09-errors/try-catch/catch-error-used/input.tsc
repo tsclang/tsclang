@@ -1,0 +1,9 @@
+function make(): i32 throws Error { throw new Error("oops"); }
+function main(): void {
+    try {
+        const v = make();
+        console.log(v);
+    } catch (e: Error) {
+        console.log(e.message);
+    }
+}

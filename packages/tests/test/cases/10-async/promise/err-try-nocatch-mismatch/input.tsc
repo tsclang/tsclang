@@ -1,0 +1,15 @@
+class ErrA { message: string; }
+class ErrB { message: string; }
+async function inner(): i32 throws ErrA { throw new ErrA("boom"); }
+async function outer(): i32 throws ErrB {
+    try {
+        const v = await inner();
+        return v;
+    } finally {
+        console.log("cleanup");
+    }
+}
+async function main(): void {
+    const r = await outer();
+    console.log(r);
+}
