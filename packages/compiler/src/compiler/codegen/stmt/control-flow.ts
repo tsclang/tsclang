@@ -1,5 +1,5 @@
 import type { CodeGenContext } from '../../codegen.js';
-import type { Expression, SymbolInfo, Stmt, Switch, Block } from '@tsclang/ast';
+import type { Assign, Expression, SymbolInfo, Stmt, Switch, Block } from '@tsclang/ast';
 import type { ThrowsCtx } from '../top-level/decorators.js';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { _CELLABLE, _collectArrowCaptures } from '../misc/nested-fns.js';
@@ -33,6 +33,32 @@ export function _wrapErrForCaller(ctx: CodeGenContext, throwsCtx: ThrowsCtx, err
     return `(_ErrUnion_${throwsCtx.errKey}){.tag = _Err_${errType}, ._${idx} = ${errExpr}}`;
 }
 
+// Emit `if (!_res.ok) { ... }` routing the stored error out of the current
+// function: math try jumps to its catch label, goto-cleanup functions wrap,
+// store into _result and jump to cleanup, plain throws functions return the
+// wrapped error directly. Shared by the bare-call and bare-assign
+// auto-propagation paths in _visitControlFlow.
+export function _emitPropagateOnFail(ctx: CodeGenContext, sym: SymbolInfo, resName: string, callee: Expression, lines: string[], p: (s: string) => void, I: string): void {
+    const tc = ctx._throwsCtx;
+    p(`if (!${resName}.ok) {`);
+    if (ctx._inMathTry && sym._resultErrTypes?.length === 1 && sym._resultErrTypes[0] === 'MathError') {
+        p(`    ${ctx._mathErrVar} = ${resName}.error;`);
+        p(`    goto ${ctx._mathCatchLabel};`);
+    } else if (ctx._usesGotoCleanup) {
+        ctx._emitFuncCleanup(lines, I + '    ');
+        p(`    _result = (${tc!.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc!, `${resName}.error`, sym)}};`);
+        p(`    goto cleanup;`);
+    } else if (tc) {
+        ctx._emitFuncCleanup(lines, I + '    ');
+        p(`    return (${tc.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc, `${resName}.error`, sym)}};`);
+    } else {
+        const calleeName = callee.kind === 'Ident' ? callee.name : 'unknown';
+        const errTypes = sym._resultErrTypes?.map((t: string | { name: string }) => typeof t === 'string' ? t : t?.name).join(' | ') ?? 'unknown';
+        throw ctx.errorCode('E415', callee, { detail: `TypeError: '${calleeName}()' throws ${errTypes} which cannot be caught by 'math try/catch' (only MathError is catchable); use regular try/catch or declare 'throws' on the enclosing function` });
+    }
+    p(`}`);
+}
+
 export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string[], depth: number) {
     ctx._currentNode = node;
     const I = ' '.repeat(ctx.indent * depth);
@@ -45,28 +71,55 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           const callee = expr.callee;
           const sym = callee.kind === 'Ident' ? ctx.lookup(callee.name) : null;
           if (sym?._isThrowsFunc) {
-            const tc = ctx._throwsCtx;
             const resName = `_res_${ctx.tempCount++}`;
             const callC = ctx.exprToC(expr, lines, depth);
             p(`${sym._resultType} ${resName} = ${callC};`);
-            p(`if (!${resName}.ok) {`);
-            if (ctx._inMathTry && sym._resultErrTypes?.length === 1 && sym._resultErrTypes[0] === 'MathError') {
-              p(`    ${ctx._mathErrVar} = ${resName}.error;`);
-              p(`    goto ${ctx._mathCatchLabel};`);
-            } else if (ctx._usesGotoCleanup) {
-              ctx._emitFuncCleanup(lines, I + '    ');
-              p(`    _result = (${tc!.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc!, `${resName}.error`, sym)}};`);
-              p(`    goto cleanup;`);
-            } else if (tc) {
-              ctx._emitFuncCleanup(lines, I + '    ');
-              p(`    return (${tc.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc, `${resName}.error`, sym)}};`);
-            } else {
-              const errTypes = sym._resultErrTypes?.map((t: string | { name: string }) => typeof t === 'string' ? t : t?.name).join(' | ') ?? 'unknown';
-              throw ctx.errorCode('E415', expr, { detail: `TypeError: '${callee.kind === 'Ident' ? callee.name : 'unknown'}()' throws ${errTypes} which cannot be caught by 'math try/catch' (only MathError is catchable); use regular try/catch or declare 'throws' on the enclosing function` });
-            }
-            p(`}`);
+            _emitPropagateOnFail(ctx, sym, resName, callee, lines, p, I);
             ctx._flushPostStmtCleanups(lines);
             break;
+          }
+        }
+        // `v = throwsCall()` inside a throws function: auto-propagate the
+        // error, then move the value into the slot on the happy path
+        if ((ctx._throwsCtx || ctx._inMathTry) && expr.kind === 'Assign' && expr.op === '=' && expr.right?.kind === 'Call' && expr.right.callee?.kind === 'Ident') {
+          const callee = expr.right.callee;
+          const sym = ctx.lookup(callee.name);
+          if (sym?._isThrowsFunc) {
+            if (expr.left.kind !== 'Ident') {
+              throw ctx.errorCode('E415', expr, { detail: `TypeError: assigning the result of throws function '${callee.name}()' to a property or element is not supported yet: use a temporary variable, '?', '!', or try/catch` });
+            }
+            const resName = `_res_${ctx.tempCount++}`;
+            const callC = ctx.exprToC(expr.right, lines, depth);
+            p(`${sym._resultType} ${resName} = ${callC};`);
+            _emitPropagateOnFail(ctx, sym, resName, callee, lines, p, I);
+            // Happy path: release the old owned value, move the new one in.
+            // Result_free never frees the value arm, so the slot ends up the
+            // single owner of the moved string.
+            if (ctx.inferType(expr.left) === 'String') {
+              p(`tsc_string_release(${expr.left.name});`);
+            }
+            p(`${expr.left.name} = ${resName}.value;`);
+            ctx._flushPostStmtCleanups(lines);
+            break;
+          }
+        }
+        // `v = throwsCall()` with no error handling in scope: the raw Result
+        // would land in the slot's position — reject with E415 instead of
+        // emitting invalid C (bare assign outside try/throws)
+        if (expr.kind === 'Assign' && expr.op === '=' && expr.right?.kind === 'Call') {
+          const callee = expr.right.callee;
+          if (callee?.kind === 'Ident') {
+            const sym = ctx.lookup(callee.name);
+            if (sym?._isThrowsFunc) {
+              throw ctx.errorCode('E415', node, { detail: `TypeError: Assigning the result of throws function '${callee.name}()' requires error handling: use '?', '!', try/catch, or declare 'throws' on the enclosing function` });
+            }
+          } else if (callee?.kind === 'Member') {
+            const objType = ctx.inferType(callee.object);
+            const cls = ctx.classes.get(objType);
+            const methodInfo = cls?._methodNames?.get(callee.prop);
+            if (methodInfo?._isThrowsFunc) {
+              throw ctx.errorCode('E415', node, { detail: `TypeError: assigning the result of throws method '${callee.prop}()' is not supported yet: use a temporary variable, '?', '!', or try/catch` });
+            }
           }
         }
         if (!ctx._throwsCtx && !ctx._inMathTry && expr.kind === 'Call' && expr.callee?.kind === 'Ident') {
@@ -1367,6 +1420,16 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
               const callee = s.expr.callee;
               const sym = callee.kind === 'Ident' ? ctx.lookup(callee.name) : null;
               if (sym?._isThrowsFunc) return s;
+            }
+            // `v = throwsCall()` assignment pose — _emitTryCatchResult moves
+            // the value into the existing slot on the happy path
+            if (s.kind === 'ExprStmt' && s.expr?.kind === 'Assign') {
+              const right = (s.expr as Assign).right;
+              if ((s.expr as Assign).op === '=' && right?.kind === 'Call') {
+                const callee = right.callee;
+                const sym = callee?.kind === 'Ident' ? ctx.lookup(callee.name) : null;
+                if (sym?._isThrowsFunc) return s;
+              }
             }
             if (s.kind === 'VarDecl' && s.init?.kind === 'Call') {
               const callee = s.init.callee;

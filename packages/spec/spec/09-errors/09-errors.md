@@ -206,6 +206,31 @@ const x = risky()? + 1;         // propagate (if enclosing function throws)
 
 > **Почему assignment allowed:** `let x = risky()` без `!`/`?` намеренно разрешено — программист может хотеть manual Result handling (проверить `.ok`, извлечь `.error` и т.д.). Проверка срабатывает только когда Result используется в expression (где Result-struct дал бы некорректный C).
 
+### Reassignment: `v = risky()`
+
+Повторное присваивание (`v = …`, не декларация) результата throws-вызова в переменную типа `T` **не может** быть manual Result handling — тип слота уже `T`, а не `Result<T, E>`. Правила:
+
+```typescript
+let v = "";
+
+// ✅ inside try — the value moves into the slot on the happy path
+//    (for an owned string the old value is released first)
+try { v = readFile("a.txt"); } catch (e: IOError) { /* ... */ }
+
+// ✅ inside a throws function — auto-propagate, как у bare-call statement
+function run(): string throws IOError {
+    v = readFile("a.txt");   // ошибка пробрасывается, value мувится в v
+    return v;
+}
+
+// ❌ E415 где-либо ещё — bare reassignment
+v = readFile("a.txt");
+// error: Assigning the result of throws function 'readFile()' requires error
+// handling: use '?', '!', try/catch, or declare 'throws' on the enclosing function
+```
+
+Присваивание в property/элемент (`obj.f = risky()`, `arr[0] = risky()`) пока не поддержано — диагностируется тем же E415 («not supported yet»); используйте временную переменную. До исправления (#353) bare-reassignment молча генерировал invalid C — raw Result в позиции `T`.
+
 ### Manual Result handling (assignment)
 
 Присваивание результата throws-вызова переменной без `?`/`!` даёт переменной тип **`Result<T, E>`** — boxed-результат, а не `T`. Поля Result типизированы и проверяются компилятором:

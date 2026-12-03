@@ -1,0 +1,19 @@
+// CONTROL: bare `v = make()` inside a throws function auto-propagates the
+// error and assigns the value on the happy path (String-owned variant is
+// pinned by mx-sync-value-slot-captured; here the value is an integer).
+// Target: both paths printed, after=0 (error payload freed by Result_free).
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function make(tag: i32): i32 throws AppError {
+    if (tag == 0) { throw new AppError("zero tag"); }
+    return tag + 41;
+}
+function run(tag: i32): i32 throws AppError {
+    let v = 1;
+    v = make(tag);
+    return v;
+}
+native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 2; i++) {
+    try { const s = run(i); console.log(s); } catch (e: AppError) { console.log(e.message); }
+}
+native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_strings());";

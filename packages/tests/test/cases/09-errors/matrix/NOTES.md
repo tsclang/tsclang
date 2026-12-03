@@ -34,7 +34,9 @@ release is a no-op there by design).
 | mx-sync-multi-throw-loop | **BAD-C** | union-catch `catch (e: A \| B)` never binds `e`, `.message` unresolved |
 | mx-sync-catch-owned-locals | **BAD-C** | VarDecl inside catch arm: declaration lost, cleanup `tsc_string_release(note)` kept → undeclared |
 | mx-sync-value-slot-dropped | LEAK-3 | happy-path value (dynamic string) discarded in try → never released |
-| mx-sync-value-slot-captured | **BAD-C** | `v = make()` in try: GNU statement-expr wraps a `String _tsc_tmp = <Result>` — Result never unwrapped to .value |
+| mx-sync-value-slot-captured | OK (was **BAD-C**) | fixed by assign-pose try emission: `if (_res.ok) { tsc_string_release(v); v = _res.value; }` — after=0 |
+| mx-assign-autoprop | OK (new) | `v = make()` bare inside a throws fn auto-propagates + moves value; bare outside → E415 (err-bare-throws-assign) |
+| — (found while testing) | LEAK (for #354) | `const s = <Result>.value` unwrap VarDecl inside try ok-arm: `String s` never released on scope exit (loop/if block) — scope-exit pass territory |
 | mx-sync-array-redecl | **BAD-C** (target-C red) | annotated array literal in throws fn → `T x = {0}; T x = {.data=…}` redefinition |
 | mx-sync-rethrow-alias-goto | **BAD-C** | same redecl (non-empty literal this time) — blocks the goto+rethrow leak probe |
 

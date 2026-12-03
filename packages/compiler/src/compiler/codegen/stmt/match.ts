@@ -1,6 +1,6 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { ClassMeta } from '../../codegen.js';
-import type { Expression, MatchCase, MatchPattern, VarDecl, Stmt, CatchClause, Match, TryCatch, TypeAnn } from '@tsclang/ast';
+import type { Assign, Expression, MatchCase, MatchPattern, VarDecl, Stmt, CatchClause, Match, TryCatch, TypeAnn } from '@tsclang/ast';
 import type { SymbolInfo } from '@tsclang/ast';
 import { escapeCString } from '../expr/literals.js';
 import { ensureResultFree } from '../types/result.js';
@@ -164,11 +164,22 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
       }
     }
 
-    // Determine if this is a void ExprStmt call or a VarDecl call
-    const isVoidCall = callStmt.kind === 'ExprStmt';
-    const callExpr = isVoidCall ? (callStmt as { expr: Expression }).expr : (callStmt as VarDecl).init;
-    const varName = isVoidCall ? null : (callStmt as VarDecl).name;
-    const varKind = isVoidCall ? undefined : (callStmt as VarDecl).varKind;
+    // Determine the pose of the throws call: void ExprStmt, `v = call()`
+    // assignment (ExprStmt wrapping an Assign), or `let x = call()` VarDecl
+    const assignExpr = callStmt.kind === 'ExprStmt' && (callStmt as { expr?: { kind?: string } }).expr?.kind === 'Assign'
+      ? (callStmt as unknown as { expr: Assign }).expr
+      : null;
+    if (assignExpr && assignExpr.left.kind !== 'Ident') {
+      throw ctx.errorCode('E415', assignExpr, { detail: `TypeError: assigning the result of a throws call to a property or element is not supported yet: use a temporary variable, '?', or '!'` });
+    }
+    const isVoidCall = callStmt.kind === 'ExprStmt' && !assignExpr;
+    const callExpr = assignExpr ? assignExpr.right
+      : isVoidCall ? (callStmt as { expr: Expression }).expr
+      : (callStmt as VarDecl).init;
+    const varName = assignExpr ? (assignExpr.left as { name: string }).name
+      : isVoidCall ? null
+      : (callStmt as VarDecl).name;
+    const varKind = assignExpr || isVoidCall ? undefined : (callStmt as VarDecl).varKind;
 
     // Get callee symbol for result type info
     const callee = callExpr?.kind === 'Call' ? callExpr.callee : undefined;
@@ -193,19 +204,32 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
       // Non-void: value is used; check if there are subsequent statements
       const callIdx = tryStmts.indexOf(callStmt);
       const restStmts = tryStmts.slice(callIdx + 1);
-      if (restStmts.length === 0) {
+      if (restStmts.length === 0 && !assignExpr) {
         // No rest stmts: if (!ok) { catch }
         p(`if (!${resName}.ok) {`);
         ctx._emitCatchBodies(catches, resName, calleeSym, lines, depth + 1);
         p('}');
       } else {
         // Rest stmts: if (ok) { var = value; rest... } else { catch }
+        // For assignments the full form is mandatory even without rest
+        // stmts: the slot may be read after the try, so the move must
+        // happen on the happy path
         p(`if (${resName}.ok) {`);
         const valType = calleeSym?._resultValueType ?? 'int32_t';
-        const qualifier = (varKind === 'const' && valType !== 'String') ? 'const ' : '';
-        lines.push(`${II}${qualifier}${valType} ${varName} = ${resName}.value;`);
+        if (assignExpr) {
+          // Move into the existing slot: release the old owned string, then
+          // transfer ownership of the Result's value arm (Result_free never
+          // frees it, so the slot becomes the single owner)
+          if (ctx.inferType(assignExpr.left) === 'String') {
+            lines.push(`${II}tsc_string_release(${varName});`);
+          }
+          lines.push(`${II}${varName} = ${resName}.value;`);
+        } else {
+          const qualifier = (varKind === 'const' && valType !== 'String') ? 'const ' : '';
+          lines.push(`${II}${qualifier}${valType} ${varName} = ${resName}.value;`);
+        }
         ctx.pushScope();
-        ctx.define(varName!, { ctype: valType, varKind });
+        if (!assignExpr) ctx.define(varName!, { ctype: valType, varKind });
         for (const s of restStmts) ctx.visitStmt(s, lines, depth + 1);
         ctx.popScope();
         p('} else {');
