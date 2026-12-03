@@ -230,6 +230,8 @@ export function _buildAsyncPoll(ctx: CodeGenContext, body: Block | null) {
     // set by a previous async fn silently changed the next one's emission)
     ctx._inAsyncTryCatch = false;
     ctx._asyncTryCatchDivert = null;
+    ctx._asyncTryCatchK = null;
+    ctx._asyncDivertSites = [];
 
     lines.push('    switch (self->_state) {');
     lines.push('        case 0:');

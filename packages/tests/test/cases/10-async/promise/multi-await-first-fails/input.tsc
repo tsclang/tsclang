@@ -1,0 +1,16 @@
+class Err { message: string; }
+async function step1(): i32 throws Err {
+    throw new Err("boom-1");
+}
+async function step2(): i32 throws Err {
+    return 2;
+}
+async function main(): void {
+    try {
+        const a = await step1();
+        const b = await step2();
+        console.log(a + b);
+    } catch (e: Err) {
+        console.log(e.message);
+    }
+}

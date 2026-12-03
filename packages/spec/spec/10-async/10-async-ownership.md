@@ -132,7 +132,7 @@ Borrow не может быть сохранён в SM struct — нет гар�
 
 **Liveness optimization:** переменные, не пересекающие yield-границы и имеющие примитивный тип, не промоутятся в SM struct — остаются локальными переменными внутри case-блока. String/class типы всегда промоутятся (нужен cleanup).
 
-### 7.7 try/catch внутри async: divert и единый слот ошибки (#354)
+### 7.7 try/catch внутри async: divert и единый слот ошибки (#354, #355)
 
 Каждый throws-await внутри try эмитит divert **до любого чтения `.value`**:
 
@@ -146,18 +146,27 @@ int32_t v = self->_await_0._result.value;         // .value читается т�
 Правила:
 
 - **Bind-слот** catch-арма — последний **throws**-await try, а не последний await вообще: trailing-таймер или не-throws Promise.all-item не имеют Result-union, из которого можно биндить ошибку.
+- **Нормализация в bind-слот (#355).** Bind-слот становится известен только после эмиссии тела try — а упавший ранний throws-await уводит выполнение в catch, когда bind-слот ещё ни разу не запускался: zero-filled слот читается как `ok=false` с пустым payload. Поэтому каждый не-bind divert сайта внутри try после факта переписывается в struct move в bind-слот:
+
+```c
+if (!self->_await_0._result.ok) { self->_await_1._result = self->_await_0._result; goto _catch_0; }
+if (!self->_await_1._result.ok) goto _catch_0;   // bind-слот — plain divert
+```
+
+Владение: байты едут в единственный канонический слот, слот-источник мёртв после divert — catch-бинд и arm-end free видят реальный payload. Правило единообразно для последовательных throws-await'ов и items Promise.all: нормализация делается на уровне try, а не группы.
 - **Arm-end free.** Fall-through catch-арм освобождает слот `Result_..._free(&self->_await_N._result);` и **возобновляет** выполнение после try (раньше goto `_cleanup` завершал всю SM после одной итерации). Ранние выходы из арма (return/break/throw) сбрасывают живой слот перед выходом.
 - **try без catch.** finally выполняется первым, затем ошибка копируется в `self->_result` и функция выходит. Функция без `throws` — E415. Try, чьи await'ы не могут упасть (ни один callee не throws, нет top-level `throw`), — finally-only: err-путь и E415 не генерируются вовсе.
-- **`Promise.all([a(), b()])` в try.** Divert на каждый throws-item до деструктуризации. Упавший не-последний item переносит свой Result в слот последнего throws-item (struct move — владение едет вместе), чтобы bind и arm-end free видели реальный payload:
+- **`Promise.all([a(), b()])` в try.** Divert на каждый throws-item до деструктуризации; упавший item — struct move в bind-слот try по общему правилу нормализации выше (bind-слот может быть и более поздним throws-await **вне группы**):
 
 ```c
 if (!self->_await_0._done || !self->_await_1._done) return;
-if (!self->_await_0._result.ok) { self->_await_1._result = self->_await_0._result; goto _catch_0; }
-if (!self->_await_1._result.ok) goto _catch_0;
+if (!self->_await_0._result.ok) { self->_await_2._result = self->_await_0._result; goto _catch_0; }
+if (!self->_await_1._result.ok) { self->_await_2._result = self->_await_1._result; goto _catch_0; }
+if (!self->_await_2._result.ok) goto _catch_0;   // поздний throws-await — bind-слот
 int32_t x = self->_await_0._result.value;   // только когда все ok
 ```
 
-Items с разными Result-типами внутри try/catch — E415 (гетерогенный catch-слот пока не поддержан).
+throws-await'ы с разными Result-типами внутри одного try/catch — E415 (гетерогенный catch-слот пока не поддержан; правило применяется ко всем throws-await'ам try, не только к items Promise.all).
 - **Autoprop вне try.** Не-throws caller — bare exit (`self->_done = true; return;`); throws caller — копия ошибки в `self->_result` до выхода. Молчаливое чтение `.value` из упавшего union не генерируется ни в одной позе.
 
 ### 7.8 `spawn throws T` (#354)

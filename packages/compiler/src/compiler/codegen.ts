@@ -642,6 +642,14 @@ class Context {
   // value (#354 phase 2). `_catch_N` (catch present) or `_err_N` (finally
   // without catch — error path runs finally, then propagates).
   _asyncTryCatchDivert!: string | null;
+  // Id (label suffix K) of the async try/catch currently being emitted.
+  // Divert sites record it so each try patches exactly its own sites after
+  // its bind slot becomes known (#355).
+  _asyncTryCatchK!: number | null;
+  // Divert lines emitted inside the current try(s): one `if (!ok) divert`
+  // line each, rewritten into a struct move into the bind slot once the
+  // try's LAST throws await is known (#355). Consumed at try end.
+  _asyncDivertSites!: { k: number; lineIdx: number; idx: number; name: string | null; indent: string; stmt: Stmt }[];
   _expectedType!: string | null;
 
   // Iteration / spawn

@@ -1,0 +1,13 @@
+class Err { message: string; }
+async function a(): i32 throws Err { throw new Err("boom-a"); }
+async function b(): i32 throws Err { return 2; }
+async function step(): i32 throws Err { return 3; }
+async function main(): void {
+    try {
+        const [x, y] = await Promise.all([a(), b()]);
+        const z = await step();
+        console.log(x + y + z);
+    } catch (e: Err) {
+        console.log(e.message);
+    }
+}

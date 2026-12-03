@@ -332,7 +332,7 @@
 | `07-classes` | 49 | Классы, методы, наследование, instanceof, интерфейсы, field modifiers |
 | `08-collections` | 257 | Массивы, Map, Set, строки, string methods, objects, slices |
 | `09-errors` | 56 | throws, try/catch/finally, propagate (?), unwrap (!), bare-throws detection, manual Result handling (.ok/.value/.error), Result-as-value = E415, cleanup, math try/catch |
-| `10-async` | 85 | async/await, Promise, generators, AbortSignal, AsyncMutex, timers, state machines |
+| `10-async` | 89 | async/await, Promise, generators, AbortSignal, AsyncMutex, timers, state machines |
 | `11-concurrency` | 45 | Threads, Atomic, AtomicArray, channels, select, ISR, Volatile, Readonly |
 | `12-modules` | 28 | import/export, entry point, declaration merging |
 | `13-build` | 204 | CLI, build, strict mode, CMake, platform profile, C interop, @platform, @pool, @struct, declare platform |
@@ -341,7 +341,7 @@
 | `16-tooling` | 46 | LSP, linter, formatter, optimizer, sourcemap, wasm, capabilities, retro platforms |
 | `book` | 6 | Примеры из документации |
 
-**Всего: 2153 кейсов** (по прогону раннера; CLI-секции считают мультиварианты; +4 skipped). Прогон 2026-12-03: полный корпус — все 16 секций + book ✓ (#354 scope-exit: honest async catch с divert'ами и arm-end free, Promise.all divert + нормализация слота, spawn throws env/join, ownership-aware class-field assign, X_free-каскад, array push/free классовых элементов, throw-Ident move; ~15 expected.c регенерированы). Прогон 2026-11-30: полный корпус — все 16 секций + book ✓ (#318: Result typecheck — +9 кейсов 09-errors; 11 кейсов переведены с console auto-unwrap на явный `!`). Прогон 2026-11-03: полный корпус ✓ (fix: bigint mixing, +5 кейсов). 2026-11-04: `@struct` разрешён на всех платформах (#236).
+**Всего: 2157 кейсов** (по прогону раннера; CLI-секции считают мультиварианты; +4 skipped). Прогон 2026-12-03 (2): полный корпус — все 16 секций + book ✓ (#355 п.1: унифицированная divert-нормализация — каждый не-bind throws-await divert внутри try переписывается в struct move в bind-слот; Promise.all-нормализация слита с try-уровневой; гетерогенные Result-типы в одном try → E415; +4 кейса 10-async). Прогон 2026-12-03: полный корпус — все 16 секций + book ✓ (#354 scope-exit: honest async catch с divert'ами и arm-end free, Promise.all divert + нормализация слота, spawn throws env/join, ownership-aware class-field assign, X_free-каскад, array push/free классовых элементов, throw-Ident move; ~15 expected.c регенерированы). Прогон 2026-11-30: полный корпус — все 16 секций + book ✓ (#318: Result typecheck — +9 кейсов 09-errors; 11 кейсов переведены с console auto-unwrap на явный `!`). Прогон 2026-11-03: полный корпус ✓ (fix: bigint mixing, +5 кейсов). 2026-11-04: `@struct` разрешён на всех платформах (#236).
 
 ## Roadmap
 

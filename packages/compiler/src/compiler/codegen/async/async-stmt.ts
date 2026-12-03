@@ -36,6 +36,17 @@ function _emitAsyncAutoprop(ctx: CodeGenContext, awaitIdx: number, lines: string
   void calleeName;
 }
 
+// Record one `if (!ok) divert` line (the LAST line just pushed) so the
+// enclosing try can rewrite it once its bind slot is known: an earlier
+// failing throws-await must move its Result into the bound slot first —
+// the catch reads and frees ONLY that slot, and a never-started later
+// slot is zero-filled (reads as ok=false with an empty payload, which
+// used to bind garbage and leak the real error) (#355).
+function _recordDivertSite(ctx: CodeGenContext, lines: string[], I: string, idx: number, name: string | null, stmt: Stmt) {
+  if (!ctx._inAsyncTryCatch || ctx._asyncTryCatchDivert === null || ctx._asyncTryCatchK === null) return;
+  ctx._asyncDivertSites.push({ k: ctx._asyncTryCatchK, lineIdx: lines.length - 1, idx, name, indent: I, stmt });
+}
+
 // Copy call arguments into the callee's state frame — user async fns take no
 // C parameters in their poll fn; params live as struct fields. Without this
 // the callee polls a zero-filled frame and never sees the caller's values.
@@ -194,6 +205,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           // Inside a try: never run the try tail on the zero-filled union —
           // divert straight to the catch / propagate path
           lines.push(`${I}if (!self->_await_${awaitIdx}._result.ok) ${ctx._asyncTryCatchDivert};`);
+          _recordDivertSite(ctx, lines, I, awaitIdx, ai.kind === 'async' ? (ai.name ?? null) : null, s);
         }
         if (ctx._selfCtx!.promoted.has(s.name) && ai.resultCType) {
           lines.push(`${I}self->${s.name} = self->_await_${awaitIdx}._result.value;`);
@@ -254,19 +266,11 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       if (notDone.length) lines.push(`${I}if (${notDone.join(' || ')}) return;`);
 
       // Failure handling BEFORE any .value read (#354): a failed item's
-      // union must never be unwrapped. The catch binds the group's LAST
-      // throws item — an earlier failing item moves its Result into that
-      // slot first (struct move: ownership travels, the source slot is dead
-      // after the divert), so the bind and the arm-end free see the real
-      // payload. Outside a try, auto-propagate like any awaited Result.
-      let throwsBound = -1;
-      let boundSub: { resultCType?: string | null } | null = null;
-      for (let j = 0; j < ai!.items!.length; j++) {
-        const callName = _awaitItemCallName(ai!.items![j]?.expr);
-        const sub = callName && ctx._asyncFuncs?.has(callName)
-          ? ctx._asyncFuncs.get(callName) : null;
-        if (sub?.throwsKey) { throwsBound = baseIdx + j; boundSub = sub; }
-      }
+      // union must never be unwrapped. Inside a try every throws item emits
+      // a plain divert and records a site — the try rewrites the non-bind
+      // ones into a struct move into ITS bind slot once known (which may be
+      // a later throws await outside this group, #355). Outside a try,
+      // auto-propagate like any awaited Result.
       for (let j = 0; j < ai!.items!.length; j++) {
         const callName = _awaitItemCallName(ai!.items![j]?.expr);
         const sub = callName && ctx._asyncFuncs?.has(callName)
@@ -275,14 +279,8 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         if (!ctx._inAsyncTryCatch) {
           _emitAsyncAutoprop(ctx, baseIdx + j, lines, I, callName);
         } else if (ctx._asyncTryCatchDivert) {
-          if (baseIdx + j === throwsBound) {
-            lines.push(`${I}if (!self->_await_${baseIdx + j}._result.ok) ${ctx._asyncTryCatchDivert};`);
-          } else {
-            if (boundSub?.resultCType !== sub.resultCType) {
-              throw ctx.errorCode('E415', s, { detail: `TypeError: Promise.all items with differently-typed Result values cannot share one catch slot yet: homogeneous throws items are required inside try/catch` });
-            }
-            lines.push(`${I}if (!self->_await_${baseIdx + j}._result.ok) { self->_await_${throwsBound}._result = self->_await_${baseIdx + j}._result; ${ctx._asyncTryCatchDivert}; }`);
-          }
+          lines.push(`${I}if (!self->_await_${baseIdx + j}._result.ok) ${ctx._asyncTryCatchDivert};`);
+          _recordDivertSite(ctx, lines, I, baseIdx + j, callName, s);
         }
       }
 
@@ -419,6 +417,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           _emitAsyncAutoprop(ctx, awaitIdx, lines, I, ai.kind === 'async' ? (ai.name ?? null) : null);
         } else if (ctx._asyncTryCatchDivert) {
           lines.push(`${I}if (!self->_await_${awaitIdx}._result.ok) ${ctx._asyncTryCatchDivert};`);
+          _recordDivertSite(ctx, lines, I, awaitIdx, ai.kind === 'async' ? (ai.name ?? null) : null, s);
         }
       }
       return;
@@ -430,6 +429,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       const hasCatch = !!catchClause;
       const savedInTryCatch = ctx._inAsyncTryCatch;
       const savedDivert = ctx._asyncTryCatchDivert;
+      const savedK = ctx._asyncTryCatchK;
       const awaitBefore = actx.awaitIdx;
       const metaBefore = actx.awaitMeta.length;
       const K = ctx.tempCount++;
@@ -437,9 +437,11 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       const afterLabel = `_after_${K}`;
       ctx._inAsyncTryCatch = true;
       ctx._asyncTryCatchDivert = `goto ${errLabel}`;
+      ctx._asyncTryCatchK = K;
       for (const ts of s.body?.body || []) ctx._emitAsyncStmt(ts, lines, actx, I);
       ctx._inAsyncTryCatch = savedInTryCatch;
       ctx._asyncTryCatchDivert = savedDivert;
+      ctx._asyncTryCatchK = savedK;
       const lastAwaitIdx = actx.awaitIdx - 1;
 
       if (actx.awaitIdx === awaitBefore) {
@@ -508,6 +510,29 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         });
       }
       const slotRes = `self->_await_${bindIdx}._result`;
+
+      // Rewrite this try's non-bind divert sites into struct moves into the
+      // bind slot (#355): the catch binds and frees ONLY slotRes, but an
+      // earlier throws await can fail while the bound (later) slot was never
+      // even started — a zero-filled slot reads as ok=false with an empty
+      // payload, binding garbage and leaking the real error. The move is the
+      // same ownership convention as elsewhere: bytes travel to the one
+      // canonical slot, the source slot is dead after the divert. Result
+      // types must match for the slot to be shareable — otherwise E415
+      // instead of a silent wrong-type bind.
+      for (let i = ctx._asyncDivertSites.length - 1; i >= 0; i--) {
+        const site = ctx._asyncDivertSites[i];
+        if (site.k !== K) continue;
+        // Consume every site of this try — non-throws ones need no patch
+        ctx._asyncDivertSites.splice(i, 1);
+        const sub = site.name ? ctx._asyncFuncs.get(site.name) : null;
+        if (!(sub?.resultCType?.startsWith('Result_') && sub.throwsKey)) continue;
+        if (site.idx === bindIdx) continue;
+        if (!bindSub || sub.resultCType !== bindSub.resultCType) {
+          throw ctx.errorCode('E415', site.stmt, { detail: `TypeError: throws awaits with differently-typed Result values cannot share one catch slot yet: homogeneous throws awaits are required inside try/catch` });
+        }
+        lines[site.lineIdx] = `${site.indent}if (!self->_await_${site.idx}._result.ok) { self->_await_${bindIdx}._result = self->_await_${site.idx}._result; goto ${errLabel}; }`;
+      }
 
       // A try whose awaits cannot fail (no throws callee awaited, no
       // top-level throw) has no error path at all: finally-only semantics,
