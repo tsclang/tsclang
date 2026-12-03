@@ -1,0 +1,4 @@
+class ErrA { message: string; }
+async function main(): void {
+    throw new ErrA("boom");
+}

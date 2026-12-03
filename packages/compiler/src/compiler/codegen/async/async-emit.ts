@@ -250,6 +250,7 @@ export function _buildAsyncPoll(ctx: CodeGenContext, body: Block | null) {
     ctx._asyncTryCatchDivert = null;
     ctx._asyncTryCatchK = null;
     ctx._asyncDivertSites = [];
+    ctx._asyncThrowSites = [];
 
     lines.push('    switch (self->_state) {');
     lines.push('        case 0:');

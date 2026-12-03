@@ -3,6 +3,7 @@ import type { Assign, Expression, SymbolInfo, Stmt, Switch, Block } from '@tscla
 import type { ThrowsCtx } from '../top-level/decorators.js';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { _CELLABLE, _collectArrowCaptures } from '../misc/nested-fns.js';
+import { _emitAsyncThrowStmt } from '../async/async-stmt.js';
 export function _emitRetainIfNeeded(ctx: CodeGenContext, valC: string, valNode: Expression, p: (s: string) => void) {
     if (valNode.kind === 'Ident') {
       const sym = ctx.lookup(valNode.name);
@@ -51,7 +52,7 @@ export function _wrapErrForCaller(ctx: CodeGenContext, throwsCtx: ThrowsCtx, err
         // (different classes, or same classes in a different order — the
         // tag/_N numbering differs) used to fall through as a raw struct copy
         // into a mismatched type.
-        const identical = calleeErrs.length === callerErrs.length && calleeErrs.every((e, i) => e === callerErrs[i]);
+        const identical = calleeErrs.length === callerErrs.length && calleeErrs.every((e: string, i: number) => e === callerErrs[i]);
         if (!identical) {
             throw ctx.errorCode('E415', null, { detail: `TypeError: propagating a union-throws call (throws ${calleeErrs.join(' | ')}) into 'throws ${callerErrs.join(' | ')}' is not supported yet: catch it with try/catch or repack the error` });
         }
@@ -1350,6 +1351,15 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
         // Error: throw string literal
         if (val?.kind === 'Literal' && val.litType === 'string') {
           throw ctx.errorCode('E120', null, { detail: 'can only throw Error instances, not string' });
+        }
+        // Async throw routes (#355): divert into the enclosing try's catch /
+        // propagate via self->_result / E415. The sync paths below emit
+        // tsc_throw or a bare _result write the async state machine never
+        // observes — nested throws (inside if/while in an async fn) arrive
+        // here through visitStmt.
+        if (ctx._inAsyncFunc) {
+          _emitAsyncThrowStmt(ctx, node, lines, I);
+          break;
         }
         // Error: throw in function without throws declaration
         // (never-return functions are exempt тАФ they are expected to throw/abort)

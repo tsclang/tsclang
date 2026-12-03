@@ -1,0 +1,13 @@
+class ErrA { message: string; }
+async function mayFail(kind: i32): i32 throws ErrA {
+    if (kind === 1) { throw new ErrA("boom"); }
+    return 5;
+}
+async function main(): void {
+    try {
+        const v = await mayFail(1);
+        console.log(v);
+    } catch (e: ErrA) {
+        console.log("caught");
+    }
+}

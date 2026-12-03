@@ -1,0 +1,12 @@
+class ErrA { message: string; }
+async function ok(): i32 { return 7; }
+async function main(): void {
+    try {
+        const v = await ok();
+        console.log(v);
+        throw new ErrA("boom");
+    } catch (e: ErrA) {
+        console.log("caught");
+    }
+    console.log("after");
+}

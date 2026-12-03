@@ -1,9 +1,9 @@
-﻿import type { Stmt, Expression, Switch, ObjLitProp, ArrayPatternElement, Argument, Call, Ident, Block } from '@tsclang/ast';
+﻿import type { Stmt, Expression, Switch, ObjLitProp, ArrayPatternElement, Argument, Call, Ident, Block, Throw } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import type { AsyncEmitCtx } from './async-emit.js';
 import type { SpawnInfo } from './scan.js';
 import { _awaitItemCallName } from './helpers.js';
-import { ensureResultFree } from '../types/result.js';
+import { ensureResultFree, emitThrowsResultTypedef } from '../types/result.js';
 // async-stmt.ts
 
 interface AsyncSub { stateType: string; pollFn: string; resultCType?: string | null; }
@@ -59,6 +59,52 @@ function _emitAsyncAutoprop(ctx: CodeGenContext, awaitIdx: number, lines: string
 function _recordDivertSite(ctx: CodeGenContext, lines: string[], I: string, idx: number, name: string | null, stmt: Stmt) {
   if (!ctx._inAsyncTryCatch || ctx._asyncTryCatchDivert === null || ctx._asyncTryCatchK === null) return;
   ctx._asyncDivertSites.push({ k: ctx._asyncTryCatchK, lineIdx: lines.length - 1, idx, name, indent: I, stmt });
+}
+
+// Emit a `throw` statement in async context (#355). Three routes:
+//  1. Inside a try: divert to the try's error label through a marker line —
+//     the destination slot (bind await or synthesized local Result) is only
+//     known after the try body is emitted, same chicken-and-egg as await
+//     diverts. The try emitter rewrites the marker into a slot assignment.
+//     The old paths wrote self->_result (throws fn — unobservable until the
+//     fn ends) or tsc_throw (non-throws fn — a global abort); either way the
+//     catch was unreachable.
+//  2. Outside a try in a throws fn: propagate via self->_result (incl. the
+//     live-slot flush for exits out of a catch arm).
+//  3. Outside a try in a non-throws fn: E415 — the same contract as sync.
+// Returns true when the fn cannot continue past this point (propagate);
+// false for the divert route — the catch arm resumes the flow, so the
+// statements after the enclosing try still emit.
+export function _emitAsyncThrowStmt(ctx: CodeGenContext, s: Throw, lines: string[], I: string): boolean {
+  if (ctx._inAsyncTryCatch && ctx._asyncTryCatchDivert !== null && ctx._asyncTryCatchK !== null) {
+    const pre: string[] = [];
+    const errC = ctx._selfE(s.value, { pre });
+    for (const l of pre) lines.push(I + l);
+    const K = ctx._asyncTryCatchK;
+    const marker = `__TSC_ASYNC_THROW_${K}_${ctx.tempCount++}__`;
+    ctx._asyncThrowSites.push({ k: K, marker, errC, stmt: s, value: s.value });
+    lines.push(`${I}${marker}`);
+    lines.push(`${I}${ctx._asyncTryCatchDivert};`);
+    return false;
+  }
+  const sctx = ctx._selfCtx;
+  if (sctx?.hasThrows && sctx.resultCType) {
+    const pre: string[] = [];
+    const errC = ctx._selfE(s.value, { pre });
+    for (const l of pre) lines.push(I + l);
+    lines.push(`${I}self->_result = (${sctx.resultCType}){.ok = false, .error = ${errC}};`);
+    // The new error is already materialized in self->_result, so live try
+    // slots can be flushed now (throw e skips — ownership moves up, #354)
+    ctx._emitLiveSlotFrees(lines, I, s.value);
+    if (sctx.hasCleanup) {
+      lines.push(`${I}goto _cleanup;`);
+    } else {
+      lines.push(`${I}self->_done = true;`);
+      lines.push(`${I}return;`);
+    }
+    return true;
+  }
+  throw ctx.errorCode('E415', s, { detail: `function "${ctx.currentFuncName ?? '<function>'}" throws but does not declare "throws"` });
 }
 
 // Copy call arguments into the callee's state frame — user async fns take no
@@ -452,47 +498,33 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       ctx._inAsyncTryCatch = true;
       ctx._asyncTryCatchDivert = `goto ${errLabel}`;
       ctx._asyncTryCatchK = K;
+      const bodyStart = lines.length;
       for (const ts of s.body?.body || []) ctx._emitAsyncStmt(ts, lines, actx, I);
       ctx._inAsyncTryCatch = savedInTryCatch;
       ctx._asyncTryCatchDivert = savedDivert;
       ctx._asyncTryCatchK = savedK;
       const lastAwaitIdx = actx.awaitIdx - 1;
 
-      if (actx.awaitIdx === awaitBefore) {
-        // No awaits inside this try — legacy emission (catch checks whatever
-        // Result the enclosing flow left in the last _await slot)
-        if (catchClause) {
-          const { param, body: catchBody } = catchClause;
-          if (param && !catchClause.typeAnn) {
-            throw ctx.errorCode('E111', catchClause);
-          }
-          lines.push(`${I}if (!self->_await_${lastAwaitIdx}._result.ok) {`);
-          let pct: string | null = null;
-          if (param) {
-            pct = catchClause.typeAnn ? ctx.resolveType(catchClause.typeAnn) : 'void *';
-            const bodyStr = JSON.stringify(catchBody);
-            const paramUsed = bodyStr.includes(`"name":"${param}"`);
-            if (paramUsed) {
-              lines.push(`${I}    ${pct} ${param} = self->_await_${lastAwaitIdx}._result.error;`);
-            } else {
-              lines.push(`${I}    (void)self->_await_${lastAwaitIdx}._result.error;`);
-            }
-          }
-          ctx.pushScope();
-          if (param && pct) ctx.define(param, { ctype: pct });
-          for (const cs of catchBody?.body || []) ctx._emitAsyncRegStmt(cs, lines, I + '    ');
-          ctx.popScope();
-          const catchEndsControl = (catchBody?.body || []).some((cs: Stmt) => cs.kind === 'Return' || cs.kind === 'Break' || cs.kind === 'Throw');
-          if (!catchEndsControl) {
-            if (ctx._selfCtx!.hasCleanup) {
-              lines.push(`${I}    goto _cleanup;`);
-            } else {
-              lines.push(`${I}    self->_done = true;`);
-              lines.push(`${I}    return;`);
-            }
-          }
-          lines.push(`${I}}`);
-        }
+      // Consume this try's sync-throw sites (#355): throws emitted inside the
+      // body pushed marker lines — rewrite them below once the slot is known.
+      const throwSites: { marker: string; errC: string; stmt: Stmt; value: Expression }[] = [];
+      for (let i = ctx._asyncThrowSites.length - 1; i >= 0; i--) {
+        if (ctx._asyncThrowSites[i].k !== K) continue;
+        throwSites.unshift(ctx._asyncThrowSites[i]);
+        ctx._asyncThrowSites.splice(i, 1);
+      }
+
+      // A try whose awaits cannot fail (no throws callee awaited) and that
+      // holds no sync throw has no error path at all: the catch is dead —
+      // finally-only semantics, no label plumbing and no E415 — the function
+      // needs no `throws` because nothing can propagate (#354, #355). Was,
+      // for the no-await case: a legacy `if (!self->_await_<last>._result.ok)`
+      // check on a slot this try never ran (`_await_-1` when no await
+      // preceded it — invalid C), and for non-Result awaits a catch that read
+      // `.error` off a non-union slot.
+      const tryCanFail = throwSites.length > 0
+        || actx.awaitMeta.slice(metaBefore).some((m: { name: string | null }) => !!(m.name && ctx._asyncFuncs.get(m.name)?.throwsKey));
+      if (!tryCanFail) {
         if (s.finally) {
           for (const fs of s.finally.body || []) ctx._emitAsyncRegStmt(fs, lines, I);
         }
@@ -514,7 +546,12 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           bindSub = ms;
         }
       }
+      // Error class carried by the catch slot — used for throws-contract
+      // checks on catch params and throw sites (#355).
+      let slotErrCls: string | null = bindSub?.throwsKey ?? null;
+      let localSlot = false;
       let freeFn: string | null = null;
+      let slotRes: string;
       if (bindSub?.resultCType?.startsWith('Result_') && bindSub.throwsKey) {
         freeFn = ensureResultFree(ctx, {
           resultType: bindSub.resultCType,
@@ -522,8 +559,36 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           errCTypes: [bindSub.throwsKey],
           errKey: bindSub.throwsKey,
         });
+        slotRes = `self->_await_${bindIdx}._result`;
+      } else {
+        // No throws await bound: a throw-only try carries its error in a
+        // synthesized local Result slot — the throw site and the catch label
+        // live in the same switch case, so no state field is needed (#355).
+        // Slot class: typed catch param (Error → TscError), else the thrown
+        // class, else the fn's own throws class.
+        let cls: string | null = null;
+        if (hasCatch && catchClause!.param && catchClause!.typeAnn) {
+          const annRaw = ctx.resolveType(catchClause!.typeAnn);
+          cls = annRaw === 'Error' ? 'TscError' : annRaw;
+        } else {
+          for (const t of throwSites) {
+            if (t.value.kind === 'New' && typeof t.value.name === 'string') {
+              cls = t.value.name === 'Error' ? 'TscError' : t.value.name;
+              break;
+            }
+          }
+          if (!cls && ctx._selfCtx?.throwsKey) cls = ctx._selfCtx.throwsKey;
+        }
+        if (!cls) {
+          throw ctx.errorCode('E415', s, { detail: `TypeError: cannot determine the error type thrown inside this try: add a typed catch clause or a 'throws' declaration` });
+        }
+        slotErrCls = cls;
+        localSlot = true;
+        const resultType = `Result_void_${cls}`;
+        emitThrowsResultTypedef(ctx, { resultType, valCType: null, errCTypes: [cls], errKey: cls }, { sink: 'topLevel', blankBefore: true });
+        freeFn = ensureResultFree(ctx, { resultType, valCType: null, errCTypes: [cls], errKey: cls });
+        slotRes = `_try_err_${K}`;
       }
-      const slotRes = `self->_await_${bindIdx}._result`;
 
       // Rewrite this try's non-bind divert sites into struct moves into the
       // bind slot (#355): the catch binds and frees ONLY slotRes, but an
@@ -548,22 +613,42 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         lines[site.lineIdx] = `${site.indent}if (!self->_await_${site.idx}._result.ok) { self->_await_${bindIdx}._result = self->_await_${site.idx}._result; goto ${errLabel}; }`;
       }
 
-      // A try whose awaits cannot fail (no throws callee awaited, no
-      // top-level throw) has no error path at all: finally-only semantics,
-      // no label plumbing and no E415 — the function needs no `throws`
-      // because nothing can propagate (#354)
-      const tryCanFail = (s.body?.body || []).some((ts: Stmt) => ts.kind === 'Throw')
-        || actx.awaitMeta.slice(metaBefore).some((m: { name: string | null }) => !!(m.name && ctx._asyncFuncs.get(m.name)?.throwsKey));
-      if (!tryCanFail && !hasCatch) {
-        if (s.finally) {
-          for (const fs of s.finally.body || []) ctx._emitAsyncRegStmt(fs, lines, I);
+      // Rewrite this try's throw-site markers into slot assignments (#355).
+      // Throws-contract: a thrown class must match the slot's class — a
+      // foreign class would be written raw into a mismatched Result union.
+      for (const site of throwSites) {
+        const mi = lines.findIndex((l) => l.includes(site.marker));
+        if (mi < 0) continue;
+        if (site.value.kind === 'New' && typeof site.value.name === 'string'
+            && slotErrCls && site.value.name !== slotErrCls
+            && !(site.value.name === 'Error' && slotErrCls === 'TscError')) {
+          throw ctx.errorCode('E415', site.stmt, { detail: `TypeError: 'throw new ${site.value.name}()' inside this try does not match its error slot '${slotErrCls}': catch it with a matching clause or declare a compatible throws` });
         }
-        return;
+        const slotType = localSlot ? `Result_void_${slotErrCls}` : bindSub!.resultCType!;
+        const indent = lines[mi].slice(0, lines[mi].indexOf(site.marker));
+        lines[mi] = `${indent}${slotRes} = (${slotType}){.ok = false, .error = ${site.errC}};`;
+      }
+
+      // Declare the synthesized local slot before the try body (#355). The
+      // splice happens after the divert patch above — splicing earlier would
+      // shift the recorded line indexes. Re-entering the case skips the
+      // initializer (legal C: every path that reads the slot rewrites it
+      // whole first).
+      if (localSlot) {
+        // C11 portability: a case label cannot directly precede a declaration
+        // (gcc accepts it as an extension, strict compilers do not) — a bare
+        // `;` statement keeps the slot legal as the block's first line.
+        const prevIsCase = /^ *case \d+: ?\{?$/.test(lines[bodyStart - 1] ?? '');
+        const decl = `${I}Result_void_${slotErrCls} _try_err_${K} = {0};`;
+        lines.splice(bodyStart, 0, ...(prevIsCase ? [`${I};`, decl] : [decl]));
       }
 
       // Happy tail skips the catch: the label below is only reachable from
-      // the per-await !ok diverts emitted above
-      lines.push(`${I}goto ${afterLabel};`);
+      // the per-await !ok diverts and throw-site jumps emitted above. A body
+      // ending in a throw jump makes this goto dead — skip it.
+      if (lines[lines.length - 1]?.trim() !== `goto ${errLabel};`) {
+        lines.push(`${I}goto ${afterLabel};`);
+      }
       if (hasCatch) {
         const { param, body: catchBody } = catchClause!;
         if (param && !catchClause!.typeAnn) {
@@ -578,15 +663,15 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           // a mistyped param used to bind the raw payload into an
           // undeclared/wrong C type silently.
           pct = annRaw === 'Error' ? 'TscError' : annRaw;
-          if (bindSub?.throwsKey && pct !== 'void *' && pct !== bindSub.throwsKey) {
-            throw ctx.errorCode('E415', catchClause!, { detail: `TypeError: catch clause type '${annRaw}' does not match the error '${bindSub.throwsKey}' thrown in this try` });
+          if (slotErrCls && pct !== 'void *' && pct !== slotErrCls) {
+            throw ctx.errorCode('E415', catchClause!, { detail: `TypeError: catch clause type '${annRaw}' does not match the error '${slotErrCls}' thrown in this try` });
           }
           const bodyStr = JSON.stringify(catchBody);
           const paramUsed = bodyStr.includes(`"name":"${param}"`);
           if (paramUsed) {
-            lines.push(`${I}    ${pct} ${param} = self->_await_${bindIdx}._result.error;`);
+            lines.push(`${I}    ${pct} ${param} = ${slotRes}.error;`);
           } else {
-            lines.push(`${I}    (void)self->_await_${bindIdx}._result.error;`);
+            lines.push(`${I}    (void)${slotRes}.error;`);
           }
         }
         // Define the catch param in scope so member access on it (e.message)
@@ -618,10 +703,10 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           throw ctx.errorCode('E415', s, { detail: `TypeError: try without catch propagates its error: '${ctx.currentFuncName ?? '<function>'}' must declare 'throws'` });
         }
         // Throws-contract check (#355): the propagated payload belongs to the
-        // bind slot's class — a foreign class would be copied raw into a
+        // catch slot's class — a foreign class would be copied raw into a
         // mismatched Result type.
-        if (bindSub?.throwsKey && sctx0.throwsKey && bindSub.throwsKey !== sctx0.throwsKey) {
-          throw ctx.errorCode('E415', s, { detail: `TypeError: try without catch propagates '${bindSub.throwsKey}' but '${ctx.currentFuncName ?? '<function>'}' declares 'throws ${sctx0.throwsKey}': catch it with a matching catch clause or declare a compatible throws` });
+        if (slotErrCls && sctx0.throwsKey && slotErrCls !== sctx0.throwsKey) {
+          throw ctx.errorCode('E415', s, { detail: `TypeError: try without catch propagates '${slotErrCls}' but '${ctx.currentFuncName ?? '<function>'}' declares 'throws ${sctx0.throwsKey}': catch it with a matching catch clause or declare a compatible throws` });
         }
         lines.push(`${I}    self->_result = (${sctx0.resultCType}){.ok = false, .error = ${slotRes}.error};`);
         if (sctx0.hasCleanup) {
@@ -687,22 +772,11 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       return;
     }
 
-    // ── throw (in async throws function) ──
-    if (s.kind === 'Throw' && ctx._selfCtx?.hasThrows) {
-      const pre: string[] = [];
-      const errC = ctx._selfE(s.value, { pre });
-      for (const l of pre) lines.push(I + l);
-      lines.push(`${I}self->_result = (${ctx._selfCtx.resultCType}){.ok = false, .error = ${errC}};`);
-      // The new error is already materialized in self->_result, so live try
-      // slots can be flushed now (throw e skips — ownership moves up, #354)
-      ctx._emitLiveSlotFrees(lines, I, s.value);
-      if (ctx._selfCtx!.hasCleanup) {
-        lines.push(`${I}goto _cleanup;`);
-      } else {
-        lines.push(`${I}self->_done = true;`);
-        lines.push(`${I}return;`);
-      }
-      actx.terminated = true;
+    // ── throw (async): divert inside try / propagate via _result / E415 ──
+    if (s.kind === 'Throw') {
+      // A divert throw does not end the fn: the catch arm resumes the flow
+      // and the statements after the try still emit
+      if (_emitAsyncThrowStmt(ctx, s, lines, I)) actx.terminated = true;
       return;
     }
 
@@ -812,26 +886,10 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
         lines.push(`${I}return;`);
       }
     } else if (stmt.kind === 'Throw') {
-      const sctx = ctx._selfCtx;
-      if (sctx?.hasThrows) {
-        const pre: string[] = [];
-        const errC = ctx._selfE(stmt.value, { pre });
-        for (const l of pre) lines.push(I + l);
-        lines.push(`${I}self->_result = (${sctx.resultCType}){.ok = false, .error = ${errC}};`);
-        // New error already in self->_result — safe to flush live slots
-        // (throw e skips — ownership moves up, #354)
-        ctx._emitLiveSlotFrees(lines, I, stmt.value);
-        if (sctx.hasCleanup) {
-          lines.push(`${I}goto _cleanup;`);
-        } else {
-          lines.push(`${I}self->_done = true;`);
-          lines.push(`${I}return;`);
-        }
-      } else {
-        const tmp: string[] = [];
-        ctx.visitStmt(stmt, tmp, 0);
-        for (const l of tmp) lines.push(I + l.trim());
-      }
+      // Catch-arm / finally throws: propagate via _result, divert if a try
+      // surrounds the arm, E415 in a non-throws fn (#355 — was: tsc_throw,
+      // a global abort)
+      _emitAsyncThrowStmt(ctx, stmt, lines, I);
     } else {
       const tmp: string[] = [];
       ctx.visitStmt(stmt, tmp, 0);

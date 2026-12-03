@@ -332,6 +332,72 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
       const n = node.kind === 'Export' ? node.decl : node;
       if (n) _walkSpawnThrows(n, 0);
     }
+    // `throw new X(...)` and `catch (e: X)` make X a throws class too — but only
+    // in async context: a direct throw inside an async try stores the payload in
+    // a Result slot and the catch binds it, so the class needs _base/_new/_free
+    // like a throws signature class (#355). In synchronous code the class keeps
+    // its ordinary emission (full constructor body) — switching it to the throws
+    // model there would silently drop constructor field assignments. `Error`
+    // normalizes to TscError — never registered.
+    const _FN_KINDS = new Set(['FuncDecl', 'FuncExpr', 'Arrow', 'Method']);
+    // Top level counts as async context when the program itself awaits (the
+    // whole main becomes an async state machine in that case).
+    const _hasTopLevelAwait = (n: unknown, depth: number): boolean => {
+      if (!n || typeof n !== 'object' || depth > 14) return false;
+      const nd = n as Record<string, unknown>;
+      if (nd.kind === 'Await') return true;
+      if (_FN_KINDS.has(nd.kind as string)) return false; // don't descend into functions
+      for (const k of Object.keys(nd)) {
+        if (k === 'parent') continue;
+        const v = nd[k];
+        if (Array.isArray(v)) {
+          for (const c of v) if (_hasTopLevelAwait(c, depth + 1)) return true;
+        } else if (v && typeof v === 'object' && typeof (v as { kind?: string }).kind === 'string') {
+          if (_hasTopLevelAwait(v, depth + 1)) return true;
+        }
+      }
+      return false;
+    };
+    let _topLevelAsync = false;
+    for (const node of ast.body) {
+      const n = node.kind === 'Export' ? node.decl : node;
+      if (n && _hasTopLevelAwait(n, 0)) { _topLevelAsync = true; break; }
+    }
+    const _walkThrowCatchClasses = (n: unknown, depth: number, inAsync: boolean) => {
+      if (!n || typeof n !== 'object' || depth > 14) return;
+      const nd = n as Record<string, unknown>;
+      if (nd.kind === 'FuncDecl' || nd.kind === 'FuncExpr' || nd.kind === 'Arrow') {
+        inAsync = nd.async === true;
+      } else if (nd.kind === 'Method') {
+        inAsync = Array.isArray(nd.modifiers) && (nd.modifiers as string[]).includes('async');
+      }
+      if (inAsync) {
+        if (nd.kind === 'TryCatch' && Array.isArray(nd.catches)) {
+          for (const c of nd.catches as { typeAnn?: TypeAnn | null }[]) {
+            const t = c?.typeAnn;
+            if (t?.kind === 'TypeRef' && t.name && t.name !== 'Error') _collectThrows([t]);
+          }
+        }
+        if (nd.kind === 'Throw') {
+          const v = nd.value as { kind?: string; name?: unknown } | undefined;
+          if (v?.kind === 'New' && typeof v.name === 'string' && v.name !== 'Error') {
+            _collectThrows([{ kind: 'TypeRef', name: v.name } as TypeRef]);
+          }
+        }
+      }
+      for (const k of Object.keys(nd)) {
+        const v = nd[k];
+        if (Array.isArray(v)) {
+          for (const c of v) if (c && typeof c === 'object') _walkThrowCatchClasses(c, depth + 1, inAsync);
+        } else if (v && typeof v === 'object' && typeof (v as { kind?: string }).kind === 'string') {
+          _walkThrowCatchClasses(v, depth + 1, inAsync);
+        }
+      }
+    };
+    for (const node of ast.body) {
+      const n = node.kind === 'Export' ? node.decl : node;
+      if (n) _walkThrowCatchClasses(n, 0, _topLevelAsync);
+    }
     // Determine hasMessage/hasStack for each throws class; also check all classes for embedded stack
     for (const node of ast.body) {
       const n = node.kind === 'Export' ? node.decl : node;

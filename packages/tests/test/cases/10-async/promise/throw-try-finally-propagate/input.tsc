@@ -1,0 +1,15 @@
+class ErrA { message: string; }
+async function mayFail(): void throws ErrA {
+    try {
+        throw new ErrA("boom");
+    } finally {
+        console.log("fin");
+    }
+}
+async function main(): void {
+    try {
+        await mayFail();
+    } catch (e: ErrA) {
+        console.log("caught");
+    }
+}

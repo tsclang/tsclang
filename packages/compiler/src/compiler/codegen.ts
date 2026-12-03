@@ -650,6 +650,12 @@ class Context {
   // line each, rewritten into a struct move into the bind slot once the
   // try's LAST throws await is known (#355). Consumed at try end.
   _asyncDivertSites!: { k: number; lineIdx: number; idx: number; name: string | null; indent: string; stmt: Stmt }[];
+  // Sync `throw` sites emitted inside async try bodies (#355). A throw must
+  // divert to the try's catch like a failed throws-await, but its destination
+  // slot (bind await or a synthesized local Result) is only known after the
+  // try body is emitted — so the site emits a unique marker line and records
+  // its payload here for the try emitter to rewrite. Consumed at try end.
+  _asyncThrowSites!: { k: number; marker: string; errC: string; stmt: Stmt; value: Expression }[];
   _expectedType!: string | null;
 
   // Iteration / spawn

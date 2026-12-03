@@ -1,0 +1,11 @@
+class ErrA { message: string; }
+async function main(): void {
+    const k: i32 = 1;
+    try {
+        if (k === 1) { throw new ErrA("boom"); }
+        console.log("body");
+    } catch (e: ErrA) {
+        console.log("caught");
+    }
+    console.log("after");
+}

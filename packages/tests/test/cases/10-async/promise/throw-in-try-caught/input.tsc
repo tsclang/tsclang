@@ -1,0 +1,9 @@
+class ErrA { message: string; }
+async function main(): void {
+    try {
+        throw new ErrA("boom");
+    } catch (e: ErrA) {
+        console.log("caught");
+    }
+    console.log("after");
+}
