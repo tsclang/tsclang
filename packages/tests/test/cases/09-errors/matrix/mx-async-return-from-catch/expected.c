@@ -11,6 +11,7 @@ static void fail_poll(fail_state *self) {
     switch (self->_state) {
         case 0:
             tsc_string_retain(self->path);
+            String _arg_0 = tsc_string_concat(STR_LIT("cannot open: "), self->path);
             self->_result = (Result_void_AppError){.ok = false, .error = AppError_new(_arg_0)};
             goto _cleanup;
         _cleanup:
@@ -27,6 +28,7 @@ static void consume_poll(consume_state *self) {
         case 0:
             tsc_string_retain(self->path);
             self->_await_0 = (fail_state){0};
+            self->_await_0.path = self->path;
             self->_state = 1;
             /* fall through */
         case 1:
@@ -34,9 +36,8 @@ static void consume_poll(consume_state *self) {
             if (!self->_await_0._done) return;
             if (!self->_await_0._result.ok) {
                 AppError e = self->_await_0._result.error;
-                tsc_out_string(e.message);
+                tsc_out_string(e._base.message);
                 tsc_out_ch('\n');
-                tsc_string_release(_arg_0);
                 self->_result = 1;
                 goto _cleanup;
             }
@@ -49,7 +50,7 @@ static void consume_poll(consume_state *self) {
     }
 }
 
-typedef struct { int32_t _state; int _result; bool _done; } main_state;
+typedef struct { int32_t _state; int _result; bool _done; consume_state _await_0; } main_state;
 
 static void main_poll(main_state *self) {
     switch (self->_state) {
@@ -61,7 +62,15 @@ static void main_poll(main_state *self) {
 case_1:
         case 1:
             if (!(i < 3)) { goto for_1_end; }
-            tsc_out_i32(consume(STR_LIT("a.txt")));
+            self->_await_0 = (consume_state){0};
+            self->_await_0.path = STR_LIT("a.txt");
+            self->_state = 2;
+            /* fall through */
+        case 2:
+            consume_poll(&self->_await_0);
+            if (!self->_await_0._done) return;
+            int32_t _aw_0 = self->_await_0._result;
+            tsc_out_i32(_aw_0);
             tsc_out_ch('\n');
 for_1_cont:
             i++;

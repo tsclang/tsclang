@@ -1,6 +1,7 @@
 ﻿import type { FuncDecl, Decorator, Block, Stmt, While, DoWhile, For, ForOf, Expression, TypeRef } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import { emitThrowsResultTypedef } from '../types/result.js';
+import { liftAwaits } from './lift.js';
 // async-emit.ts
 
 export interface AsyncEmitCtx {
@@ -15,7 +16,12 @@ interface FieldInfo { name: string; ctype: string; }
   // ─── emitAsyncFunc ────────────────────────────────────────────────────────
 export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
     ctx._initAsync();
-    const { name, params, returnType, body } = node;
+    const { name, params, returnType } = node;
+    // Lift nested awaits (`console.log(await f(x))` etc.) into hoisted
+    // `const _aw_N = await ...` VarDecls BEFORE any body scan: the poll
+    // emitter can only await whole statements, an Await buried inside a
+    // larger expression used to be emitted as a direct call.
+    const body = liftAwaits(node.body) ?? node.body;
 
     // W006: warn about async recursion (requires heap allocation for state machine)
     if (body) {

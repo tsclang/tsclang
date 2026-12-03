@@ -33,6 +33,7 @@ case_1:
             if (!(self->_forof_idx_0 < self->arr.length)) { goto forof_1_end; }
             const int32_t x = self->arr.data[self->_forof_idx_0];
             self->_await_0 = (processItem_state){0};
+            self->_await_0.x = x;
             self->_state = 2;
             /* fall through */
         case 2:

@@ -12,6 +12,7 @@ static AppError AppError_new(String msg) {
 
 static void *_spawn_0_fn(void *_arg) {
     _spawn_0_env *env = (_spawn_0_env *)_arg;
+    String _arg_0 = tsc_string_concat(STR_LIT("worker failed: "), STR_LIT("disk"));
     env->result = (Result_void_AppError){.ok = false, .error = AppError_new(_arg_0)};
     return NULL;
 }

@@ -11,6 +11,7 @@ static void fail_poll(fail_state *self) {
     switch (self->_state) {
         case 0:
             tsc_string_retain(self->path);
+            String _arg_0 = tsc_string_concat(STR_LIT("cannot open: "), self->path);
             self->_result = (Result_void_AppError){.ok = false, .error = AppError_new(_arg_0)};
             goto _cleanup;
         _cleanup:
@@ -27,6 +28,7 @@ static void relay_poll(relay_state *self) {
         case 0:
             tsc_string_retain(self->path);
             self->_await_0 = (fail_state){0};
+            self->_await_0.path = self->path;
             self->_state = 1;
             /* fall through */
         case 1:
@@ -47,6 +49,7 @@ static void main_poll(main_state *self) {
         case 0:
             (void)printf("before=%u\n", (unsigned)tsc_debug_live_strings());
             self->_await_0 = (relay_state){0};
+            self->_await_0.path = STR_LIT("a.txt");
             self->_state = 1;
             /* fall through */
         case 1:
@@ -54,9 +57,8 @@ static void main_poll(main_state *self) {
             if (!self->_await_0._done) return;
             if (!self->_await_0._result.ok) {
                 AppError e = self->_await_0._result.error;
-                tsc_out_string(e.message);
+                tsc_out_string(e._base.message);
                 tsc_out_ch('\n');
-                tsc_string_release(_arg_0);
                 self->_done = true;
                 return;
             }

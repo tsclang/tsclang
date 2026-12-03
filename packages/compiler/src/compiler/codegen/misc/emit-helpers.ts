@@ -1,5 +1,5 @@
 import type { CodeGenContext } from '../../codegen.js';
-import type { Stmt, Expression, Param, Block, FuncDecl, TypeAnn, Arrow } from '@tsclang/ast';
+import type { Stmt, Expression, Param, Block, FuncDecl, TypeAnn, Arrow, Throw } from '@tsclang/ast';
 import { emitThrowsResultTypedef } from '../types/result.js';
 
 export interface IterMethod { body?: { body?: Stmt[]; stmts?: Stmt[] } | null; }
@@ -256,7 +256,14 @@ export function _emitSpawnBlock(ctx: CodeGenContext, varName: string | null, bod
     if (hasThrows && throwsTypeName) {
       for (const s of bodyStmts) {
         if (s.kind === 'Throw') {
-          const errC = ctx.exprToC(s.value);
+          // pre-only: temp decls stay with this statement. No post-cleanups —
+          // ownership of heap-string temps moves into env->result (struct
+          // copy, no retain); a release would dangle the payload.
+          // NOTE: no `return` after the store and no free(env) on the throw
+          // path yet — WRONG-SEM + env leak tracked separately in #354.
+          const pre: string[] = [];
+          const errC = ctx._selfE((s as Throw).value, { pre });
+          for (const l of pre) fnLines.push('    ' + l);
           fnLines.push(`    env->result = (${resultType}){.ok = false, .error = ${errC}};`);
         } else {
           const sl: string[] = [];

@@ -11,6 +11,7 @@ static void fail_poll(fail_state *self) {
     switch (self->_state) {
         case 0:
             tsc_string_retain(self->path);
+            String _arg_0 = tsc_string_concat(STR_LIT("cannot open: "), self->path);
             self->_result = (Result_void_AppError){.ok = false, .error = AppError_new(_arg_0)};
             goto _cleanup;
         _cleanup:
@@ -27,6 +28,7 @@ static void relay_poll(relay_state *self) {
         case 0:
             tsc_string_retain(self->path);
             self->_await_0 = (fail_state){0};
+            self->_await_0.path = self->path;
             self->_state = 1;
             /* fall through */
         case 1:
@@ -34,9 +36,9 @@ static void relay_poll(relay_state *self) {
             if (!self->_await_0._done) return;
             if (!self->_await_0._result.ok) {
                 AppError e = self->_await_0._result.error;
-                tsc_out_string(e.message);
+                tsc_out_string(e._base.message);
                 tsc_out_ch('\n');
-                tsc_string_release(_arg_0);
+                String _arg_1 = tsc_string_concat(STR_LIT("second: "), self->path);
                 self->_result = (Result_void_AppError){.ok = false, .error = AppError_new(_arg_1)};
                 goto _cleanup;
             }
@@ -61,6 +63,7 @@ case_1:
         case 1:
             if (!(i < 3)) { goto for_1_end; }
             self->_await_0 = (relay_state){0};
+            self->_await_0.path = STR_LIT("a.txt");
             self->_state = 2;
             /* fall through */
         case 2:
@@ -68,9 +71,8 @@ case_1:
             if (!self->_await_0._done) return;
             if (!self->_await_0._result.ok) {
                 AppError e = self->_await_0._result.error;
-                tsc_out_string(e.message);
+                tsc_out_string(e._base.message);
                 tsc_out_ch('\n');
-                tsc_string_release(_arg_1);
                 self->_done = true;
                 return;
             }

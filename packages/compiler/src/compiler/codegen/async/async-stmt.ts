@@ -7,6 +7,36 @@ import { _awaitItemCallName } from './helpers.js';
 
 interface AsyncSub { stateType: string; pollFn: string; resultCType?: string | null; }
 
+// Copy call arguments into the callee's state frame — user async fns take no
+// C parameters in their poll fn; params live as struct fields. Without this
+// the callee polls a zero-filled frame and never sees the caller's values.
+function copyAwaitArgs(ctx: CodeGenContext, ai: { kind: string; name?: string | null; args?: Argument[] }, lines: string[], I: string, awaitIdx: number) {
+    if (ai.kind !== 'async' || !ai.name || !ai.args?.length) return;
+    const sub = ctx._asyncFuncs.get(ai.name);
+    const params = (sub as { params?: { name?: string }[] } | undefined)?.params;
+    if (!params?.length) return;
+    for (let k = 0; k < params.length && k < ai.args.length; k++) {
+        const p = params[k];
+        const a = ai.args[k];
+        if (!a?.expr || !p?.name) continue;
+        // pre-only: the assignment moves ownership into the state field.
+        // Post-cleanups (temp release) would leave a dangling pointer in the
+        // frame — the field copy does not retain. Leaks stay for scope-exit
+        // refactor (#354), matching the sync throw emission which inlines
+        // the temp into the initializer without releasing either.
+        const pre: string[] = [];
+        const argC = ctx._selfE(a.expr, { pre });
+        for (const l of pre) lines.push(I + l);
+        lines.push(`${I}self->_await_${awaitIdx}.${p.name} = ${argC};`);
+    }
+}
+
+// Same, for a Promise.all/allSettled/race/any item expression
+function copyAwaitItemArgs(ctx: CodeGenContext, itemExpr: Expression | null | undefined, lines: string[], I: string, awaitIdx: number) {
+    if (itemExpr?.kind !== 'Call' || itemExpr.callee?.kind !== 'Ident') return;
+    copyAwaitArgs(ctx, { kind: 'async', name: itemExpr.callee.name, args: itemExpr.args }, lines, I, awaitIdx);
+}
+
 export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], actx: AsyncEmitCtx, I: string) {
     if (!s) return;
 
@@ -44,7 +74,9 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           const callName = _awaitItemCallName(item?.expr);
           const sub = callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) : null;
           if (sub) {
-            lines.push(`${I}self->_await_${actx.awaitIdx++} = (${sub.stateType}){0};`);
+            const idx = actx.awaitIdx++;
+            lines.push(`${I}self->_await_${idx} = (${sub.stateType}){0};`);
+            copyAwaitItemArgs(ctx, item?.expr, lines, I, idx);
             doneConds.push({ idx: baseIdx + doneConds.length, sub });
           }
         }
@@ -113,6 +145,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         ctx._emitAsyncTransition(lines, actx, I);
       } else {
         lines.push(`${I}self->_await_${awaitIdx} = (${ai.stateType}){0};`);
+        copyAwaitArgs(ctx, ai, lines, I, awaitIdx);
         ctx._emitAsyncTransition(lines, actx, I);
       }
       lines.push(`${I}${ai.pollFn}(&self->_await_${awaitIdx});`);
@@ -159,7 +192,11 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         const callName = _awaitItemCallName(ai!.items![j]?.expr);
         const sub = callName && ctx._asyncFuncs?.has(callName)
           ? ctx._asyncFuncs.get(callName) : null;
-        if (sub) lines.push(`${I}self->_await_${actx.awaitIdx++} = (${sub.stateType}){0};`);
+        if (sub) {
+          const idx = actx.awaitIdx++;
+          lines.push(`${I}self->_await_${idx} = (${sub.stateType}){0};`);
+          copyAwaitItemArgs(ctx, ai!.items![j]?.expr, lines, I, idx);
+        }
       }
       ctx._emitAsyncTransition(lines, actx, I);
 
@@ -232,7 +269,12 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         for (const item of ai!.items!) {
           const callName = _awaitItemCallName(item?.expr);
           const sub = callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) : null;
-          if (sub) { lines.push(`${I}self->_await_${actx.awaitIdx++} = (${sub.stateType}){0};`); subItems.push({ idx: baseIdx + subItems.length, sub }); }
+          if (sub) {
+            const idx = actx.awaitIdx++;
+            lines.push(`${I}self->_await_${idx} = (${sub.stateType}){0};`);
+            copyAwaitItemArgs(ctx, item?.expr, lines, I, idx);
+            subItems.push({ idx: baseIdx + subItems.length, sub });
+          }
         }
         ctx._emitAsyncTransition(lines, actx, I);
         const notDone: string[] = [];
@@ -268,6 +310,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         lines.push(`${I}self->_await_${awaitIdx} = ${ai.initFn}(${callArgs.join(', ')});`);
       } else {
         lines.push(`${I}self->_await_${awaitIdx} = (${ai.stateType}){0};`);
+        copyAwaitArgs(ctx, ai, lines, I, awaitIdx);
       }
       ctx._emitAsyncTransition(lines, actx, I);
       lines.push(`${I}${ai.pollFn}(&self->_await_${awaitIdx});`);
@@ -290,8 +333,9 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           throw ctx.errorCode('E111', catchClause);
         }
         lines.push(`${I}if (!self->_await_${lastAwaitIdx}._result.ok) {`);
+        let pct: string | null = null;
         if (param) {
-          const pct = catchClause.typeAnn ? ctx.resolveType(catchClause.typeAnn) : 'void *';
+          pct = catchClause.typeAnn ? ctx.resolveType(catchClause.typeAnn) : 'void *';
           const bodyStr = JSON.stringify(catchBody);
           const paramUsed = bodyStr.includes(`"name":"${param}"`);
           if (paramUsed) {
@@ -300,7 +344,13 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
             lines.push(`${I}    (void)self->_await_${lastAwaitIdx}._result.error;`);
           }
         }
+        // Define the catch param in scope so member access on it (e.message)
+        // resolves through the Ident route (inherited `._base` fix), not as a
+        // bare unknown symbol.
+        ctx.pushScope();
+        if (param && pct) ctx.define(param, { ctype: pct });
         for (const cs of catchBody?.body || []) ctx._emitAsyncRegStmt(cs, lines, I + '    ');
+        ctx.popScope();
         const catchEndsControl = (catchBody?.body || []).some((cs: Stmt) => cs.kind === 'Return' || cs.kind === 'Break' || cs.kind === 'Throw');
         if (!catchEndsControl) {
           if (ctx._selfCtx!.hasCleanup) {
@@ -369,7 +419,13 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
 
     // ── throw (in async throws function) ──
     if (s.kind === 'Throw' && ctx._selfCtx?.hasThrows) {
-      lines.push(`${I}self->_result = (${ctx._selfCtx.resultCType}){.ok = false, .error = ${ctx._selfE(s.value)}};`);
+      // pre-only: ownership of heap-string temps moves into self->_result
+      // (struct copy, no retain) — a release here would free the payload the
+      // caller is about to read. Leak stays for scope-exit refactor (#354).
+      const pre: string[] = [];
+      const errC = ctx._selfE(s.value, { pre });
+      for (const l of pre) lines.push(I + l);
+      lines.push(`${I}self->_result = (${ctx._selfCtx.resultCType}){.ok = false, .error = ${errC}};`);
       if (ctx._selfCtx!.hasCleanup) {
         lines.push(`${I}goto _cleanup;`);
       } else {
@@ -384,10 +440,13 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
     if (s.kind === 'Return') {
       const retCtx = ctx._selfCtx;
       if (s.value) {
+        const pre: string[] = [];
+        const valC = ctx._selfE(s.value, { pre });
+        for (const l of pre) lines.push(I + l);
         if (retCtx?.hasThrows) {
-          lines.push(`${I}self->_result = (${retCtx.resultCType}){.ok = true, .value = ${ctx._selfE(s.value)}};`);
+          lines.push(`${I}self->_result = (${retCtx.resultCType}){.ok = true, .value = ${valC}};`);
         } else {
-          lines.push(`${I}self->_result = ${ctx._selfE(s.value)};`);
+          lines.push(`${I}self->_result = ${valC};`);
         }
       } else if (retCtx?.hasThrows) {
         lines.push(`${I}self->_result = (${retCtx.resultCType}){.ok = true};`);
@@ -460,10 +519,13 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
     } else if (stmt.kind === 'Return') {
       const sctx = ctx._selfCtx;
       if (stmt.value) {
+        const pre: string[] = [];
+        const valC = ctx._selfE(stmt.value, { pre });
+        for (const l of pre) lines.push(I + l);
         if (sctx?.hasThrows) {
-          lines.push(`${I}self->_result = (${sctx.resultCType}){.ok = true, .value = ${ctx._selfE(stmt.value)}};`);
+          lines.push(`${I}self->_result = (${sctx.resultCType}){.ok = true, .value = ${valC}};`);
         } else {
-          lines.push(`${I}self->_result = ${ctx._selfE(stmt.value)};`);
+          lines.push(`${I}self->_result = ${valC};`);
         }
       } else if (sctx?.hasThrows) {
         lines.push(`${I}self->_result = (${sctx.resultCType}){.ok = true};`);
@@ -477,7 +539,10 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
     } else if (stmt.kind === 'Throw') {
       const sctx = ctx._selfCtx;
       if (sctx?.hasThrows) {
-        lines.push(`${I}self->_result = (${sctx.resultCType}){.ok = false, .error = ${ctx._selfE(stmt.value)}};`);
+        const pre: string[] = [];
+        const errC = ctx._selfE(stmt.value, { pre });
+        for (const l of pre) lines.push(I + l);
+        lines.push(`${I}self->_result = (${sctx.resultCType}){.ok = false, .error = ${errC}};`);
         if (sctx.hasCleanup) {
           lines.push(`${I}goto _cleanup;`);
         } else {
@@ -583,10 +648,18 @@ export function _emitAsyncSwitch(ctx: CodeGenContext, node: Switch, lines: strin
     }
 }
 
-  // Evaluate an expression with the current _selfCtx substitution
-export function _selfE(ctx: CodeGenContext, expr: Expression | null | undefined) {
+  // Evaluate an expression with the current _selfCtx substitution.
+  // exprToC may register temporaries: pre-lines (String _arg_N declarations
+  // from argsToC) and post-stmt releases. Without isolation the declarations
+  // are lost entirely (`_arg_0` undeclared) and the releases leak into the
+  // next visitStmt flush of an unrelated statement. Collect both via `out`.
+export function _selfE(ctx: CodeGenContext, expr: Expression | null | undefined, out?: { pre?: string[]; post?: string[] }) {
     if (!expr) return '0';
-    const r = ctx.exprToC(expr, [], 0);
+    const savedCleanups = ctx._postStmtCleanups;
+    ctx._postStmtCleanups = [];
+    const r = ctx.exprToC(expr, out?.pre ?? [], 0);
+    if (out?.post && ctx._postStmtCleanups.length) out.post.push(...ctx._postStmtCleanups);
+    ctx._postStmtCleanups = savedCleanups;
     return r;
 }
 

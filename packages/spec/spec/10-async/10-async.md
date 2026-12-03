@@ -374,6 +374,26 @@ async function bad2(): void {
 }
 ```
 
+### Позиции await и передача аргументов
+
+`await` допустим в любой позиции выражения, не только в топ-позиции стейтмента.
+Компилятор поднимает вложенный `await` в отдельную temp-декларацию перед
+использующим стейтментом (как Rust поднимает `.await` в отдельный стейтмент):
+
+```typescript
+async function main(): void {
+    console.log(await processItem(21));   // поднимается:
+    // const _aw_0 = await processItem(21);
+    // console.log(_aw_0);
+}
+```
+
+Аргументы await-вызова копируются в state-фрейм callee до первого poll
+(`self->_await_N.<param> = <arg>`): poll-функция пользовательского async не
+имеет C-параметров — параметры живут полями стейта, и без копирования callee
+опрашивал бы нулевой фрейм. Подъём и копирование — деталь кодегена, исходный
+TSC не меняется.
+
 ### Await ввода-вывода (std/io) — poll-семантика
 
 `await` над std/io (`readLine`, `readAll`, `writeAll`, `write`, `pipe`) использует

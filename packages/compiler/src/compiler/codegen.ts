@@ -1934,7 +1934,7 @@ class Context {
   _emitAsyncStmt(s: Stmt, lines: string[], actx: Parameters<typeof asyncFns._emitAsyncStmt>[3], I: string) { return asyncFns._emitAsyncStmt(this, s, lines, actx, I); }
   _emitAsyncRegStmt(stmt: Stmt, lines: string[], I: string) { return asyncFns._emitAsyncRegStmt(this, stmt, lines, I); }
   _emitAsyncSwitch(node: Switch, lines: string[], actx: Parameters<typeof asyncFns._emitAsyncSwitch>[3], I: string) { return asyncFns._emitAsyncSwitch(this, node, lines, actx, I); }
-  _selfE(expr: Expression | null | undefined) { return asyncFns._selfE(this, expr); }
+  _selfE(expr: Expression | null | undefined, out?: { pre?: string[]; post?: string[] }) { return asyncFns._selfE(this, expr, out); }
   emitGeneratorFunc(node: FuncDecl) { return asyncFns.emitGeneratorFunc(this, node); }
   _buildGenNext(body: Block | null, yieldType: string, resultType: string, hasThrows: boolean, resultCt: string | null) { return asyncFns._buildGenNext(this, body, yieldType, resultType, hasThrows, resultCt); }
   _emitGenStmtList(stmts: Parameters<typeof asyncFns._emitGenStmtList>[1], lines: string[], gctx: Parameters<typeof asyncFns._emitGenStmtList>[3], I: string, yieldType: string, resultType: string, hasThrows: boolean, resultCt: string | null, zeroVal: string) { return asyncFns._emitGenStmtList(this, stmts, lines, gctx, I, yieldType, resultType, hasThrows, resultCt, zeroVal); }

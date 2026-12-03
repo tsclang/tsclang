@@ -12,6 +12,7 @@ static AppError AppError_new(String msg) {
 
 static void *_spawn_0_fn(void *_arg) {
     _spawn_0_env *env = (_spawn_0_env *)_arg;
+    String _arg_0 = tsc_string_concat(STR_LIT("worker failed: "), STR_LIT("disk"));
     env->result = (Result_void_AppError){.ok = false, .error = AppError_new(_arg_0)};
     return NULL;
 }
@@ -32,7 +33,6 @@ static void main_poll(main_state *self) {
             if (!tsc_thread_done(self->_t_0)) return;
             tsc_thread_join(self->_t_0);
             tsc_out_str("joined\n");
-            tsc_string_release(_arg_0);
             self->_done = true;
             return;
     }
