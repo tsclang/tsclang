@@ -29,6 +29,7 @@ int main(void) {
             AppError e = _res_0.error;
             tsc_out_string(e._base.message);
             tsc_out_ch('\n');
+            Result_void_AppError_free(&_res_0);
             break;
         }
         Result_void_AppError_free(&_res_0);

@@ -29,6 +29,7 @@ int main(void) {
             tsc_out_ch('\n');
         }
         Result_string_AppError_free(&_res_0);
+        if (_res_0.ok) { tsc_string_release(_res_0.value); }
     }
     (void)printf("after=%u\n", (unsigned)tsc_debug_live_strings());
     return 0;

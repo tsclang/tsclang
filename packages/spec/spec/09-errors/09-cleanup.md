@@ -38,11 +38,22 @@ static void Result_void_AppError_free(Result_void_AppError *r) {
 Правила эмиссии:
 
 - Вызов — **один**, после закрывающей `}` try/catch: `Result_void_AppError_free(&_res_0);`. Дискриминант проверяется внутри — happy path ничего не платит.
-- **Ранние выходы из catch-арма** (`return`, `throw`, `break`) уносят владение с собой: они выполняются до вызова free, а финальный поглотитель ошибки наверху делает release. `throw e` (rethrow пойманного параметра) переносит единственную ссылку — наверху её и release'ят.
+- **Ранние выходы из catch-арма** (`return`, `break`, `continue`, `throw new`) не покидают слот живым: перед выходом компилятор emit'ит `Result_..._free(&_res_N)` для всех живых try/catch-слотов (в порядке обратном вложенности). Free tag-aware — выход по happy-path (в catch-арм не заходили) платит только проверку дискриминанта. Если выход уносит владение ошибкой с собой — см. ниже.
 - `TscError` (не-классовый throw) — inline `tsc_string_release(r->error.message);`.
 - Throws-классы — через каскад `X_free`. Класс без собственных string-полей всё равно получает `X_free`: встроенный `TscError _base` владеет `message`.
 - Multi-throw (`throws A | B`) — `switch (r->error.tag)` по слотам `_0`/`_1` юниона `_ErrUnion_`.
-- Value-слот в этой итерации не освобождается: извлечение `value` в try/catch — копия без retain (String) — release не требуется.
+- Value-слот: извлечение `value` через присваивание (`v = res.value`) — перенос владения в assign-pose (`if (res.ok) { release старой; v = res.value; }`). Если Result-значение **отброшено** (void-стейтмент без присваивания), при ok генерируется release value-части (`tsc_string_release` / `tsc_array_free_<T>` / `X_free`).
+
+**Владение на ранних выходах из catch-арма (#350):**
+
+| Выход | Владение ошибкой | Генерация |
+|---|---|---|
+| `return <не-e>` / `break` / `continue` | arm не уносит ошибку | `Result_..._free(&_res_N)` перед выходом — ошибка уничтожается здесь |
+| `return e` / `return e.message` | переносится в возвращаемое значение | free **не** emit'ится: единственная ссылка уезжает наверх, там её и release'ят (string-члены — после `tsc_string_retain` в return-позе) |
+| `throw new E(...)` | заменяется новой | новая ошибка материализуется в темп `_thrown_N` **до** frees (аргументы конструктора могут заимствовать у вытесняемой), затем frees, затем error-path с темпом |
+| `throw e` / `throw wrapErr(e)` (Ident/Call) | переносится вверх | free не emit'ится — консервативный перенос единственной ссылки |
+
+**try/finally без catch (#350):** finally выполняется первым, затем ошибка **пробрасывается**: в throws-функции `_result = <обёрнутая ошибка>; goto cleanup;`, в обычной — `return <обёрнутая>;`. `try/finally` без catch в функции без `throws` — compile error E415 («try without catch propagates its error: fn must declare 'throws'»). Молчаливое поглощение (`if (!res.ok) { }`) не генерируется.
 
 Desktop-рантайм даёт `tsc_debug_live_strings()` — счётчик живых heap-строк (инкремент в `tsc_string_make` при capacity > 0, декремент при последнем release). Тесты ARC-баланса печатают его до/после и требуют `0` (см. cases/09-errors/cleanup/).
 

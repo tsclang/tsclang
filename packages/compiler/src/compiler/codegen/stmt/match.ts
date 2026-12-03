@@ -195,6 +195,84 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
     const catches = node.catches ?? [];
     const isUnionError = (calleeSym?._resultErrTypes?.length ?? 0) > 1;
 
+    // The slot destructor, computed up front so the scope-exit machinery can
+    // reference it while the arms are being emitted (#354): early exits out
+    // of a catch arm flush live slots before leaving. Tag-checked free: the
+    // happy path pays only the discriminant test (spec 09-cleanup: Result +
+    // ARC — free always checks the tag)
+    const errTypes = (calleeSym?._resultErrTypes ?? []) as string[];
+    const freeFn = errTypes.length > 0
+      ? ensureResultFree(ctx, {
+          resultType,
+          valCType: isResultVoid ? null : (calleeSym?._resultValueType ?? 'int'),
+          errCTypes: errTypes,
+          errKey: calleeSym?._resultErrKey ?? errTypes.join('_'),
+        })
+      : null;
+
+    if (catches.length === 0) {
+      // try without catch: nothing may swallow the error (TS: it propagates).
+      // finally runs first, then the wrapped error leaves through the
+      // function's normal propagation path (#354 — was: empty `if (!ok) {}`
+      // silently destroying the payload and reporting success)
+      if (node.finally) {
+        ctx._inFinallyBlock = true;
+        ctx.visitBlock(node.finally, lines, depth);
+        ctx._inFinallyBlock = false;
+      }
+      const tc0 = ctx._throwsCtx;
+      if (!tc0) {
+        throw ctx.errorCode('E415', node, { detail: `TypeError: try without catch propagates its error: '${ctx.currentFuncName ?? '<function>'}' must declare 'throws'` });
+      }
+      const callIdx = tryStmts.indexOf(callStmt);
+      const restStmts = tryStmts.slice(callIdx + 1);
+      if (restStmts.length > 0 || assignExpr) {
+        p(`if (${resName}.ok) {`);
+        if (assignExpr) {
+          if (ctx.inferType(assignExpr.left) === 'String') {
+            lines.push(`${II}tsc_string_release(${varName});`);
+          }
+          lines.push(`${II}${varName} = ${resName}.value;`);
+        } else {
+          const valType = calleeSym?._resultValueType ?? 'int32_t';
+          const qualifier = (varKind === 'const' && valType !== 'String') ? 'const ' : '';
+          lines.push(`${II}${qualifier}${valType} ${varName} = ${resName}.value;`);
+        }
+        ctx.pushScope();
+        if (!assignExpr) ctx.define(varName!, { ctype: calleeSym?._resultValueType ?? 'int32_t', varKind });
+        for (const s of restStmts) ctx.visitStmt(s, lines, depth + 1);
+        ctx.popScope();
+        p('}');
+      }
+      const wrapped0 = ctx._wrapErrForCaller(tc0, `${resName}.error`, calleeSym);
+      p(`if (!${resName}.ok) {`);
+      ctx._emitFuncCleanup(lines, I + '    ');
+      if (ctx._usesGotoCleanup) {
+        p(`    _result = (${tc0.resultType}){.ok = false, .error = ${wrapped0}};`);
+        p(`    goto cleanup;`);
+      } else {
+        p(`    return (${tc0.resultType}){.ok = false, .error = ${wrapped0}};`);
+      }
+      p(`}`);
+      if (freeFn) p(`${freeFn}(&${resName});`);
+      const rel0 = !isResultVoid && isVoidCall && calleeSym?._resultValueType
+        ? droppedValueRelease(ctx, calleeSym._resultValueType, `${resName}.value`)
+        : null;
+      if (rel0) p(`if (${resName}.ok) { ${rel0} }`);
+      return;
+    }
+
+    // Live-slot registration: while the arms below are emitted, this Result
+    // owns an error nobody has transferred yet. Early exits out of a catch
+    // arm (break/continue/return/throw-new) release it via
+    // _emitLiveSlotFrees; a rethrow (`throw e`) deliberately skips the free —
+    // ownership moves into the propagated error (#354)
+    if (freeFn) ctx._resultSlotStack.push({
+      res: resName,
+      freeFn,
+      catchParams: catches.map((c) => c.param).filter((pn): pn is string => !!pn),
+    });
+
     if (isVoidCall || isResultVoid) {
       // Simple: if (!ok) { catch }
       p(`if (!${resName}.ok) {`);
@@ -238,19 +316,20 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
       }
     }
 
-    // Release the caught/ignored error payload once the arms are done: the
-    // free checks the ok discriminant internally, so the happy path pays
-    // nothing (spec 09-cleanup: Result + ARC — free always checks the tag)
-    const errTypes = (calleeSym?._resultErrTypes ?? []) as string[];
-    if (errTypes.length > 0) {
-      const freeFn = ensureResultFree(ctx, {
-        resultType,
-        valCType: isResultVoid ? null : (calleeSym?._resultValueType ?? 'int'),
-        errCTypes: errTypes,
-        errKey: calleeSym?._resultErrKey ?? errTypes.join('_'),
-      });
-      if (freeFn) p(`${freeFn}(&${resName});`);
+    // Release the caught/ignored error payload once the arms are done (and
+    // take the slot out of the live set: any exit past this point has either
+    // consumed the error or moved its ownership)
+    if (freeFn) {
+      p(`${freeFn}(&${resName});`);
+      ctx._resultSlotStack.pop();
     }
+
+    // Happy-path value dropped by the statement pose: nobody moved the value
+    // arm, so the slot was its only owner — release it (#354)
+    const rel = !isResultVoid && isVoidCall && calleeSym?._resultValueType
+      ? droppedValueRelease(ctx, calleeSym._resultValueType, `${resName}.value`)
+      : null;
+    if (rel) p(`if (${resName}.ok) { ${rel} }`);
 
     // Finally block (always emitted, never inside if)
     if (node.finally) {
@@ -258,6 +337,21 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
       ctx.visitBlock(node.finally, lines, depth);
       ctx._inFinallyBlock = false;
     }
+}
+
+// Owned-value release expression for a dropped Result value arm (scope-exit
+// #354): String/Array/class values own heap, primitives own nothing. Used
+// when the statement pose discards the value — Result_free only handles the
+// error arm by design.
+function droppedValueRelease(ctx: CodeGenContext, ctype: string, cExpr: string): string | null {
+  if (ctype === 'String') return `tsc_string_release(${cExpr});`;
+  const m = /^Array_(\w+)$/.exec(ctype);
+  if (m) return `tsc_array_free_${m[1]}(&${cExpr});`;
+  if (ctx.classes.has(ctype)) {
+    ctx._ensureClassFree(ctype);
+    if (ctx.classes.get(ctype)?._classFreeFn) return `${ctype}_free(&${cExpr});`;
+  }
+  return null;
 }
 
 export function _emitCatchBodies(ctx: CodeGenContext, catches: CatchClause[], resName: string, calleeSym: SymbolInfo | null, lines: string[], depth: number) {

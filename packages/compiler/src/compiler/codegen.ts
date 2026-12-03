@@ -423,6 +423,12 @@ class Context {
   _usesGotoCleanup!: boolean;
   _throwsOwnedVars!: string[];
   _gotoCleanupPreDecls!: Map<string, string> | null;
+  // Scope-exit (#354): live try/catch Result slots. Pushed by
+  // _emitTryCatchResult before the arms are emitted, popped after its single
+  // Result_free. Every early exit out of an arm (break/continue/return/
+  // throw-new) flushes these first — the free is tag-checked, so a happy-path
+  // exit pays only the discriminant test.
+  _resultSlotStack!: { res: string; freeFn: string; catchParams: string[] }[];
   _loopDepth!: number;
   _loopCleanupStack!: string[][];
   _loopBodyCleanups!: string[] | null;
@@ -745,6 +751,7 @@ class Context {
     this._usesGotoCleanup = false;
     this._throwsOwnedVars = [];
     this._gotoCleanupPreDecls = null;
+    this._resultSlotStack = [];
 
     // Loop depth: loop-local owned vars use _loopCleanupStack
     this._loopDepth = 0;
@@ -1498,6 +1505,24 @@ class Context {
     if (!this._loopBodyCleanups?.length) return;
     for (let i = this._loopBodyCleanups.length - 1; i >= 0; i--) {
       lines.push(`${indent}${this._loopBodyCleanups[i]};`);
+    }
+  }
+
+  // Scope-exit (#354): release every live try/catch Result slot, innermost
+  // first. Called by early exits out of a catch arm (break/continue/return)
+  // and by throw-new (the displaced error must not leak). Tag-checked free:
+  // on a happy-path exit this is a no-op beyond the discriminant test.
+  // borrowExpr: an exit expression that references a slot's catch param
+  // (`return e` / `return e.message`) borrows that slot's payload — its
+  // slot is skipped so the borrow stays live (full transfer tracking is a
+  // later #354 phase; today this is the conservative non-dangling choice).
+  _emitLiveSlotFrees(lines: string[], I: string, borrowExpr?: unknown) {
+    if (!this._resultSlotStack.length) return;
+    const src = borrowExpr ? JSON.stringify(borrowExpr) : null;
+    for (let i = this._resultSlotStack.length - 1; i >= 0; i--) {
+      const sl = this._resultSlotStack[i];
+      if (src && sl.catchParams.some((pn) => src.includes(`"name":"${pn}"`))) continue;
+      lines.push(`${I}${sl.freeFn}(&${sl.res});`);
     }
   }
 

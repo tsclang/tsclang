@@ -270,13 +270,14 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           } else {
             p(`_result = (${tc.resultType}){.ok = true};`);
           }
+          ctx._emitLiveSlotFrees(lines, I, node.value);
           ctx._flushPostStmtCleanups(lines);
           ctx._emitFuncCleanup(lines, I);
           p(`goto cleanup;`);
           ctx._expectedType = _prevET_ret;
           break;
         }
-        if (ctx._hasPendingCleanups() && node.value) {
+        if ((ctx._hasPendingCleanups() || ctx._resultSlotStack.length > 0) && node.value) {
           // Evaluate return value before cleanup to avoid use-after-free of owned vars
           ctx._inReturnContext = true;
           const retC = _wrapUnknownReturn(ctx.exprToC(node.value, lines, depth), node.value);
@@ -288,6 +289,7 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             ctx._markPoolVarMoved(node.value);
             // Remaining scope cleanups must run BEFORE the return — after it
             // they would be dead code and the owned values would leak
+            ctx._emitLiveSlotFrees(lines, I, node.value);
             ctx._emitFuncCleanup(lines, I);
             if (ctx._throwsCtx) {
               p(`return (${ctx._throwsCtx.resultType}){.ok = true, .value = ${retC}};`);
@@ -297,17 +299,34 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           } else {
             ctx._emitRetainIfNeeded(retC, node.value, p);
             ctx._markPoolVarMoved(node.value);
-            const tmpName = `_ret_${ctx.tempCount++}`;
-            p(`${retType} ${tmpName} = ${retC};`);
-            ctx._flushPostStmtCleanups(lines);
-            ctx._emitFuncCleanup(lines, I);
-            if (ctx._throwsCtx) {
-              p(`return (${ctx._throwsCtx.resultType}){.ok = true, .value = ${tmpName}};`);
+            if (ctx._hasPendingCleanups()) {
+              // Owned vars die in the cleanups below: the return expression must
+              // be materialized into a temp first or it would read freed memory
+              const tmpName = `_ret_${ctx.tempCount++}`;
+              p(`${retType} ${tmpName} = ${retC};`);
+              ctx._emitLiveSlotFrees(lines, I, node.value);
+              ctx._flushPostStmtCleanups(lines);
+              ctx._emitFuncCleanup(lines, I);
+              if (ctx._throwsCtx) {
+                p(`return (${ctx._throwsCtx.resultType}){.ok = true, .value = ${tmpName}};`);
+              } else {
+                p(`return ${tmpName};`);
+              }
             } else {
-              p(`return ${tmpName};`);
+              // Only live Result slots forced the pending path: their frees are
+              // safe after the expression (borrowed catch params are skipped),
+              // so emit `free; return expr;` without a temp
+              ctx._emitLiveSlotFrees(lines, I, node.value);
+              ctx._emitFuncCleanup(lines, I);
+              if (ctx._throwsCtx) {
+                p(`return (${ctx._throwsCtx.resultType}){.ok = true, .value = ${retC}};`);
+              } else {
+                p(`return ${retC};`);
+              }
             }
           }
         } else {
+          ctx._emitLiveSlotFrees(lines, I, node.value);
           ctx._emitFuncCleanup(lines, I);
           if (ctx._throwsCtx) {
             const tc = ctx._throwsCtx;
@@ -1214,22 +1233,26 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
 
       case 'Break':
         if (node.label) {
+          ctx._emitLiveSlotFrees(lines, I);
           ctx._emitAllLoopCleanups(lines, I);
           p(`goto ${node.label}_break;`);
         } else if (ctx._asyncBreakStack?.length) {
           p(`goto ${ctx._asyncBreakStack[ctx._asyncBreakStack.length - 1]};`);
         } else {
+          ctx._emitLiveSlotFrees(lines, I);
           ctx._emitLoopBodyCleanups(lines, I);
           p('break;');
         }
         break;
       case 'Continue':
         if (node.label) {
+          ctx._emitLiveSlotFrees(lines, I);
           ctx._emitAllLoopCleanups(lines, I);
           p(`goto ${node.label}_continue;`);
         } else if (ctx._asyncContinueStack?.length) {
           p(`goto ${ctx._asyncContinueStack[ctx._asyncContinueStack.length - 1]};`);
         } else {
+          ctx._emitLiveSlotFrees(lines, I);
           ctx._emitLoopBodyCleanups(lines, I);
           p('continue;');
         }
@@ -1307,7 +1330,35 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             const msgArg = val.args?.[0];
             const msgC = msgArg ? ctx.exprToC(msgArg.expr ?? msgArg, lines, depth) : 'STR_LIT("")';
             const errCtor = errClass === 'TscError' ? `(TscError){ .message = ${msgC} }` : `${errClass}_new(${msgC})`;
-            if (tc.throwsNames.length === 1) {
+            // Materialize the new error into a temp when live Result slots
+            // are around: the ctor args may borrow from the caught error
+            // being displaced, so the slot release must come after the ctor
+            // call (#354). Without slots the emission stays byte-identical.
+            const liveSlots = ctx._resultSlotStack.length > 0;
+            const errVar = liveSlots ? `_thrown_${ctx.tempCount++}` : null;
+            if (liveSlots && tc.throwsNames.length === 1) {
+              p(`${errClass} ${errVar} = ${errCtor};`);
+              ctx._emitLiveSlotFrees(lines, I);
+              ctx._emitFuncCleanup(lines, I);
+              if (ctx._usesGotoCleanup) {
+                p(`_result = (${tc.resultType}){.ok = false, .error = ${errVar}};`);
+                p(`goto cleanup;`);
+              } else {
+                p(`return (${tc.resultType}){.ok = false, .error = ${errVar}};`);
+              }
+            } else if (liveSlots) {
+              const idx = tc.throwsNames.indexOf(errClass);
+              const errUnionName = `_ErrUnion_${tc.errKey}`;
+              p(`${errUnionName} ${errVar} = {.tag = _Err_${errClass}, ._${idx} = ${errCtor}};`);
+              ctx._emitLiveSlotFrees(lines, I);
+              ctx._emitFuncCleanup(lines, I);
+              if (ctx._usesGotoCleanup) {
+                p(`_result = (${tc.resultType}){.ok = false, .error = ${errVar}};`);
+                p(`goto cleanup;`);
+              } else {
+                p(`return (${tc.resultType}){.ok = false, .error = ${errVar}};`);
+              }
+            } else if (tc.throwsNames.length === 1) {
               if (ctx._usesGotoCleanup) {
                 ctx._emitFuncCleanup(lines, I);
                 p(`_result = (${tc.resultType}){.ok = false, .error = ${errCtor}};`);

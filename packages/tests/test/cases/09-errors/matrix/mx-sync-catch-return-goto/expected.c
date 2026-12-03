@@ -28,6 +28,7 @@ bool consume_string(String tag) {
         AppError e = _res_1.error;
         tsc_out_string(e._base.message);
         tsc_out_ch('\n');
+        Result_void_AppError_free(&_res_1);
         return true;
     }
     Result_void_AppError_free(&_res_1);

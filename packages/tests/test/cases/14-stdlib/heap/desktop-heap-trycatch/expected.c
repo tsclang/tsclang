@@ -30,6 +30,7 @@ int32_t _tsc_main(void) {
     Result_void_TscError _res_1 = make_bool(true);
     if (!_res_1.ok) {
         (void)_res_1.error;
+        Result_void_TscError_free(&_res_1);
         return 1;
     }
     Result_void_TscError_free(&_res_1);

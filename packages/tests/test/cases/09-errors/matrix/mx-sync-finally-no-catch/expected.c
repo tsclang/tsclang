@@ -22,10 +22,11 @@ static void Result_void_AppError_free(Result_void_AppError *r) {
 
 Result_void_AppError relay_string(String path) {
     Result_void_AppError _res_0 = fail_string(path);
+    tsc_out_str("cleanup\n");
     if (!_res_0.ok) {
+        return (Result_void_AppError){.ok = false, .error = _res_0.error};
     }
     Result_void_AppError_free(&_res_0);
-    tsc_out_str("cleanup\n");
     return (Result_void_AppError){.ok = true};
 }
 
