@@ -1,11 +1,7 @@
 #include "runtime.h"
 
 typedef struct { TscError _base; } FileError;
-static FileError FileError_new(String msg) { FileError s = {0}; s._base.message = msg; return s; }
-
 typedef struct { TscError _base; } NetError;
-static NetError NetError_new(String msg) { NetError s = {0}; s._base.message = msg; return s; }
-
 typedef enum { _Err_FileError = 0, _Err_NetError = 1 } _ErrTag_FileError_NetError;
 typedef struct {
     _ErrTag_FileError_NetError tag;
@@ -16,6 +12,18 @@ typedef struct {
     bool ok;
     union { int _dummy; _ErrUnion_FileError_NetError error; };
 } Result_void_FileError_NetError;
+
+static FileError FileError_new(String msg) {
+    FileError self = {0};
+    self._base.message = msg;
+    return self;
+}
+
+static NetError NetError_new(String msg) {
+    NetError self = {0};
+    self._base.message = msg;
+    return self;
+}
 
 Result_void_FileError_NetError failF_string(String path) {
     _ErrUnion_FileError_NetError _err = {.tag = _Err_FileError, ._0 = FileError_new(tsc_string_concat(STR_LIT("f: "), path))};

@@ -1,10 +1,14 @@
 #include "runtime.h"
 
 typedef struct { TscError _base; } AppError;
-static AppError AppError_new(String msg) { AppError s = {0}; s._base.message = msg; return s; }
-
 typedef struct { AppError last; } Holder;
 typedef struct { bool ok; union { int _dummy; AppError error; }; } Result_void_AppError;
+
+static AppError AppError_new(String msg) {
+    AppError self = {0};
+    self._base.message = msg;
+    return self;
+}
 
 Result_void_AppError fail_string(String path) {
     return (Result_void_AppError){.ok = false, .error = AppError_new(tsc_string_concat(STR_LIT("cannot open: "), path))};

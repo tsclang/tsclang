@@ -1,0 +1,18 @@
+// Multi-arg constructor on a throws class: all params flow into X_new,
+// field init order is ctor body order (#355).
+class NetError {
+    code: i32;
+    port: i32;
+    constructor(code: i32, port: i32) {
+        this.code = code;
+        this.port = port;
+    }
+}
+async function main(): void {
+    try {
+        throw new NetError(7, 8080);
+    } catch (e: NetError) {
+        console.log(e.code);
+        console.log(e.port);
+    }
+}

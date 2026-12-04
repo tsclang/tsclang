@@ -1,0 +1,13 @@
+// A throws class with a real constructor keeps its params and body:
+// the synthesized one-line `X_new(String msg)` must not replace it (#355).
+class FetchError {
+    code: i32;
+    constructor(code: i32) { this.code = code; }
+}
+async function main(): void {
+    try {
+        throw new FetchError(42);
+    } catch (e: FetchError) {
+        console.log(e.code);
+    }
+}

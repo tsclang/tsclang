@@ -5,6 +5,12 @@ typedef struct { int32_t code; } Data;
 typedef struct { bool ok; union { Data value; IOError error; }; } Result_Data_IOError;
 typedef struct { bool ok; union { int32_t value; IOError error; }; } Result_i32_IOError;
 
+static IOError IOError_new(String msg) {
+    IOError self = {0};
+    self._base.message = msg;
+    return self;
+}
+
 static Data Data_new(int32_t c) {
     Data self = {0};
     self.code = c;

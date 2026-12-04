@@ -1,9 +1,13 @@
 #include "runtime.h"
 
 typedef struct { TscError _base; } AppError;
-static AppError AppError_new(String msg) { AppError s = {0}; s._base.message = msg; return s; }
-
 typedef struct { bool ok; union { int32_t value; AppError error; }; } Result_i32_AppError;
+
+static AppError AppError_new(String msg) {
+    AppError self = {0};
+    self._base.message = msg;
+    return self;
+}
 
 Result_i32_AppError make_i32(int32_t tag) {
     if (tag == 0) {

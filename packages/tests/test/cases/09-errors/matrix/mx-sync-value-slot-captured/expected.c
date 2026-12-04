@@ -3,6 +3,12 @@
 typedef struct { TscError _base; } AppError;
 typedef struct { bool ok; union { String value; AppError error; }; } Result_string_AppError;
 
+static AppError AppError_new(String msg) {
+    AppError self = {0};
+    self._base.message = msg;
+    return self;
+}
+
 Result_string_AppError make_string(String tag) {
     return (Result_string_AppError){.ok = true, .value = tsc_string_concat(STR_LIT("built: "), tag)};
 }

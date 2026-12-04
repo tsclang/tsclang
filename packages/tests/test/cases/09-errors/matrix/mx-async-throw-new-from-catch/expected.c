@@ -1,7 +1,12 @@
 #include "runtime.h"
 
 typedef struct { TscError _base; } AppError;
-static AppError AppError_new(String msg) { AppError s = {0}; s._base.message = msg; return s; }
+
+static AppError AppError_new(String msg) {
+    AppError self = {0};
+    self._base.message = msg;
+    return self;
+}
 
 typedef struct { bool ok; union { int _dummy; AppError error; }; } Result_void_AppError;
 

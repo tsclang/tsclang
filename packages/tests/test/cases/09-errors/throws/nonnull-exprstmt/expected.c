@@ -3,6 +3,12 @@
 typedef struct { TscError _base; } IOError;
 typedef struct { bool ok; union { int _dummy; IOError error; }; } Result_void_IOError;
 
+static IOError IOError_new(String msg) {
+    IOError self = {0};
+    self._base.message = msg;
+    return self;
+}
+
 Result_void_IOError compute(void) {
     tsc_out_str(" computing\n");
     return (Result_void_IOError){.ok = true};

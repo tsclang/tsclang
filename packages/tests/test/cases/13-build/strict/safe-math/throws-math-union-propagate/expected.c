@@ -13,6 +13,12 @@ typedef struct {
     union { int32_t value; _ErrUnion_MathError_IOError error; };
 } Result_i32_MathError_IOError;
 
+static IOError IOError_new(String msg) {
+    IOError self = {0};
+    self._base.message = msg;
+    return self;
+}
+
 Result_i32_MathError inner_i32_i32(int32_t a, int32_t b) {
     MathError _func_math_err = {0};
     int32_t _math_0;

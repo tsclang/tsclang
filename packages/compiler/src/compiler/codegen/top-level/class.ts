@@ -111,6 +111,7 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
     }
     const throwsInfo = ctx._throwsClasses?.get(name);
     const isThrowsClass = !!throwsInfo;
+    const ctor = methods.find((m) => m.name === 'constructor');
 
     // For throws classes: replace 'message' field with TscError _base
     let fields = allFields_;
@@ -238,7 +239,10 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
 
       // For throws classes: emit _new function directly to typedefs (so it appears between
       // the struct typedef and the Result typedefs emitted in visitFuncDecl).
-      if (isThrowsClass && throwsInfo.needsNew) {
+      // A user constructor wins over the synthesis — it is emitted through the
+      // normal constructor path below (real params + body, super(msg) reaches
+      // the TscError _base through the standard super-call emission). #355.
+      if (isThrowsClass && throwsInfo.needsNew && !ctor) {
         const hasStack = throwsInfo.hasStack;
         let newBody = `${cname} s = {0}; s._base.message = msg;`;
         if (hasStack) newBody += ` s.stack = tsc_capture_stack();`;
@@ -251,21 +255,13 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
       }
     }
 
-    // For throws classes: skip normal constructor handling (we emitted _new above)
-    if (isThrowsClass) {
-      // Emit non-constructor methods only
-      const explicitImplements = node.implements_ ?? [];
-      for (const m of methods) {
-        if (m.name === 'constructor') continue;
-        const isStatic = m.modifiers.includes('static');
-        ctx.emitMethod(cname, m, isStatic, explicitImplements);
-      }
-      for (const ifaceName of explicitImplements) ctx.emitVtableConstant(cname, _implName(ifaceName));
-      return;
-    }
+    // Throws classes with a user constructor take the normal path below:
+    // the constructor becomes X_new (real params + body; super(msg) reaches
+    // the TscError _base through the standard super-call emission) and
+    // methods/vtables emit exactly like a regular class's. Ctor-less throws
+    // classes keep the synthesized one-liner above. #355.
 
     // Constructor if present
-    const ctor = methods.find((m) => m.name === 'constructor');
     if (ctor) {
       if (ctor.decorators && ctor.decorators.length > 0) {
         throw ctx.errorCode('E412', ctor, { detail: 'decorators on constructors are not supported' });

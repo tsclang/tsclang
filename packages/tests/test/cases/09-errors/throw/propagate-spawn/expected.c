@@ -1,11 +1,15 @@
 #include "runtime.h"
 
 typedef struct { TscError _base; } AppError;
-static AppError AppError_new(String msg) { AppError s = {0}; s._base.message = msg; return s; }
-
 typedef struct { bool ok; union { int32_t value; AppError error; }; } Result_i32_AppError;
 typedef struct { bool ok; union { int _dummy; AppError error; }; } Result_void_AppError;
 typedef struct { Result_void_AppError result; } _spawn_0_env;
+
+static AppError AppError_new(String msg) {
+    AppError self = {0};
+    self._base.message = msg;
+    return self;
+}
 
 Result_i32_AppError helper(void) {
     return (Result_i32_AppError){.ok = false, .error = AppError_new(STR_LIT("from helper"))};

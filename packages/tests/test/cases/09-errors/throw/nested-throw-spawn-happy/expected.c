@@ -1,10 +1,14 @@
 #include "runtime.h"
 
 typedef struct { TscError _base; } AppError;
-static AppError AppError_new(String msg) { AppError s = {0}; s._base.message = msg; return s; }
-
 typedef struct { bool ok; union { int _dummy; AppError error; }; } Result_void_AppError;
 typedef struct { Result_void_AppError result; } _spawn_0_env;
+
+static AppError AppError_new(String msg) {
+    AppError self = {0};
+    self._base.message = msg;
+    return self;
+}
 
 static void *_spawn_0_fn(void *_arg) {
     _spawn_0_env *env = (_spawn_0_env *)_arg;

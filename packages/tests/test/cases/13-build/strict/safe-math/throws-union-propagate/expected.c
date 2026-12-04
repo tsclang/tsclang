@@ -1,8 +1,6 @@
 #include "runtime.h"
 
 typedef struct { TscError _base; } IOError;
-static IOError IOError_new(String msg) { IOError s = {0}; s._base.message = msg; return s; }
-
 typedef struct { bool ok; union { String value; IOError error; }; } Result_string_IOError;
 typedef enum { _Err_IOError = 0, _Err_MathError = 1 } _ErrTag_IOError_MathError;
 typedef struct {
@@ -14,6 +12,12 @@ typedef struct {
     bool ok;
     union { String value; _ErrUnion_IOError_MathError error; };
 } Result_string_IOError_MathError;
+
+static IOError IOError_new(String msg) {
+    IOError self = {0};
+    self._base.message = msg;
+    return self;
+}
 
 Result_string_IOError readFile_string(String path) {
     return (Result_string_IOError){.ok = false, .error = IOError_new(STR_LIT("not found"))};

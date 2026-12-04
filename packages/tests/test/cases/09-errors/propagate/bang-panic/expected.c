@@ -1,9 +1,13 @@
 #include "runtime.h"
 
 typedef struct { TscError _base; } IOError;
-static IOError IOError_new(String msg) { IOError s = {0}; s._base.message = msg; return s; }
-
 typedef struct { bool ok; union { String value; IOError error; }; } Result_string_IOError;
+
+static IOError IOError_new(String msg) {
+    IOError self = {0};
+    self._base.message = msg;
+    return self;
+}
 
 Result_string_IOError readFile_string(String path) {
     return (Result_string_IOError){.ok = false, .error = IOError_new(STR_LIT("fail"))};

@@ -1,8 +1,6 @@
 #include "runtime.h"
 
 typedef struct { TscError _base; } AppError;
-static AppError AppError_new(String msg) { AppError s = {0}; s._base.message = msg; return s; }
-
 typedef struct { bool ok; union { int _dummy; AppError error; }; } Result_void_AppError;
 
 typedef struct { tsc_env_hdr _hdr; AppError *e; } _closure_2_env;
@@ -13,6 +11,12 @@ static void _closure_2_destroy(void *_env) {
 
 static String _closure_2_fn(_closure_2_env *env) {
     return tsc_string_concat(STR_LIT("!"), env->e->_base.message);
+}
+
+static AppError AppError_new(String msg) {
+    AppError self = {0};
+    self._base.message = msg;
+    return self;
 }
 
 Result_void_AppError fail_string(String path) {

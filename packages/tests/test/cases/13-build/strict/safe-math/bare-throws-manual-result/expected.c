@@ -1,9 +1,13 @@
 #include "runtime.h"
 
 typedef struct { TscError _base; } IOError;
-static IOError IOError_new(String msg) { IOError s = {0}; s._base.message = msg; return s; }
-
 typedef struct { bool ok; union { int32_t value; IOError error; }; } Result_i32_IOError;
+
+static IOError IOError_new(String msg) {
+    IOError self = {0};
+    self._base.message = msg;
+    return self;
+}
 
 Result_i32_IOError risky(void) {
     return (Result_i32_IOError){.ok = false, .error = IOError_new(STR_LIT("fail"))};

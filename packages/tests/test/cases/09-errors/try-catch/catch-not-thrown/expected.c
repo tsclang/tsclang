@@ -3,6 +3,12 @@
 typedef struct { TscError _base; } AppError;
 typedef struct { bool ok; union { int32_t value; AppError error; }; } Result_i32_AppError;
 
+static AppError AppError_new(String msg) {
+    AppError self = {0};
+    self._base.message = msg;
+    return self;
+}
+
 Result_i32_AppError ok_fn(void) {
     return (Result_i32_AppError){.ok = true, .value = 42};
 }
