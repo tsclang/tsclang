@@ -258,6 +258,19 @@ export function _ensureRefArrayStruct(ctx: CodeGenContext, arrName: string, et: 
     }
 }
 
+// #355 item 10 / #361: arrays of @heap classes are not implemented — the
+// element resolves to `X *` while the array struct, create/push/free macros
+// and member access disagree (elem ident vs C type), emitting invalid C.
+// Reject at the array-construction entry points until pointer elements are
+// supported.
+export function _rejectHeapClassArrayElem(ctx: CodeGenContext, node: Expression | null, et: string | null | undefined): void {
+  if (!et || !et.endsWith(' *')) return;
+  const base = et.slice(0, -2);
+  if (ctx.classes.get(base)?._isHeap) {
+    throw ctx.errorCode('E416', node, { detail: `arrays of @heap classes are not supported yet ('${base}'): store a plain class by value, or Ref<${base}>/Arc<${base}> instead` });
+  }
+}
+
   // Emit Array_T struct typedef (idempotent)
 export function _ensureArrayStruct(ctx: CodeGenContext, arrName: string, et: string) {
     if (!ctx._emittedArrayStructs.has(arrName)) {

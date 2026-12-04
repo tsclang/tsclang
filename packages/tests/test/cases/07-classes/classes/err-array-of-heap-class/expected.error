@@ -1,0 +1,2 @@
+arrays of @heap classes are not supported yet ('Node'): store a plain class by value, or Ref<Node>/Arc<Node> instead
+error[E416]

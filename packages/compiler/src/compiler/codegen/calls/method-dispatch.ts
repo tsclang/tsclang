@@ -4,6 +4,7 @@ import type { Expression, Argument, TypeAnn, Member } from '@tsclang/ast';
 import type { SymbolInfo } from '@tsclang/ast';
 import { resolveDecimalBase, decimalScale } from '../types/decimal.js';
 import { escapeCString } from '../expr/literals.js';
+import { _moveZeroableC } from '../stmt/vardecl.js';
 export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[], lines: string[], depth: number) {
     let baseObject = callee.object;
     if (baseObject.kind === 'Call' && baseObject.callee?.kind === 'Member') {
@@ -163,11 +164,28 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
             if ((_pushCls?.fields || _pushIsArr)) {
               const _pushSym = ctx.lookup(args[0].expr.name);
               if (_pushSym) {
+                if (_pushSym.varKind === 'const' && _pushCls && !_pushIsArr) {
+                  // #355 item 10: push moves the value — a const source is a
+                  // borrow, mirroring plain call-argument moves (E003, or
+                  // W008 under strict when the source is zeroable).
+                  if (ctx._strictRules?.size && _moveZeroableC(ctx, _pushSym.ctype ?? ''))
+                    ctx.warnCode('W008', args[0].expr, { name: args[0].expr.name });
+                  else
+                    throw ctx.errorCode('E003', args[0].expr);
+                }
                 if (_pushSym._moved)
                   throw ctx.errorCode('E002', args[0].expr, { name: args[0].expr.name });
                 _pushSym._moved = true;
                 _pushSym._movedLine = args[0].expr.line;
                 _pushSym._movedSourceNode = args[0].expr;
+                // #355 item 10: honor the move in C — zero the class-typed
+                // source after the push statement, or the source's cleanup
+                // and the array's element free release the same payload.
+                if (_pushCls && !_pushIsArr
+                  && (_pushSym.varKind === 'let'
+                    || (_pushSym.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, _pushSym.ctype ?? '')))) {
+                  ctx._pushPostStmtCleanup(`${' '.repeat(ctx.indent * depth)}${args[0].expr.name} = (${etC}){0};`);
+                }
               }
             }
           }

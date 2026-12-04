@@ -616,5 +616,24 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
       }
     }
 
+    // Plain `=` replacing a class-typed element in place (#355 item 10) —
+    // must run after the append idiom above (`a[a.length] = v` grows the
+    // array via the push macro). The same contract as the field assign:
+    // copy the RHS into a temp, retain a borrowed RHS (the source keeps its
+    // own ref), release the element being replaced, then move the temp in.
+    // The bare copy used to leave the source local and the array each
+    // owning one payload (double release).
+    if (node.op === '=' && node.left.kind === 'Index' && ctx.classes.has(leftType)) {
+      const retains = ctx._classRetainCalls(leftType, '_tsc_tmp');
+      if (retains.length > 0 && l !== r) {
+        const rhsIsBorrow = node.right?.kind === 'Ident' || node.right?.kind === 'Member'
+          || node.right?.kind === 'Index' || node.right?.kind === 'Ternary';
+        const freeFn = ctx.classes.get(leftType)!._classFreeFn!;
+        const I = ' '.repeat(ctx.indent * depth);
+        lines.push(`${I}{ ${leftType} _tsc_tmp = ${r}; ${rhsIsBorrow ? retains.join(' ') + ' ' : ''}${freeFn}(&(${l})); ${l} = _tsc_tmp; }`);
+        return null;
+      }
+    }
+
     return `${l} ${node.op} ${r}`;
 }

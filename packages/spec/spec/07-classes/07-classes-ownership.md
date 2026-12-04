@@ -38,6 +38,19 @@ W008-затирание в strict требует, чтобы C-декларац�
 
 Tuple-поля: strict не затирает (C-декларация объекта остаётся `const`) — см. таблицу выше. Деструктуризация (`const { inner } = o`) — по-прежнему copy-семантика, на move из поля не влияет.
 
+### Присваивание элементу массива и `push` (#355 п.10)
+
+| Паттерн | Семантика | C-вывод |
+|---------|-----------|---------|
+| `arr[i] = it` (класс с owned-полями, `it` — lvalue) | **Retain-копия**, источник жив | `{ Item _tsc_tmp = it; tsc_string_retain(_tsc_tmp.name); Item_free(&arr.data[i]); arr.data[i] = _tsc_tmp; }` |
+| `arr[i] = new Item(...)` | Replace: free старого элемента + move темпа | `{ Item _tsc_tmp = Item_new(...); Item_free(&arr.data[i]); arr.data[i] = _tsc_tmp; }` |
+| `arr.push(it)` (`it: let`) | **Move** + zero-out источника | `tsc_array_push_Item(&arr, it); it = (Item){0};` |
+| `arr.push(it)` (`it: const`) | ❌ `E003` / strict: ⚠️ `W008` + zero-out | как move из const-источника |
+
+Почему `arr[i] = it` — retain-копия, а `push(it)` — move: оператор `=` зеркалит field-assign #354 (RHS обычно живой lvalue — источник сохраняет свою ссылку, заменяемый элемент освобождается), а `push` — явная передача владения в коллекцию, зеркально `foo(a)`. Без zero-out после `push` cleanup источника и поэлементный free массива дважды освобождали один payload; без retain-copy в `arr[i] = it` — то же самое.
+
+**`Array<@heap-класс>` не поддержан** → `E416` (issue #361): элемент резолвится в указатель, а структура массива, макросы и member-access расходятся в типах. Храните класс по значению или `Ref<T>`/`Arc<T>`.
+
 ### Передача в функцию
 
 | Паттерн | Семантика | C-вывод |
@@ -642,6 +655,7 @@ class B { a: A; }                    // ❌ error[E129]: A -> B -> A
 - **Только `allocator: "heap"`** — на `allocator: "static"` → compile error
 - **Без наследования** — `@heap` + `extends` → compile error
 - **Не совместим с `@pool`/`@struct`** — `@heap` исключает другие декораторы аллокации
+- **`Array<@heap-класс>`** — не поддержан: `new Array<T>()` и литералы дают `E416` (см. выше, #361); храните класс по значению или `Ref<T>`/`Arc<T>`
 - **Move from const** — допустимо, но без zero-out (компилятор предупреждает в strict mode)
 
 ---

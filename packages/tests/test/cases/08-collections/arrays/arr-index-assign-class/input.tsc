@@ -1,0 +1,9 @@
+class Item { name: string; constructor(n: string) { this.name = n; } }
+function main(): void {
+    let arr = new Array<Item>(2);
+    arr[0] = new Item("a");
+    let it = new Item("b");
+    arr[1] = it;
+    console.log(arr[0].name);
+    console.log(arr[1].name);
+}

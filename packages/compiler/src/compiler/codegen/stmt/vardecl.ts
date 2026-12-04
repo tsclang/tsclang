@@ -23,7 +23,7 @@ const HEAP_ARRAY_KEYWORDS = ['tsc_array_create', 'tsc_array_filter', 'tsc_array_
 // not const-qualified: plain classes/structs suppress the qualifier, interior-
 // mutable collections keep it off; tuples and scalar aliases stay `const` and
 // must not be written through (#355 item 9 — W008 strict moves).
-function _moveZeroableC(ctx: CodeGenContext, ctype: string): boolean {
+export function _moveZeroableC(ctx: CodeGenContext, ctype: string): boolean {
   const d = ctx.classes.get(ctype);
   if (d) return d.isStruct || (!d.isEnum && !d.isTuple && !d.isScalarAlias && !d.isKeyOf && !d.isMutable);
   return ctype.startsWith('Array_') && _isInteriorMutableCollection(ctype);

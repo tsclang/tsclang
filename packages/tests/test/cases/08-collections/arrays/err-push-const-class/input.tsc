@@ -1,0 +1,6 @@
+class Item { name: string; constructor(n: string) { this.name = n; } }
+function main(): void {
+    let arr = new Array<Item>(0);
+    const it = new Item("b");
+    arr.push(it);
+}
