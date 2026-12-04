@@ -1,0 +1,8 @@
+const tags: string[] = ["", "", ""];
+function fill(i: i32, s: string): void {
+    tags[i] = "tag: " + s;
+}
+function main(): void {
+    fill(0, "x");
+    console.log(tags[0]);
+}

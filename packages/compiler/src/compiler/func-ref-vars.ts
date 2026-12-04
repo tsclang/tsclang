@@ -302,3 +302,39 @@ export function collectReactiveArrows(ast: Program): Set<object> {
     }
     return reactiveArrows;
 }
+
+// #352 (W017): top-level variable names — the "long-lived storage" targets.
+// A top-level binding lives for the whole program (promoted static global or
+// a main-local that never goes out of scope), so a ring-pool String stored
+// there is corrupted on the next pool wrap on allocator 'static' profiles.
+// Any name some function binds locally (param or decl, nested scopes
+// included) is dropped: shadowing makes the global an ambiguous warning
+// target and the warning is advisory — stay conservative. Arrow params
+// inside top-level initializers are not tracked (rare, harmless).
+export function collectTopLevelVarNames(ast: Program): Set<string> {
+    const names = new Set<string>();
+    for (const node of ast.body) {
+      const n = node.kind === 'Export' ? node.decl : node;
+      if (n?.kind === 'VarDecl' && n.name) names.add(n.name);
+      if (n?.kind === 'VarDecls') for (const d of (n.decls ?? []) as { name?: string }[]) if (d?.name) names.add(d.name);
+    }
+    if (!names.size) return names;
+    const collectLocals = (nd: unknown, out: Set<string>): void => {
+      if (!nd || typeof nd !== 'object') return;
+      if (Array.isArray(nd)) { for (const x of nd) collectLocals(x, out); return; }
+      const n = nd as Record<string, unknown>;
+      if (n.kind === 'VarDecl' && typeof n.name === 'string') out.add(n.name);
+      if (n.kind === 'VarDecls') for (const d of (n.decls ?? []) as { name?: string }[]) if (d?.name) out.add(d.name);
+      for (const p of (n.params as { name?: string }[] | undefined) ?? []) if (p?.name) out.add(p.name);
+      for (const v of Object.values(n)) if (v && typeof v === 'object') collectLocals(v, out);
+    };
+    for (const node of ast.body) {
+      const n = (node.kind === 'Export' ? node.decl : node) as unknown as Record<string, unknown> | null | undefined;
+      if (n && (n.kind === 'FuncDecl' || n.kind === 'ExtensionFunc')) {
+        const locals = new Set<string>();
+        collectLocals(n, locals);
+        for (const l of locals) names.delete(l);
+      }
+    }
+    return names;
+}

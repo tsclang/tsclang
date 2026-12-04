@@ -66,6 +66,15 @@ export function _isHeapStringInit(ctx: CodeGenContext, node: Expression | null) 
     }
     if (node.kind === 'Call') {
       if (node.callee.kind === 'Ident' && node.callee.name === 'String') return true;
+      // #352: String.fromCharCode and JSON.stringify also allocate from the
+      // ring pool on allocator 'static' profiles. No inferType here: JSON
+      // inference has side effects (_lastSuppressConst) that would leak into
+      // the following emission — and JSON.stringify always returns String.
+      if (node.callee.kind === 'Member' && node.callee.object?.kind === 'Ident') {
+        const objName = node.callee.object.name;
+        if (objName === 'String' && node.callee.prop === 'fromCharCode') return true;
+        if (objName === 'JSON' && node.callee.prop === 'stringify') return true;
+      }
       // User-defined function call that heap-allocates its String return value
       if (node.callee.kind === 'Ident') {
         const sym = ctx.lookup(node.callee.name);

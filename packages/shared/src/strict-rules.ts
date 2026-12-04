@@ -13,6 +13,7 @@ export const STRICT_RULES = [
   'no-i64-print',
   'switch-default',
   'no-mixed-eq',
+  'no-transient-string',
 ] as const;
 
 export type StrictRule = typeof STRICT_RULES[number];

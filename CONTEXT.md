@@ -322,7 +322,7 @@ Spec: `09-errors/09-errors.md` → «Manual Result handling (assignment)».
 
 ---
 
-## 16. Diagnostics System (#179 — W001-W012, W014-W015; W013 retired)
+## 16. Diagnostics System (#179 — W001-W012, W014-W017; W013 retired)
 
 **Registry:** `diagnostics.ts` — ~86 codes total (E0xx ownership, E1xx types, E2xx strict, E3xx platform, E4xx runtime+misc, W0xx warnings). `DiagnosticCode = keyof typeof DIAGNOSTICS` (type-safe). API: `ctx.errorCode(code, node?, params?, opts?)`, `ctx.warnCode(code, node?, params?)`, `ctx.panicTag(code, params?)`. `resolveDiagnostic(code, params?, locale?)` for tooling (LSP, CLI explain). i18n-ready (ICU MessageFormat-compatible templates).
 
@@ -336,7 +336,7 @@ Spec: `09-errors/09-errors.md` → «Manual Result handling (assignment)».
 
 **Runtime panics:** Static panics resolve template at compile time. Dynamic (E409/E411) use `tsc_panic(code, ...)` / `tsc_throw(code, ...)`.
 
-### Warnings W001-W012, W014-W015
+### Warnings W001-W012, W014-W017
 
 | Code | Detection location | Trigger |
 |------|--------------------|---------|
@@ -354,6 +354,8 @@ Spec: `09-errors/09-errors.md` → «Manual Result handling (assignment)».
 | W012 | `operators.ts` `binaryToC` | mixed-category `==`/`!=` — implicit JS Abstract Equality coercion |
 | W014 | `dispatch.ts` `case 'Member'` | `.value`/`.error` on Result box, no `.ok` read in same function (#320) |
 | W015 | `program.ts` прескап декораторов | unknown decorator `@name` — не builtin и не объявлен `decorator function`; strict `no-unknown-decorator` → E420 (#233) |
+| W016 | `diagnostics.ts` (см. §26) | payload-поле DU прочитано без чтения tag-поля в той же функции |
+| W017 | `codegen.ts` `_warnTransientStringStore` (см. §29) | динамическая String в long-lived storage при `allocator: "static"`; strict `no-transient-string` → E421 (#352) |
 
 **W013 — RETIRED (#295 v2c).** Warning «snapshot capture diverges from TS» (#294) удалён вместе с анализом (semantics W013-блок, `DeclEntry.prim`, `arrowStack`, `noteUse/noteWrite`): arrow-замыкания с implicit capture теперь делят ячейку с enclosing-блоком (shared-cell env, см. §18) — наблюдаемое расхождение в этих позициях исчезло. Оставшиеся snapshot-позиции (переменные без аннотации/литерала, `var`-hoisting внутри функций, до #298 s5 — спец-итерируемые for-of) — документированные границы спеки (06-closures D2/D3), НЕ диагностируемые. Код W013 зарезервирован; API `warnings` (`checkSemantics()` возвращает `TscError[]`, `compile.ts` мерджит в оба пути) сохранено для будущих диагностикум. `collectReactiveArrows` (`func-ref-vars.ts`) оставлен — его использует reactive-codegen (не semantics). Тесты warn-* (6 expected.warning) удалены из корпуса; static-продвижение глобалов (`func-ref-vars.ts`) больше не связано с capture-диагностикой.
 
@@ -638,3 +640,20 @@ Docs-only, код/корпус не менялись. Готчи ревизии:
 - Cleanup слеп к string-полям юзерской базы `extends Foo` (не-Error): `_getStringFields` не ходит по иерархии.
 
 Корпус: все секции зелёные по фазам; реген expected.c: 8 кейсов 09-errors + 4 кейса 14-stdlib (3 pool через `test/regen.ts` — у них meta.json `"profile": "avr"`, голый CLI даёт desktop-вывод!) + 2 новых [R]-кейса cleanup.
+
+## §29. #352 — W017/E421: transient-строки на `allocator: "static"`
+
+Проблема: на static-профилях динамические строки живут в ring pool `_tsc_str_pool` (256Б, runtime.h), который молчаливо заворачивается; retain/release = no-op → хранение такой строки в долгоживущем хранилище = молчаливая порча. Решение: warning **W017**, strict-правило `no-transient-string` (16-е в strict-rules.ts) эскалирует в **E421** (по образцу W012→E125, W015→E420).
+
+Механика:
+- Единая точка `ctx._warnTransientStringStore(node, dest)` (codegen.ts): гейт `_allocatorName !== 'static'` → return; strict → `errorCode('E421', {dest})`, иначе `warnCode('W017', {dest})`.
+- **Точки вызова** — только long-lived storage; локалы молчат: (1) dispatch.ts VarDecl top-level init; (2) assign.ts `+=` String — безусловно (конкат сам аллокация); (3) assign.ts Ident `=` String — гейт `ctx._topLevelVarNames.has(name)`; (4) assign.ts Member/Index `=` String — безусловно (ловит append-идиому `a[a.length]=v`); (5) method-dispatch push (string-элементы); (6) staticMap set; (7) map set; (8) stdlib HashMap set; (9) new-expr classInitLiteral String-поля (WeakSet `_warnedFieldInits` — литерал эмитится на каждый `new`).
+- **`_topLevelVarNames`** (func-ref-vars.ts `collectTopLevelVarNames`, сеттится в program.ts рядом с `_funcRefVars`): top-level VarDecl/VarDecls имена минус шадоуящиеся локалы/params внутри FuncDecl/ExtensionFunc (рекурсивный walk). Консервативно: не-функциональный шадоуинг не учтён (локал в блоке не удаляет имя из top-level набора).
+- **`_isHeapStringInit` расширен**: `String.fromCharCode` и `JSON.stringify` — безусловно, БЕЗ inferType (JSON-infer имеет side-effect `_lastSuppressConst`, который бы утечь в последующую эмиссию). Следствие: vardecl.ts:1732 конвенция (String + heapInit → non-const + `tsc_string_release` cleanup) теперь корректно ловит JSON.stringify → реген 5 expected.c (json stringify-{bool,number,string}, decimal json-stringify-{d32,d64}).
+- **Тест-механика**: meta.json `{"allocator":"static"}` — desktop-таргет + static-аллокатор (без avr-ограничений fpu/i16 — рабочий вариант для W017-тестов); `expected.warning` — каждая trim()-строка substring рендера.
+
+**Split-init продвигаемых static-глобалов (попутный баг-фикс)**: promoted top-level `const x = <runtime-init>` на static-профилях эмитил `static T x = tsc_string_concat(...)` / `= tsc_map_create_...()` — невалидный C («initializer element is not constant»). Финальное условие в dispatch.ts: `_hasCallNode(init) || (node.typeAnn && (_isHeapStringInit(init) || (init.kind === 'New' && !ctx.classes.has(init.name))))` → zero-init decl + runtime-присваивание в source-позиции (deferredStaticInits/mainStmts). Гейты выведены эмпирически: New только для runtime-API (Map/Array/... — create call); юзер-класс New остаётся прямым путём (classInitLiteral = константный compound literal — НО дефолт-поля с concat всё равно невалидны, см. issue ниже). typeAnn-гейт на New/heapString — прецедент `_loopVarGlobals` («Type must be statically derivable here»); без него unannotated `const ch = new Channel<u8>(4)` split'ился → выводился double → ломал error-тесты 11-concurrency.
+
+Кейсы: 12 новых `16-tooling/static-strings/` (warn-*: global-init, global-assign, field-assign, field-pluseq, array-elem, array-append, array-push, map-set, field-default; no-warn-local, no-warn-desktop; err-strict E421). Готча mingw: идентификатор `log` конфликтует с math.h — в тестах переименовано в `logger`.
+
+Найденные пре-существующие баги (НЕ чинить в #352, отдельные issues): `@static new Map` → `tsc_staticmap_set_*` никогда не инстанцируется (TSC_STATICMAP_IMPL мёртвый) + `==`-ключи несовместимы со String; inline StaticMap `.set` → невалидный `m.set(k,v)`; HashMap — только `tsc_hashmap_set_string_i32` (string-value → undefined function); promoted runtime-init дыры без typeAnn (unannotated New → double) и юзер-класс с concat-дефолтом поля → невалидный static init.

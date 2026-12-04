@@ -3,7 +3,7 @@ import type { TscError } from '../../error.js';
 // program.ts
 import { DEFAULT_TARGET } from '@tsclang/shared';
 import type { Program, ClassDecl, ClassMember, TypeAnn, Decorator, Field, Stmt, Expression, TypeRef, TypeArray } from '@tsclang/ast';
-import { collectFuncRefVars } from '../../func-ref-vars.js';
+import { collectFuncRefVars, collectTopLevelVarNames } from '../../func-ref-vars.js';
 export function visitProgram(ctx: CodeGenContext, ast: Program) {
     // Pre-scan: find variables exclusively consumed by Object.fromEntries(varName)
     ctx._fromEntriesConsumed = new Map();
@@ -528,6 +528,10 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
     // These must become static globals (accessible from function scope).
     // Shared with semantics.ts (W013) — see func-ref-vars.ts for the rules.
     ctx._funcRefVars = collectFuncRefVars(ast);
+
+    // #352 (W017): top-level variable names — long-lived storage targets for
+    // the transient-string diagnostic on allocator 'static' profiles.
+    ctx._topLevelVarNames = collectTopLevelVarNames(ast);
 
     // #298 s3: top-level `var` loop bindings captured by arrows are a single
     // module-scope cell (TS var semantics) — promote them to static globals

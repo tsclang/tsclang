@@ -106,6 +106,14 @@ export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
           ctx._pendingOverloads.set(node.name, _sigs); }
         break;
       case 'VarDecl': {
+        // #352 (W017): a top-level binding lives for the whole program —
+        // a ring-pool String init is corrupted on the next pool wrap on
+        // allocator 'static' profiles. Applies to every storage flavor below
+        // (promoted static, volatile, static array/map — String inits can't
+        // reach the array/map branches, the plain paths can).
+        if (node.init && ctx._isHeapStringInit(node.init)) {
+          ctx._warnTransientStringStore(node.init, node.name);
+        }
         // process.argv assignment → alias _argv in scope, emit in main
         if (node.init?.kind === 'Member' &&
             node.init.object?.kind === 'Ident' && node.init.object.name === 'process' &&
@@ -256,7 +264,20 @@ export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
                      _hasCallNode(n.left) || _hasCallNode(n.right) || _hasCallNode(n.init) ||
                      _hasCallNode(n.value) || _hasCallNode(n.args) || _hasCallNode(n.elems);
             };
-            if (node.init && _hasCallNode(node.init)) {
+            // C statics need constant initializers: a Call, a string
+            // concat/format (runtime tsc_string_* call even with all-literal
+            // parts) or a runtime-API `new` (Map/Array/... — create call;
+            // ctor-less user classes stay direct: classInitLiteral emits a
+            // constant compound literal) must become zero-init decl +
+            // runtime assignment at the declaration's source position.
+            // New/concat splits need a type annotation: the zero-init decl is
+            // emitted with init nulled, and only the annotation carries the
+            // type there (same rule as _loopVarGlobals below).
+            const _needsSplitInit = !!node.init && (
+              _hasCallNode(node.init)
+              || (node.typeAnn && (ctx._isHeapStringInit(node.init)
+                || (node.init.kind === 'New' && !ctx.classes.has(node.init.name)))));
+            if (_needsSplitInit) {
               const _savedInit = node.init;
               node.init = null;
               const varLines: string[] = [];
@@ -271,7 +292,7 @@ export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
               }
               ctx.topLevel.push('');
               // Generate init expression and collect runtime assignment
-              const _initC = ctx.exprToC(_savedInit, [], 0);
+              const _initC = ctx.exprToC(_savedInit!, [], 0);
               const _splitInit = `${ctx._modulePrefix ? (ctx._modulePrefix + _origName) : _origName} = ${_initC};`;
               if (ctx._processedVarDecls?.has(node)) {
                 // Phase A.0 pre-emission (#295 v2a): the assignment runs at the

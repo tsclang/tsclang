@@ -1,0 +1,7 @@
+class Banner { text: string = "v" + "1"; }
+function main(): void {
+    const b = new Banner();
+    const b2 = new Banner();
+    console.log(b.text);
+    console.log(b2.text);
+}

@@ -479,6 +479,37 @@ class Point { x: i32 = 0 }
 
 **Обоснование:** неизвестный декоратор не имеет эффекта — опечатка (`@sttic`) или нереализованная фича (`@signal`) молча меняет семантику программы. Safety-код не должен компилироваться с молчаливо отброшенными аннотациями (#233).
 
+#### `no-transient-string` — запрет transient-строк в долгоживущем хранилище
+
+Применяется только при `allocator: "static"` (на `allocator: "heap"` правило не имеет эффекта). Динамические строки (конкатенация, template literal с выражениями, `String(x)`, `String.fromCharCode`, `JSON.stringify`, `.toString()` и другие heap-методы) на static-профилях живут в кольцевом буфере `_tsc_str_pool`: при переполнении буфер молчаливо заворачивается и затирает старые строки, `retain`/`release` — no-op. Хранение такой строки в долгоживущем хранилище — глобал, поле объекта, элемент массива, значение Map, `push` в массив строк — молчаливая порча данных: хранилище переживёт wrap и прочтёт затёртые байты.
+
+Без правила эти точки дают warning `W017`; под правилом — ошибка `E421`. Локальные переменные не затрагиваются: их время жизни короче заполнения буфера.
+
+```typescript
+// allocator: "static", strict: ["no-transient-string"]
+
+// ⚠️ без правила: warning W017; под no-transient-string: ❌ error E421
+const lastError = "err: " + code;
+
+// ❌ error E421 — то же для поля, элемента массива, push, Map.set, дефолта поля в new
+logger.msg = "note: " + s;
+cache[i] = "v" + n;
+m.set(k, "tag: " + v);
+
+// ✅ локальная строка, использованная до следующей аллокации — ok
+function main(): void {
+    const s = "count: " + 42;
+    console.log(s);
+}
+
+// ✅ литерал — ok (rodata, не ring pool)
+const name = "fixed";
+```
+
+Полный список точек срабатывания и семантика ring pool: [03-strings-ownership.md](../03-types/03-strings-ownership.md) § Transient-строки при `allocator: "static"`.
+
+**Обоснование:** единственный источник времени жизни строки на static-профиле — позиция в кольцевом буфере; долгоживущее хранилище переживает wrap, и порча данных невидима до runtime. Warning легко пропустить в CI — правило делает её compile error (#352).
+
 ### SIL Presets
 
 IEC 61508 определяет 4 уровня SIL (Safety Integrity Level):
@@ -570,3 +601,4 @@ Strict rules проверяются **после** platform capability checks. �
 | `no-sort` | `Array.sort()` с comparator | `(no-sort)` |
 | `no-mixed-eq` | Смешанные `==`/`!=` между категориями (число/boolean/строка) без явного приведения | `E125` (иначе W012) |
 | `no-unknown-decorator` | Декоратор, не являющийся встроенным или объявленным в файле | `E420` (иначе W015) |
+| `no-transient-string` | Динамическая String в long-lived storage (глобал/поле/элемент массива/Map) при `allocator: "static"` | `E421` (иначе W017) |

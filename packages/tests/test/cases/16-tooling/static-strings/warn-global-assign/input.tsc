@@ -1,0 +1,8 @@
+let lastError: string = "";
+function handle(p: string): void {
+    lastError = "cannot open: " + p;
+}
+function main(): void {
+    handle("a.txt");
+    console.log(lastError);
+}

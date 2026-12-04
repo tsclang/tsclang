@@ -326,6 +326,15 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
 
     // += for string: s += "x" → eval concat first, release old, assign (ownership transfer)
     if (node.op === '+=' && leftType === 'String') {
+      // #352 (W017): appending to long-lived storage — the concat itself
+      // allocates from the pool, regardless of RHS shape (literal, borrow…)
+      if (node.left.kind === 'Ident') {
+        if (ctx._topLevelVarNames?.has(node.left.name)) ctx._warnTransientStringStore(node, node.left.name);
+      } else if (node.left.kind === 'Member') {
+        ctx._warnTransientStringStore(node, node.left.prop);
+      } else if (node.left.kind === 'Index') {
+        ctx._warnTransientStringStore(node, node.left.object?.kind === 'Ident' ? node.left.object.name : 'array');
+      }
       const I = ' '.repeat(ctx.indent * depth);
       if (node.left.kind === 'Ident') {
         lines.push(`${I}{ String _tsc_tmp = ${r}; tsc_string_release(${l}); ${l} = _tsc_tmp; }`);
@@ -342,6 +351,10 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
     // owners hold their own ref — mirrors let-copy semantics; a fresh RHS
     // (literal/concat/call result) is already owned, no retain needed.
     if (node.op === '=' && leftType === 'String' && node.left.kind === 'Ident') {
+      // #352 (W017): assigning a dynamic String to a top-level binding
+      if (ctx._topLevelVarNames?.has(node.left.name) && ctx._isHeapStringInit(node.right)) {
+        ctx._warnTransientStringStore(node.right, node.left.name);
+      }
       const rhsIsBorrow = node.right?.kind === 'Ident' || node.right?.kind === 'Member'
         || node.right?.kind === 'Index' || node.right?.kind === 'Ternary';
       if (rhsIsBorrow && node.right?.kind === 'Ident' && node.right.name === node.left.name) {
@@ -355,6 +368,12 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
     // String property/array assign: safe temp pattern to avoid a.p = a.p destroying before retain
     if (node.op === '=' && leftType === 'String' &&
         (node.left.kind === 'Member' || node.left.kind === 'Index')) {
+      // #352 (W017): fields and array elements are long-lived storage —
+      // this also covers the `a[a.length] = v` append idiom
+      if (ctx._isHeapStringInit(node.right)) {
+        if (node.left.kind === 'Member') ctx._warnTransientStringStore(node.right, node.left.prop);
+        else ctx._warnTransientStringStore(node.right, node.left.object?.kind === 'Ident' ? node.left.object.name : 'array');
+      }
       if (l === r) return null;
       const I = ' '.repeat(ctx.indent * depth);
       if (node.left.kind === 'Index') {

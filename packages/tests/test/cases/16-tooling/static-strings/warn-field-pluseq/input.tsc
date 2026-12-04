@@ -1,0 +1,9 @@
+class Logger { msg: string = "n"; }
+const logger = new Logger();
+function add(s: string): void {
+    logger.msg += s;
+}
+function main(): void {
+    add("!");
+    console.log(logger.msg);
+}

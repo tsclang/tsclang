@@ -142,6 +142,10 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           ctx._expectedType = _pushDecBase ?? etC;
           let elemC = args[0] ? ctx.exprToC(args[0].expr, [], depth) : '0';
           ctx._expectedType = _prevET_push;
+          // #352 (W017): array elements are long-lived storage
+          if (args[0] && (et === 'string' || etC === 'String') && ctx._isHeapStringInit(args[0].expr)) {
+            ctx._warnTransientStringStore(args[0].expr, baseObject.kind === 'Ident' ? baseObject.name : 'array');
+          }
           const _pushArrName = `Array_${et}`;
           if (_pushDecBase) {
             ctx._ensureArrayFreeMacro(et, _pushArrName, etC);
@@ -646,6 +650,10 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
     if (_smSym?._isStaticMap) {
       const sfx = _smSym._smSuffix;
       const varName = baseObject.kind === 'Ident' ? baseObject.name : '';
+      // #352 (W017): a static map outlives the ring pool
+      if (prop === 'set' && args[1] && ctx._isHeapStringInit(args[1].expr)) {
+        ctx._warnTransientStringStore(args[1].expr, `${varName || 'map'}.set`);
+      }
       if (prop === 'set')    return `tsc_staticmap_set_${sfx}(&${varName}, ${argsC})`;
       if (prop === 'get')    return `tsc_staticmap_get_${sfx}(&${varName}, ${argsC})`;
       if (prop === 'has')    return `tsc_staticmap_has_${sfx}(&${varName}, ${argsC})`;
@@ -660,6 +668,10 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
       const mapSuffix = _mapSfx2;
       const mapVarName = baseObject.kind === 'Ident' ? baseObject.name : null;
       if (prop === 'set') {
+        // #352 (W017): a map entry outlives the ring pool
+        if (args[1] && ctx._isHeapStringInit(args[1].expr)) {
+          ctx._warnTransientStringStore(args[1].expr, `${mapVarName || 'map'}.set`);
+        }
         if (mapVarName) {
           ctx._mapHasSetCalls.add(mapVarName);
         }

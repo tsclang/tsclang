@@ -9,16 +9,23 @@ interface RtTypeParam { name: string; }
 // Zero/field-default initializer literal for a ctor-less class:
 // `{ .v = 3, .name = STR_LIT("x") }` when fields carry defaults, `{0}` otherwise.
 // TS semantics: field defaults apply at instantiation even without a constructor.
+// #352 (W017): field defaults are long-lived storage (every instance carries
+// them) — warn once per field-init node, not per `new` site.
+const _warnedFieldInits = new WeakSet<object>();
 function classInitLiteral(ctx: CodeGenContext, cls: { fields?: RtClassField[] }, lines: string[], depth: number): string {
     const inited = (cls.fields ?? []).filter((f) => f.init);
     if (inited.length === 0) return '{0}';
     const parts = inited.map((f) => {
-      const ftype = f._ctype ?? (f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t');
-      const prev = ctx._expectedType;
-      ctx._expectedType = ftype;
-      const c = ctx.exprToC(f.init!, lines, depth);
-      ctx._expectedType = prev;
-      return `.${f.name} = ${c}`;
+        const ftype = f._ctype ?? (f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t');
+        if (ftype === 'String' && ctx._isHeapStringInit(f.init!) && !_warnedFieldInits.has(f.init!)) {
+            _warnedFieldInits.add(f.init!);
+            ctx._warnTransientStringStore(f.init, f.name ?? 'field');
+        }
+        const prev = ctx._expectedType;
+        ctx._expectedType = ftype;
+        const c = ctx.exprToC(f.init!, lines, depth);
+        ctx._expectedType = prev;
+        return `.${f.name} = ${c}`;
     });
     return `{ ${parts.join(', ')} }`;
 }

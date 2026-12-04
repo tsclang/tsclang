@@ -579,6 +579,9 @@ class Context {
   _decoratorNames!: Set<string>;
   _hmCapViolations!: Map<string, HmCapInfo>;
   _funcRefVars!: Set<string>;
+  // #352 (W017): top-level variable names (long-lived storage targets) for
+  // the transient-string diagnostic on allocator 'static' profiles.
+  _topLevelVarNames!: Set<string>;
   _platformSkipped!: Map<string, string[]>;
   _emittedTasksTypedefs!: boolean;
   _allStructNames!: Set<string>;
@@ -1273,6 +1276,15 @@ class Context {
       code: entry.code,
       title: entry.title,
     }));
+  }
+
+  // #352: on allocator:'static' profiles a dynamic String (ring-pool
+  // allocation) stored in long-lived storage is corrupted on the next pool
+  // wrap. Warn; the no-transient-string strict rule escalates to E421.
+  _warnTransientStringStore(node: unknown, dest: string): void {
+    if (this._allocatorName !== 'static') return;
+    if (this._strictRules?.has('no-transient-string')) this.errorCode('E421', node, { dest });
+    else this.warnCode('W017', node, { dest });
   }
 
   // Build a panic tag string for embedding in generated C code.

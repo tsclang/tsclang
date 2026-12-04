@@ -1,0 +1,8 @@
+const tags: string[] = [];
+function add(s: string): void {
+    tags.push("tag: " + s);
+}
+function main(): void {
+    add("x");
+    console.log(tags[0]);
+}

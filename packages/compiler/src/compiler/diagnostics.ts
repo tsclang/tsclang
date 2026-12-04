@@ -1422,6 +1422,23 @@ error: the decorator name is neither built-in nor defined by a
 `,
   },
 
+  E421: {
+    code: 'E421',
+    severity: 'error',
+    title: 'dynamic String stored in long-lived storage (strict)',
+    message: `dynamic String stored in '{dest}' outlives the ring pool (allocator 'static')`,
+    help: [
+      `rebuild the String right before each use instead of storing it`,
+      `or remove the no-transient-string strict rule`,
+    ],
+    body: `
+The strict rule \`no-transient-string\` escalates warning[W017] to a hard
+error: on allocator 'static' profiles a dynamic String lives in the ring
+buffer _tsc_str_pool and is corrupted once the pool wraps, so storing it
+in long-lived storage reads garbage later. See warning[W017].
+`,
+  },
+
   // ── E4xx: Runtime panics ─────────────────────────────────────────────────
   E401: {
     code: 'E401',
@@ -1932,6 +1949,44 @@ same function body.
 Heuristic (level 1, same as W014): presence of a tag read, not its
 position — even a check placed after the read suppresses the warning.
 False negatives are possible; false positives are not.
+`,
+  },
+
+  W017: {
+    code: 'W017',
+    severity: 'warning',
+    title: 'dynamic String stored in long-lived storage',
+    message: `dynamic String stored in '{dest}' outlives the ring pool (allocator 'static')`,
+    help: [
+      `concat/template/toString results live in _tsc_str_pool and are corrupted once the pool wraps`,
+      `rebuild the String right before each use instead of storing it`,
+      `enable the no-transient-string strict rule to make it a hard error`,
+    ],
+    body: `
+On profiles with allocator 'static' there is no heap: a dynamic String
+(concatenation, template literal with substitutions, toString/String(x)
+conversion) lives in the ring buffer _tsc_str_pool (TSC_STR_POOL_SIZE,
+256 B by default). When the pool wraps, new strings silently overwrite
+old ones — retain/release are no-ops there, so storing such a String in
+long-lived storage (a top-level variable, an object field, a container
+element) and reading it later reads garbage.
+
+  let lastError: string = "";            // top-level
+  function handle(p: string): void {
+    lastError = "cannot open: " + p;      // warning[W017]
+  }
+
+The transient pattern is fine and stays silent — build, use, drop:
+
+  function handle(p: string): void {
+    const msg = "cannot open: " + p;      // local — no warning
+    console.log(msg);
+  }
+
+Local variables never warn: their lifetime is the expression's scope.
+Fields and container elements are treated as long-lived regardless of
+the owner's actual lifetime (conservative in the safe direction).
+The strict rule \`no-transient-string\` turns this into error[E421].
 `,
   },
 } satisfies Record<string, DiagnosticEntry>;

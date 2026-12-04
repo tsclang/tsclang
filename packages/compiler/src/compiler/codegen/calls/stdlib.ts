@@ -880,6 +880,10 @@ export function _dispatchStdHashMap(ctx: CodeGenContext, node: Call, lines: stri
         const _hmArg0 = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : 'STR_LIT("")';
         if (_hmProp === 'has') return `tsc_hashmap_has_${_hmSfx}(&${_hmName}, ${_hmArg0})`;
         if (_hmProp === 'set') {
+          // #352 (W017): a map entry outlives the ring pool
+          if (args[1] && ctx._isHeapStringInit(args[1].expr)) {
+            ctx._warnTransientStringStore(args[1].expr, `${_hmName}.set`);
+          }
           // Compile-time capacity overflow check
           if (_hmSym._hmCap > 0) {
             _hmSym._hmSetCount = (_hmSym._hmSetCount ?? 0) + 1;

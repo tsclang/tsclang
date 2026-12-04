@@ -660,7 +660,7 @@ error[E127]: cannot compare string and null with '==': string can never be null 
 - **Без жаргона:** не «lifetime constraint violated», а «borrow still used here»
 - **Указывать строку** когда fix в другом месте: `= hint: move line 13 before line 9`
 
-### Каталог warnings (W001-W015)
+### Каталог warnings (W001-W017)
 
 | Код | Триггер | Файл |
 |-----|---------|------|
@@ -678,6 +678,8 @@ error[E127]: cannot compare string and null with '==': string can never be null 
 | W012 | смешанный `==`/`!=` скалярных категорий — неявная коерсия по JS Abstract Equality | `operators.ts` |
 | W014 | чтение `.value`/`.error` Result без единого `.ok` в функции — [09-errors.md](../09-errors/09-errors.md) | `codegen.ts`, `func.ts` |
 | W015 | unknown decorator — имя не встроенное и не объявленное, игнорируется; strict `no-unknown-decorator` → E420 | `program.ts` |
+| W016 | чтение payload-поля discriminated union без чтения tag-поля в той же функции — [09-errors.md](../09-errors/09-errors.md) | `diagnostics.ts` |
+| W017 | динамическая String в long-lived storage при `allocator: "static"` (глобал/поле/элемент массива/Map) — ring pool затирает; strict `no-transient-string` → E421 — [03-strings-ownership.md](../03-types/03-strings-ownership.md) | `codegen.ts` |
 
 **W013 — retired (#295, стадия v2c).** Предупреждение «snapshot capture diverges from TS» (#294) удалено: arrow-замыкания с implicit capture теперь делят ячейку с enclosing-блоком (shared cell, см. [06-closures.md](../06-functions/06-closures.md) D2) — наблюдаемое расхождение, которое W013 охранял, в этих позициях исчезло. Оставшиеся snapshot-позиции (верхний уровень программы, захват из внешних блоков, захват внутри тела замыкания) — документированные границы спеки, не диагностируемые. Код W013 зарезервирован (не переиспользуется); API `warnings` в `compile.ts` сохранено для будущих диагностикум. Тесты `warn-*` удалены из корпуса; `collectReactiveArrows` (`func-ref-vars.ts`) сохранён — его использует reactive-codegen.
 

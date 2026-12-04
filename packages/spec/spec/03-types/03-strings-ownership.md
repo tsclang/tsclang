@@ -182,6 +182,42 @@ Env выделяется через `tsc_malloc` (переживает scope с�
 
 **Ключевое отличие:** на embedded нет ARC — нет `_refcount`, `retain`/`release` = no-ops. Строки выделяются из ring buffer (`_tsc_str_pool`) при конкатенации/slice; литералы — rodata (`capacity = 0`). Ring buffer не поддерживает индивидуальный `free` — память переиспользуется при переполнении. Нет sharing, нет refcount.
 
+### Transient-строки при `allocator: "static"` (W017 / E421)
+
+Ring pool (`_tsc_str_pool`, 256 байт по умолчанию) — кольцевой буфер: при переполнении он **молчаливо заворачивается**, новые строки затирают старые. `tsc_string_retain` / `tsc_string_release` — no-op, копия строки не продлевает её время жизни: оно ограничено следующими аллокациями. Литералы (`"hello"`) не затрагиваются — они в rodata и живут вечно. Проблема только у **динамических** строк: конкатенация (`a + b`), template literal с выражениями, `String(x)`, `String.fromCharCode`, `JSON.stringify`, `.toString()`, `.slice()`, `.toLowerCase()` и другие heap-методы.
+
+**Безопасный паттерн** — локальная переменная, использованная до следующей аллокации:
+
+```typescript
+function main(): void {
+    const s = "count: " + 42;   // аллокация в ring pool
+    console.log(s);              // использована сразу — ок
+}
+```
+
+**Опасный паттерн** — динамическая строка в долгоживущем хранилище (глобал, поле объекта, элемент массива, значение Map): хранилище переживёт wrap буфера и будет ссылаться на затёртые байты. Компилятор помечает такие точки предупреждением **W017** — `dynamic String stored in '{dest}' outlives the ring pool (allocator 'static')`:
+
+| Точка | Пример |
+|-------|--------|
+| Инициализация top-level переменной | `const lastError = "err: " + code` |
+| Присваивание top-level переменной | `lastError = "x" + n` |
+| Присваивание поля объекта | `logger.msg = "note: " + s` |
+| `+=` по строке в долгоживущем хранилище | `logger.msg += s` (конкатенация — новая аллокация) |
+| Присваивание элемента массива | `cache[i] = "v" + n`, `cache[cache.length] = "v" + n` |
+| `push` в массив строк | `log.push("tag: " + v)` |
+| `set` в Map / HashMap | `m.set(k, "tag: " + v)` |
+| Дефолт string-поля при `new X()` | `class Banner { text: string = "v" + "1" }` |
+
+Локальные переменные внутри функций не предупреждаются: их время жизни короче типичного заполнения буфера.
+
+**Strict-правило `no-transient-string`** превращает W017 в ошибку компиляции **E421** (см. [13-strict-mode.md](../13-build/13-strict-mode.md)):
+
+```typescript
+// allocator: "static", strict: ["no-transient-string"]
+const lastError = "err: " + code;
+// ❌ error E421: dynamic String stored in 'lastError' outlives the ring pool (allocator 'static')
+```
+
 **C-определение String struct:**
 
 ```c

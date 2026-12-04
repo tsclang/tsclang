@@ -1,0 +1,7 @@
+const m: Map<string, string> = new Map<string, string>(8);
+function put(k: string, v: string): void {
+    m.set(k, "tag: " + v);
+}
+function main(): void {
+    put("a", "y");
+}

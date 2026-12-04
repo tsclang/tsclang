@@ -1,0 +1,2 @@
+let lastError: string = "cannot open: " + "a.txt";
+console.log(lastError);
