@@ -1,61 +1,68 @@
 # Error-ownership matrix — inventory (#350/#351 probe)
 
-34 cases: expected.c = CURRENT codegen (fact), expected.out / target-C = SPEC
-(goal). Red = hole. Written 2026-12-03 after code audit; classified by severity.
-Counters via `tsc_debug_live_strings()` (desktop only; AVR = static ring pool,
-release is a no-op there by design).
+34 cases, **all green as of 2026-12-04**. Written 2026-12-03 after a code
+audit (expected.c = CURRENT codegen fact, expected.out = SPEC goal, red =
+hole); the #353/#354/#355 fix series turned every case green. Now the matrix
+pins the fixed behavior: every case is [R], expected.out is the verified
+runtime stdout. Counters via `tsc_debug_live_strings()` (desktop only; AVR =
+static ring pool, release is a no-op there by design).
 
-**Fix series #353 complete** (invalid-C only, leaks stay for scope-exit
-refactor #354): fix 1 — throws-fn array slot-assign (6f37c974); fix 2 —
-throws-call assignment pose (a067580a); fix 3 — loop-body cleanup mark
-(e810610f); fix 4 — union-catch base binding (854f1956); fix 5 — inherited
-`._base` member resolution + `a[a.length]=v` push idiom + checked-get macro for
-class elements (37ce422f); fix 6 — async/spawn cluster (see below). **No
-BAD-C cases remain.**
+**Fix series complete:**
+- **#353** (invalid-C only, 6 fixes): throws-fn array slot-assign (6f37c974);
+  throws-call assignment pose (a067580a); loop-body cleanup mark (e810610f);
+  union-catch base binding (854f1956); inherited `._base` member resolution +
+  `a[a.length]=v` push idiom + checked-get macro for class elements (37ce422f);
+  async/spawn cluster. **No BAD-C cases remain.**
+- **#354** (scope-exit + ownership): live error-slot flush on early exits,
+  arm-end free + resumption after try, payload moves, container ownership
+  cascade. Closes the sync LEAK/LOST rows and the async WRONG-SEM/LOST rows.
+- **#355** (observation): p.4 — early exits from async catch arms; p.13 —
+  join observes worker errors (spawn rows below).
 
 ## Legend
+(historical — no open rows remain; `was` columns keep the audit snapshot)
 - **LEAK-N** — N payload strings leaked per run (counter)
 - **BAD-C** — generated C does not compile (worst class: the construct is unusable)
 - **LOST** — error silently swallowed / control flow lies
 - **WRONG-SEM** — statement after throw still executes
-- **OK** — current behavior already matches the target
+- **OK** — behavior matches the target
 
-## Results (2026-12-03, develop @ 37ce422f + fix 6)
+## Results — final (2026-12-04, develop @ 8595adcd; audit snapshot 2026-12-03 in `was`)
 
 ### Sync — catch exits
-| case | status | hole |
+| case | status | note |
 |---|---|---|
 | mx-sync-arm-end | OK | control |
 | mx-sync-arm-end-goto | OK | control (goto-fn, catch consumes) |
 | mx-sync-propagate-goto | OK | control (`?` out of goto-fn — no leak, refcount in heap header) |
-| mx-sync-catch-break | LEAK-1 | break exits arm before Result_free |
-| mx-sync-catch-continue | LEAK-3 | same, per iteration |
-| mx-sync-catch-return | LEAK-3 | non-throws fn consumes error, nobody releases |
-| mx-sync-catch-return-goto | LEAK-3 | same |
-| mx-sync-throw-new-from-catch | LEAK-3 | old payload never released when arm throws new |
+| mx-sync-catch-break | OK (was LEAK-1) | #354: live-slot flush before `break` (`_resultSlotStack` + `_emitLiveSlotFrees`) — after=0 |
+| mx-sync-catch-continue | OK (was LEAK-3) | same flush before `continue`, per iteration — after=0 |
+| mx-sync-catch-return | OK (was LEAK-3) | flush before `return`; `return e` (catch param) skips the slot — ownership travels with the value — after=0 |
+| mx-sync-catch-return-goto | OK (was LEAK-3) | same in goto-fn form — after=0 |
+| mx-sync-throw-new-from-catch | OK (was LEAK-3) | `throw new` flushes live slots first; `throw e` rethrow moves ownership (no free, no double-own) — after=0 |
 | mx-sync-rethrow-ident | OK | control (single ref travels up) |
 | mx-sync-rethrow-alias | OK | control |
 | mx-sync-rethrow-array-elem | OK | control |
 | mx-sync-rethrow-wrap-call | OK | control |
 | mx-sync-finally-with-catch | OK | control |
-| mx-sync-finally-no-catch | **LOST** | `if (!_res.ok) { }` empty block: error destroyed, fn returns ok=true — silent swallow + lie |
+| mx-sync-finally-no-catch | OK (was **LOST**) | #354: error propagates through `finally`, payload released once at the outer catch — after=0 |
 | mx-sync-multi-throw-loop | OK (was **BAD-C**) | union-catch binds `e` to the shared `TscError` base (ternary chain over the tag); `e` is a borrow, Result_free owns |
 | mx-sync-catch-owned-locals | OK (was **BAD-C**) | fixed by loop-body mark: only the loop's own body block feeds `_loopBodyCleanups`; nested blocks (catch arm) release owned locals at their scope end inside the block |
-| mx-sync-value-slot-dropped | LEAK-3 | happy-path value (dynamic string) discarded in try → never released |
+| mx-sync-value-slot-dropped | OK (was LEAK-3) | #354: `droppedValueRelease` — happy-path value (dynamic string) discarded in try is released — after=0 |
 | mx-sync-value-slot-captured | OK (was **BAD-C**) | fixed by assign-pose try emission: `if (_res.ok) { tsc_string_release(v); v = _res.value; }` — after=0 |
-| mx-assign-autoprop | OK (new) | `v = make()` bare inside a throws fn auto-propagates + moves value; bare outside → E415 (err-bare-throws-assign) |
-| — (found while testing) | LEAK (for #354) | `const s = <Result>.value` unwrap VarDecl inside try ok-arm: `String s` never released on scope exit (loop/if block) — scope-exit pass territory |
-| mx-sync-array-redecl | OK-C (was **BAD-C**) | empty/non-empty literals assign the pre-declared slot instead of redeclaring (fix 1, 6f37c974); goto+rethrow probe unblocked |
-| mx-sync-rethrow-alias-goto | OK-C (was **BAD-C**) | same slot-assign fix (fix 1, 6f37c974) |
+| mx-assign-autoprop | OK | `v = make()` bare inside a throws fn auto-propagates + moves value; bare outside → E415 (err-bare-throws-assign) |
+| — (found while testing) | resolved | `const s = <Result>.value` unwrap VarDecl in ok-arm: verified 2026-12-04 by repro (alternating ok/fail ×4, string released on scope exit) — after=0 |
+| mx-sync-array-redecl | OK (was **BAD-C**) | empty/non-empty literals assign the pre-declared slot instead of redeclaring (fix 1, 6f37c974); goto+rethrow probe unblocked |
+| mx-sync-rethrow-alias-goto | OK (was **BAD-C**) | same slot-assign fix (fix 1, 6f37c974) |
 
 ### Async
-| case | status | hole |
+| case | status | note |
 |---|---|---|
-| mx-async-catch-arm-end | OK-C / WRONG-SEM (was **BAD-C**) | fix 6: throw pre-declares `String _arg_N` temp, `.message` routes via `._base`, no release (ownership moves into `_result` — leak is #354). Runtime fact now visible: catch arm sets `self->_done = true` → the whole state machine ends after iteration 1 of 3 (no resumption point after catch) — #354 |
-| mx-async-autoprop-payload | OK-C / LOST (was **BAD-C**) | same fix 6; runtime fact: auto-propagation `goto _cleanup` without copying the error into `self->_result` → caller's catch sees a zero error, payload never printed — #354 |
-| mx-async-throw-new-from-catch | OK-C / WRONG-SEM+LEAK (was **BAD-C**) | same catch-resume hole as catch-arm-end (1 iteration) — #354 |
-| mx-async-return-from-catch | OK-C / LEAK-3 (was **BAD-C**) | fix 6 + await-lift: `console.log(await consume(x))` hoists to `const _aw_N = await ...` (direct `consume(...)` call in C is gone); full stdout correct, only `after=3` differs — #354 |
-| mx-async-finally-no-catch | OK-C / LOST (was **BAD-C**) | error destroyed by finally-no-catch (async variant of the sync LOST hole) — #354 |
+| mx-async-catch-arm-end | OK (was OK-C / WRONG-SEM) | #354: catch arm frees the slot at arm end and **resumes** after the try — 3 iterations, message ×3, after=0 |
+| mx-async-autoprop-payload | OK (was OK-C / LOST) | #354: auto-prop moves the payload into `self->_result` (single ownership) — caller's catch sees the message, after=0 |
+| mx-async-throw-new-from-catch | OK (was OK-C / WRONG-SEM+LEAK) | resumption + #355 p.4: `throw new` flushes the caught slot first — message ×3 + second error, after=0 |
+| mx-async-return-from-catch | OK (was OK-C / LEAK-3) | #355 p.4: return from arm flushes live slots; await-lift hoists `console.log(await consume(x))` into `const _aw_N` — after=0 |
+| mx-async-finally-no-catch | OK (was OK-C / LOST) | cleanup runs, error propagates to the caller — cleanup line + message, after=0 |
 
 Fix 6 also: await-call arguments are copied into the callee state frame
 (`self->_await_N.<param> = <arg>`) — previously silently dropped (callee polled
@@ -64,7 +71,7 @@ a zero-filled frame); nested awaits inside expressions are hoisted into
 now actually reach the callee).
 
 ### Spawn / threads
-| case | status | hole |
+| case | status | note |
 |---|---|---|
 | mx-spawn-ok-env-freed | OK | control (non-throws path frees env) |
 | mx-spawn-throw-payload-freed | OK | #355 p.13: payload moves out of `env->result` into the catch slot (arm-end frees it), env freed on both paths — after=0 |
@@ -76,26 +83,28 @@ now actually reach the callee).
 | mx-spawn-throw-join-errclass | **E415** | #355 p.13: caller `throws AppError` + spawn `throws OtherErr` — payload cannot move into a differently-typed Result |
 
 ### Containers
-| case | status | hole |
+| case | status | note |
 |---|---|---|
-| mx-container-array-of-errors | OK-C / LEAK (was **BAD-C**) | C compiles now: `_ensureArrayGetCheckedMacro` generates the class-element twin of the runtime macro; inherited `.message` routes via `._base` (fix 5). Remaining: generic `tsc_array_free_<T>` never destructs class elements — #354 |
-| mx-container-class-error-field | OK-C / LEAK (was **BAD-C**) | C compiles now: field-access `.message` routes via `._base` (fix 5). Remaining: `X_free` never cascades into class-typed fields — #354 |
-| mx-container-closure-capture | OK-C / LEAK (was **BAD-C**) | C compiles now: captured class slots normalize `Cls *` → `Cls` before the class lookup, `env->e->_base.message` emitted (fix 5). Remaining: concat result in `console.log` never released (after=3) — #354 |
+| mx-container-array-of-errors | OK (was OK-C / LEAK) | #354 ownership cascade: `tsc_array_free_<X>` destructs class elements; inherited `.message` routes via `._base` (fix 5) — after=0 |
+| mx-container-class-error-field | OK (was OK-C / LEAK) | #354: `X_free` cascades into class-typed fields — after=0 |
+| mx-container-closure-capture | OK (was OK-C / LEAK) | #354 scope-exit: concat temp in `console.log` released; captured slots normalize `Cls *` → `Cls` (fix 5) — after=0 |
 
 ### AVR
 | case | status | note |
 |---|---|---|
 | mx-avr-throw-catch | OK (C-snapshot) | no malloc/free on error path; strings land in the 256-byte ring pool; release is no-op — no leaks possible, price: silent overwrite of long-lived messages under churn (platform trade-off, document) |
 
-## Severity ranking
-(updated 2026-12-03 after fix series #353 complete: **no invalid C remains**)
-1. **LOST × 3** — try/finally w/o catch (sync + async), async auto-prop zero-error at caller (control-flow lie)
-2. **WRONG-SEM × 3** — spawn throw does not stop the body; async catch arm ends the whole state machine instead of resuming (1 iteration of 3)
-3. **LEAK × 11 case-runs** — break/continue/return exits, throw-new-from-catch, dropped value slot, async/spawn payload ownership (struct copy w/o retain), container leaks (array-free no element destruct / X_free no cascade / concat in console.log) — scope-exit pass #354
-4. **OK × 17 controls + recovered** — controls prove what already works; recovered by the series: array-redecl ×2, loop-catch cleanups, union-catch bind, try-value assign, containers ×3 (C-valid), async/spawn ×5 (C-valid; spawn-throw-observed fully green)
+## Severity ranking — final state (2026-12-04)
+
+**Zero open holes in the matrix.** Historical distribution at audit time
+(2026-12-03, pre-fix): LOST ×3, WRONG-SEM ×3, LEAK ×11 case-runs, BAD-C ×10.
+Closed by: #353 (BAD-C), #354 (scope-exit/ownership — leaks + LOST +
+async resumption), #355 p.4 (async early exits) and p.13 (spawn observation).
+Known gaps that live outside this matrix are tracked in open issues
+(#352, #356–#362).
 
 ## Not covered by cases (audit-only)
-- ~~Async auto-prop zero-filled error at caller~~ — now pinned by mx-async-autoprop-payload runtime fact
-- `_cleanup` label in async never frees `_await_N._result.error`
-- env strings copied into spawn env without retain (double-own once payload BECOMES observed)
-- catch param outside move-tracking (`throw e; e.message` compiles silently)
+- ~~Async auto-prop zero-filled error at caller~~ — pinned by mx-async-autoprop-payload (runtime green)
+- ~~`_cleanup` label in async never frees `_await_N._result.error`~~ — resolved (#351): verified 2026-12-04 by repro (bare throws-await outside try in a throws fn: payload moves into `self->_result`, released once at the caller's catch — after=0)
+- ~~env strings copied into spawn env without retain~~ — resolved by evidence: all mx-spawn-throw-join-* cases are runtime-green with after=0, including string-concat payloads that become observed via join (#355 p.13)
+- catch param outside move-tracking (`throw e; e.message` compiles silently) — still open
