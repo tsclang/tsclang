@@ -1,0 +1,15 @@
+// SPAWN error observation, happy path: the worker completes without
+// throwing — join frees the env and execution continues normally (#355
+// p.13).
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function main(): void {
+    const t = spawn throws AppError {
+        console.log("body");
+    };
+    try {
+        await t.join();
+    } catch (e: AppError) {
+        console.log("bad: " + e.message);
+    }
+    console.log("joined");
+}

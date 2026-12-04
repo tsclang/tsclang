@@ -2,8 +2,6 @@
 
 typedef struct { TscError _base; } AppError;
 typedef struct { bool ok; union { int32_t value; AppError error; }; } Result_i32_AppError;
-typedef struct { bool ok; union { int _dummy; AppError error; }; } Result_void_AppError;
-typedef struct { Result_void_AppError result; } _spawn_0_env;
 
 static AppError AppError_new(String msg) {
     AppError self = {0};
@@ -14,6 +12,9 @@ static AppError AppError_new(String msg) {
 Result_i32_AppError helper(void) {
     return (Result_i32_AppError){.ok = false, .error = AppError_new(STR_LIT("from helper"))};
 }
+
+typedef struct { bool ok; union { int _dummy; AppError error; }; } Result_void_AppError;
+typedef struct { Result_void_AppError result; } _spawn_0_env;
 
 static void *_spawn_0_fn(void *_arg) {
     _spawn_0_env *env = (_spawn_0_env *)_arg;
@@ -49,12 +50,24 @@ static void main_poll(main_state *self) {
             self->_state = 1;
         }
         case 1:
+            ;
+            Result_void_AppError _try_err_1 = {0};
             if (!tsc_thread_done(self->_t_0)) return;
             tsc_thread_join(self->_t_0);
             if (!self->_env_0->result.ok) {
-                Result_void_AppError_free(&self->_env_0->result);
+                _try_err_1 = (Result_void_AppError){.ok = false, .error = self->_env_0->result.error};
+                free(self->_env_0);
+                goto _catch_1;
             }
             free(self->_env_0);
+            goto _after_1;
+            _catch_1: {
+                AppError e = _try_err_1.error;
+                tsc_out_string(e._base.message);
+                tsc_out_ch('\n');
+                Result_void_AppError_free(&_try_err_1);
+            }
+            _after_1: ;
             tsc_out_str("joined\n");
             self->_done = true;
             return;

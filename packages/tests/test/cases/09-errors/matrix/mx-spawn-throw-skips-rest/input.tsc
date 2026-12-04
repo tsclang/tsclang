@@ -1,6 +1,6 @@
 // SPAWN throw must terminate the worker body: statements after throw must
-// NOT execute. Known hole: the emit writes env->result = ... inline without
-// any return, so the rest of the body keeps running.
+// NOT execute. The throw surfaces through join into the catch arm here
+// (#355 p.13; the join used to swallow it).
 // Target: "after-throw" is NOT printed.
 class AppError extends Error { constructor(msg: string) { super(msg); } }
 async function main(): void {
@@ -8,6 +8,10 @@ async function main(): void {
         throw new AppError("first");
         console.log("after-throw");
     };
-    await t.join();
+    try {
+        await t.join();
+    } catch (e: AppError) {
+        console.log(e.message);
+    }
     console.log("joined");
 }

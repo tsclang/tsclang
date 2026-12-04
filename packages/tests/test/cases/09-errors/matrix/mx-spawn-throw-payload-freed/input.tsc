@@ -1,14 +1,17 @@
-// SPAWN with throws: the worker throws. Whatever the observation semantics
-// end up being (see report), the payload and the env struct must not leak
-// after join. Known holes: env->result is never read (error silently
-// swallowed) and free(env) is missing on the throws path entirely.
-// Target: after=0.
+// SPAWN with throws: the worker throws. The payload moves out of
+// env->result into the catch slot (which the arm end frees) and the env
+// struct is freed on both paths — nothing may leak after join. Target:
+// after=0 (#355 p.13).
 class AppError extends Error { constructor(msg: string) { super(msg); } }
 async function main(): void {
     native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
     const t = spawn throws AppError {
         throw new AppError("worker failed: " + "disk");
     };
-    await t.join();
+    try {
+        await t.join();
+    } catch (e: AppError) {
+        console.log(e.message);
+    }
     native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
 }

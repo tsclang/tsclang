@@ -4,6 +4,10 @@ async function main(): void {
         if (false) { throw new AppError("never"); }
         console.log("body");
     };
-    await t.join();
+    try {
+        await t.join();
+    } catch (e: AppError) {
+        console.log("bad");
+    }
     console.log("joined");
 }

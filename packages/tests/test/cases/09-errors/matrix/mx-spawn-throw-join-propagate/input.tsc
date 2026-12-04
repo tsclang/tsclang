@@ -1,0 +1,17 @@
+// SPAWN error observation outside try: a throws-caller propagates the
+// worker's error through its own Result — join moves the worker payload
+// into self->_result and unwinds to _cleanup (#355 p.13).
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function work(): void throws AppError {
+    const t = spawn throws AppError {
+        throw new AppError("worker failed: " + "disk");
+    };
+    await t.join();
+}
+async function main(): void {
+    try {
+        await work();
+    } catch (e: AppError) {
+        console.log(e.message);
+    }
+}

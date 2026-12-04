@@ -664,7 +664,10 @@ class Context {
   // slot (bind await or a synthesized local Result) is only known after the
   // try body is emitted — so the site emits a unique marker line and records
   // its payload here for the try emitter to rewrite. Consumed at try end.
-  _asyncThrowSites!: { k: number; marker: string; errC: string; stmt: Stmt; value: Expression }[];
+  // value: the thrown expression (null for join sites — there is no throw
+  // stmt, the payload already sits in the spawn env); errCls: the error
+  // class a join site carries (si.throwsTypeName), null for throw sites.
+  _asyncThrowSites!: { k: number; marker: string; errC: string; stmt: Stmt; value: Expression | null; errCls: string | null }[];
   _expectedType!: string | null;
 
   // Iteration / spawn

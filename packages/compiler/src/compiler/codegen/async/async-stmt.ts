@@ -82,7 +82,7 @@ export function _emitAsyncThrowStmt(ctx: CodeGenContext, s: Throw, lines: string
     for (const l of pre) lines.push(I + l);
     const K = ctx._asyncTryCatchK;
     const marker = `__TSC_ASYNC_THROW_${K}_${ctx.tempCount++}__`;
-    ctx._asyncThrowSites.push({ k: K, marker, errC, stmt: s, value: s.value });
+    ctx._asyncThrowSites.push({ k: K, marker, errC, stmt: s, value: s.value, errCls: null });
     lines.push(`${I}${marker}`);
     lines.push(`${I}${ctx._asyncTryCatchDivert};`);
     return false;
@@ -398,25 +398,51 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           lines.push(`${I}if (!tsc_thread_done(self->${alias})) return;`);
           lines.push(`${I}tsc_thread_join(self->${alias});`);
           // Throwing spawn: the worker stored the outcome in env->result and
-          // left env alive — release the payload and the env here (#354).
-          // Today the error is deliberately NOT observed (join returns void);
-          // the payload is simply destroyed.
+          // left env alive for this join to observe (#355 p.13). The error
+          // must NOT be dropped anymore: it moves out of env->result (a
+          // payload move, not a Result move — the caller's value type may
+          // differ) into the try slot, the caller's Result, or the compile
+          // fails with E415. Non-throws spawns free env inside the worker —
+          // only the throwing ones hand it to the join.
           if (si?.throwsTypeName) {
-            const resultType = `Result_void_${si.throwsTypeName}`;
-            const freeFn = ensureResultFree(ctx, {
-              resultType,
-              valCType: null,
-              errCTypes: [si.throwsTypeName],
-              errKey: si.throwsTypeName,
-            });
-            if (freeFn) {
-              lines.push(`${I}if (!self->${si.envVar}->result.ok) {`);
-              lines.push(`${I}    ${freeFn}(&self->${si.envVar}->result);`);
+            const errCls = si.throwsTypeName;
+            const envPtr = `self->${si.envVar}`;
+            if (ctx._inAsyncTryCatch && ctx._asyncTryCatchDivert !== null && ctx._asyncTryCatchK !== null) {
+              // In try: same marker mechanism as a throw — the destination
+              // slot is only known after the try body is emitted. The marker
+              // rewrites into `slot = {.ok = false, .error = env->result.error}`
+              // (payload moves to the slot; free(env) releases only the
+              // struct — the arm-end free owns the payload now).
+              const K = ctx._asyncTryCatchK;
+              const marker = `__TSC_ASYNC_THROW_${K}_${ctx.tempCount++}__`;
+              ctx._asyncThrowSites.push({ k: K, marker, errC: `${envPtr}->result.error`, stmt: s, value: null, errCls });
+              lines.push(`${I}if (!${envPtr}->result.ok) {`);
+              lines.push(`${I}    ${marker}`);
+              lines.push(`${I}    free(${envPtr});`);
+              lines.push(`${I}    ${ctx._asyncTryCatchDivert};`);
               lines.push(`${I}}`);
+              lines.push(`${I}free(${envPtr});`);
+              return;
             }
-            // Non-throws spawns free env inside the worker — only the
-            // throwing ones hand it to the join
-            lines.push(`${I}free(self->${si.envVar});`);
+            const sctx = ctx._selfCtx;
+            if (sctx?.hasThrows && sctx.resultCType) {
+              if (sctx.throwsKey !== errCls) {
+                throw ctx.errorCode('E415', s, { detail: `TypeError: cannot observe the '${errCls}' thrown by this spawn in a function declared 'throws ${sctx.throwsKey}': the payload cannot move into a differently-typed Result — declare matching error classes` });
+              }
+              lines.push(`${I}if (!${envPtr}->result.ok) {`);
+              lines.push(`${I}    self->_result = (${sctx.resultCType}){.ok = false, .error = ${envPtr}->result.error};`);
+              lines.push(`${I}    free(${envPtr});`);
+              if (sctx.hasCleanup) {
+                lines.push(`${I}    goto _cleanup;`);
+              } else {
+                lines.push(`${I}    self->_done = true;`);
+                lines.push(`${I}    return;`);
+              }
+              lines.push(`${I}}`);
+              lines.push(`${I}free(${envPtr});`);
+              return;
+            }
+            throw ctx.errorCode('E415', s, { detail: `TypeError: spawn threw '${errCls}' but join() would drop the error here: the function does not declare 'throws' and there is no try/catch — catch the join with try/catch or declare the function 'throws ${errCls}'` });
           }
           return;
         }
@@ -540,7 +566,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
 
       // Consume this try's sync-throw sites (#355): throws emitted inside the
       // body pushed marker lines — rewrite them below once the slot is known.
-      const throwSites: { marker: string; errC: string; stmt: Stmt; value: Expression }[] = [];
+      const throwSites: { marker: string; errC: string; stmt: Stmt; value: Expression | null; errCls: string | null }[] = [];
       for (let i = ctx._asyncThrowSites.length - 1; i >= 0; i--) {
         if (ctx._asyncThrowSites[i].k !== K) continue;
         throwSites.unshift(ctx._asyncThrowSites[i]);
@@ -610,9 +636,16 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           cls = annRaw === 'Error' ? 'TscError' : annRaw;
         } else {
           for (const t of throwSites) {
-            if (t.value.kind === 'New' && typeof t.value.name === 'string') {
+            if (t.value?.kind === 'New' && typeof t.value.name === 'string') {
               cls = t.value.name === 'Error' ? 'TscError' : t.value.name;
               break;
+            }
+          }
+          // Join sites carry no throw expression — their spawn's throws
+          // class is the slot class candidate (#355 p.13).
+          if (!cls) {
+            for (const t of throwSites) {
+              if (t.errCls) { cls = t.errCls; break; }
             }
           }
           if (!cls && ctx._selfCtx?.throwsKey) cls = ctx._selfCtx.throwsKey;
@@ -652,15 +685,18 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       }
 
       // Rewrite this try's throw-site markers into slot assignments (#355).
-      // Throws-contract: a thrown class must match the slot's class — a
-      // foreign class would be written raw into a mismatched Result union.
+      // Throws-contract: the class a site carries (its thrown expression, or
+      // the spawn's throws class for a join site, #355 p.13) must match the
+      // slot's class — a foreign class would be written raw into a
+      // mismatched Result union.
       for (const site of throwSites) {
         const mi = lines.findIndex((l) => l.includes(site.marker));
         if (mi < 0) continue;
-        if (site.value.kind === 'New' && typeof site.value.name === 'string'
-            && slotErrCls && site.value.name !== slotErrCls
-            && !(site.value.name === 'Error' && slotErrCls === 'TscError')) {
-          throw ctx.errorCode('E415', site.stmt, { detail: `TypeError: 'throw new ${site.value.name}()' inside this try does not match its error slot '${slotErrCls}': catch it with a matching clause or declare a compatible throws` });
+        const siteCls = site.value?.kind === 'New' && typeof site.value.name === 'string'
+          ? (site.value.name === 'Error' ? 'TscError' : site.value.name)
+          : site.errCls;
+        if (siteCls && slotErrCls && siteCls !== slotErrCls) {
+          throw ctx.errorCode('E415', site.stmt, { detail: `TypeError: 'throw new ${siteCls}()' inside this try does not match its error slot '${slotErrCls}': catch it with a matching clause or declare a compatible throws` });
         }
         const slotType = localSlot ? `Result_void_${slotErrCls}` : bindSub!.resultCType!;
         const indent = lines[mi].slice(0, lines[mi].indexOf(site.marker));

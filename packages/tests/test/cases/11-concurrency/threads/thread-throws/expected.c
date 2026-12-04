@@ -1,14 +1,15 @@
 #include "runtime.h"
 
 typedef struct { TscError _base; } ThreadErr;
-typedef struct { bool ok; union { int _dummy; ThreadErr error; }; } Result_void_ThreadErr;
-typedef struct { Result_void_ThreadErr result; } _spawn_0_env;
 
 static ThreadErr ThreadErr_new(String msg) {
     ThreadErr self = {0};
     self._base.message = msg;
     return self;
 }
+
+typedef struct { bool ok; union { int _dummy; ThreadErr error; }; } Result_void_ThreadErr;
+typedef struct { Result_void_ThreadErr result; } _spawn_0_env;
 
 static void *_spawn_0_fn(void *_arg) {
     _spawn_0_env *env = (_spawn_0_env *)_arg;

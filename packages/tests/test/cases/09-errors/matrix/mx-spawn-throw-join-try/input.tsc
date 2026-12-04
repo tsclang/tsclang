@@ -1,0 +1,14 @@
+// SPAWN error observation via join inside try/catch: the worker's throw
+// must surface to the joining code — join observes env->result and diverts
+// to the catch arm with the worker's payload (#355 p.13).
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function main(): void {
+    const t = spawn throws AppError {
+        throw new AppError("worker failed: " + "disk");
+    };
+    try {
+        await t.join();
+    } catch (e: AppError) {
+        console.log(e.message);
+    }
+}

@@ -1,0 +1,19 @@
+// SPAWN error observation with a mismatched error class: the caller
+// declares `throws AppError` but the worker throws OtherErr — the payload
+// cannot be moved into the caller's Result, so this must be a compile
+// error instead of a silent drop (#355 p.13).
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+class OtherErr extends Error { constructor(msg: string) { super(msg); } }
+async function work(): void throws AppError {
+    const t = spawn throws OtherErr {
+        throw new OtherErr("boom");
+    };
+    await t.join();
+}
+async function main(): void {
+    try {
+        await work();
+    } catch (e: AppError) {
+        console.log(e.message);
+    }
+}

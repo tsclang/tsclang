@@ -7,6 +7,10 @@ async function main(): void {
         const v = helper()?;
         console.log("v");
     };
-    await t.join();
+    try {
+        await t.join();
+    } catch (e: AppError) {
+        console.log(e.message);
+    }
     console.log("joined");
 }

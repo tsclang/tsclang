@@ -1,8 +1,8 @@
-// SPAWN error observation — CURRENT-FACT case (expected green until the
-// target semantics is sanctioned): today env->result is never read by the
-// join, so the throw is silently swallowed. The target semantics proposal
-// is in the matrix report (options A/B/C). This case pins today's behavior
-// so any change is a conscious one.
+// SPAWN error observation — the silent drop is now forbidden: joining a
+// throws-spawn outside try in a non-throws function would destroy the
+// payload without the caller ever seeing it, so this must be a compile
+// error. Observe the error in try/catch or declare the caller throws
+// (#355 p.13; was a CURRENT-FACT pin of the old swallow).
 class AppError extends Error { constructor(msg: string) { super(msg); } }
 async function main(): void {
     const t = spawn throws AppError {

@@ -67,9 +67,13 @@ now actually reach the callee).
 | case | status | hole |
 |---|---|---|
 | mx-spawn-ok-env-freed | OK | control (non-throws path frees env) |
-| mx-spawn-throw-payload-freed | OK-C / LEAK-1 (was **BAD-C**) | fix 6: `String _arg_N` temp pre-declared, no release (ownership into `env->result`); only `after=1` differs — #354 |
-| mx-spawn-throw-skips-rest | **WRONG-SEM** | `env->result = …` emitted inline, no return → statements after throw RUN (confirmed: "after-throw" printed) — #354 |
-| mx-spawn-throw-observed | **OK** (was **BAD-C**) | fix 6: compiles and pins today's swallow: join never reads `env->result`, error silently lost — target semantics needs a decision, report §5 |
+| mx-spawn-throw-payload-freed | OK | #355 p.13: payload moves out of `env->result` into the catch slot (arm-end frees it), env freed on both paths — after=0 |
+| mx-spawn-throw-skips-rest | OK | #355 p.13: the throw now surfaces through join into the catch arm ("after-throw" still never printed) |
+| mx-spawn-throw-observed | **E415** | #355 p.13: the silent drop is forbidden — join outside try in a non-throws fn is a compile error (was a CURRENT-FACT pin of the old swallow) |
+| mx-spawn-throw-join-try | OK | #355 p.13: join in try diverts to the catch arm with the worker's payload (marker mechanism of throw sites) |
+| mx-spawn-throw-join-propagate | OK | #355 p.13: join outside try in a throws fn moves the payload into `self->_result` and unwinds |
+| mx-spawn-throw-join-happy | OK | #355 p.13: happy path — env freed, execution continues after the try |
+| mx-spawn-throw-join-errclass | **E415** | #355 p.13: caller `throws AppError` + spawn `throws OtherErr` — payload cannot move into a differently-typed Result |
 
 ### Containers
 | case | status | hole |

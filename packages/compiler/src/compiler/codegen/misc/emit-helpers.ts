@@ -219,13 +219,19 @@ export function _emitSpawnBlock(ctx: CodeGenContext, varName: string | null, bod
 
       if (throwsTypeName) {
         // Deduped by type name: a shared error type across Result_<T>_<E>
-        // shapes must not suppress this typedef (the old errKey guard could)
+        // shapes must not suppress this typedef (the old errKey guard could).
+        // Sink MUST be topLevel, matching the enclosing throws fn's own
+        // Result typedef and the env typedef below: addTop routes into the
+        // typedefs section, which is merged BEFORE topLevel — inside a
+        // throws async fn the Result lands in topLevel, so an addTop env
+        // used to precede its own Result field's type (invalid C) (#355
+        // p.13).
         emitThrowsResultTypedef(ctx, {
           resultType: `Result_void_${throwsTypeName}`,
           valCType: null,
           errCTypes: [throwsTypeName],
           errKey: throwsTypeName,
-        });
+        }, { sink: 'topLevel', blankBefore: true });
       }
     }
 
@@ -235,13 +241,20 @@ export function _emitSpawnBlock(ctx: CodeGenContext, varName: string | null, bod
     for (const fv of freeVars) envFields.push(fv);
 
     const fieldDecls = envFields.map(f => `${f.ctype} ${f.name};`).join(' ');
-    // Ensure blank line before spawn env typedef only when not following throws-related typedefs
-    if (!hasThrows && ctx.typedefs.length > 0 && ctx.typedefs[ctx.typedefs.length - 1] !== '') {
-      ctx.typedefs.push('');
+    if (hasThrows) {
+      // Same sink as the Result typedef above — the env struct references
+      // it, so the two must stay ordered within topLevel (#355 p.13).
+      ctx.topLevel.push(`typedef struct { ${fieldDecls} } ${envType};`);
+      ctx.topLevel.push('');
+    } else {
+      // Ensure blank line before spawn env typedef only when not following throws-related typedefs
+      if (ctx.typedefs.length > 0 && ctx.typedefs[ctx.typedefs.length - 1] !== '') {
+        ctx.typedefs.push('');
+      }
+      ctx._lastAddedToTypedefs = false; // allow the typedef to go through (not absorbed as companion)
+      ctx.addTop(`typedef struct { ${fieldDecls} } ${envType};`);
+      ctx.addTop('');
     }
-    ctx._lastAddedToTypedefs = false; // allow the typedef to go through (not absorbed as companion)
-    ctx.addTop(`typedef struct { ${fieldDecls} } ${envType};`);
-    ctx.addTop('');
 
     // Build spawn function
     const fnLines: string[] = [];
