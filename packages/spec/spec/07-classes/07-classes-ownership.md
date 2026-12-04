@@ -14,6 +14,30 @@
 
 После move `a` обнуляется, доступ к `a` — ошибка компиляции (`E002: use after move`).
 
+### Move из const-источника
+
+| Паттерн | non-strict | strict |
+|---------|------------|--------|
+| `let b = a`, где `a: const` (класс) | ❌ `E003: cannot move out of "const" binding` | ⚠️ `W008` + move + zero-out |
+| `let b = a`, где `a: const` (tuple, скалярный алиас) | ❌ E003 | ❌ E003 — затирание невозможно |
+| `let b = refParam` (параметр `Ref<T>`) | ❌ `E004: cannot move out of "Ref<T>" borrow` | ❌ E004 |
+
+W008-затирание в strict требует, чтобы C-декларация источника не была `const`-qualified: обычные классы подавляют квалификатор (interior mutability), `Array_<T>` — interior-mutable коллекция, тоже затираема; tuples и скалярные алиасы сохраняют C-`const` — запись в них была бы UB, поэтому даже strict даёт E003.
+
+### Move из поля объекта
+
+`let b = o.inner` для owned-поля класса — **move**: значение покидает объект, слот поля обнуляется. Без zero-out cleanup объекта и cleanup нового владельца дважды освобождают один payload (#355 п.9).
+
+| Паттерн | Семантика | C-вывод |
+|---------|-----------|---------|
+| `let b = o.inner` (`o: let`) | Move + zero-out слота поля | `Inner b = o.inner; memset(&o.inner, 0, sizeof(Inner));` |
+| `let b = o.inner` (`o: const`) | ❌ E003 / strict: ⚠️ W008 + zero-out | как для Ident-источника (таблица выше) |
+| `let b = refParam.inner` (параметр `Ref<T>`) | ❌ E004 | — |
+| `let s = o.label` (поле `string`) | Retain-копия, источник жив | `tsc_string_retain(o.label); String s = o.label;` |
+| чтение `o.inner` после move | ❌ `E006: use of moved field` | — |
+
+Tuple-поля: strict не затирает (C-декларация объекта остаётся `const`) — см. таблицу выше. Деструктуризация (`const { inner } = o`) — по-прежнему copy-семантика, на move из поля не влияет.
+
 ### Передача в функцию
 
 | Паттерн | Семантика | C-вывод |

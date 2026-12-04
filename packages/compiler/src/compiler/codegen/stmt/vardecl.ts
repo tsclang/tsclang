@@ -18,6 +18,16 @@ function hasBigintLiteral(e: Expression | null | undefined): boolean {
 }
 const HEAP_ARRAY_KEYWORDS = ['tsc_array_create', 'tsc_array_filter', 'tsc_array_map',
                               'tsc_array_concat', 'tsc_array_slice'];
+
+// A source binding can only be zeroed after a move when its C declaration is
+// not const-qualified: plain classes/structs suppress the qualifier, interior-
+// mutable collections keep it off; tuples and scalar aliases stay `const` and
+// must not be written through (#355 item 9 — W008 strict moves).
+function _moveZeroableC(ctx: CodeGenContext, ctype: string): boolean {
+  const d = ctx.classes.get(ctype);
+  if (d) return d.isStruct || (!d.isEnum && !d.isTuple && !d.isScalarAlias && !d.isKeyOf && !d.isMutable);
+  return ctype.startsWith('Array_') && _isInteriorMutableCollection(ctype);
+}
 export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[], depth: number) {
     ctx._currentNode = node;
     const I = ' '.repeat(ctx.indent * depth);
@@ -1462,7 +1472,9 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
               const structDef2 = ctx.classes.get(ctype);
               if (structDef2?.fields || ctype.startsWith('Array_')) {
                 if (initSym2?.varKind === 'const') {
-                  if (ctx._strictRules?.size) {
+                  // W008 only when the move can be honored in C (zeroable
+                  // slot); a const-qualified tuple cannot be zeroed — reject.
+                  if (ctx._strictRules?.size && _moveZeroableC(ctx, ctype)) {
                     ctx.warnCode('W008', null, { name: init.name });
                   } else {
                     throw ctx.errorCode('E003');
@@ -1497,7 +1509,13 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                   initSym2._movedSourceNode = init;
                 }
               }
-              if (initSym2?.varKind === 'let' && ((structDef2?.fields && !isPrimitiveTuple) || ctype.startsWith('opt_ref_'))) {
+              // W008 (strict) allows moving out of a const source: the binding
+              // is declared moved, so its C slot must be zeroed too or both
+              // owners free the same payload (#355 item 9). Only zeroable C
+              // declarations qualify — see _moveZeroableC.
+              const _mayZeroSrc = initSym2?.varKind === 'let'
+                || (initSym2?.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, ctype));
+              if (_mayZeroSrc && ((structDef2?.fields && !isPrimitiveTuple) || ctype.startsWith('opt_ref_'))) {
                 p(`${init.name} = (${ctype}){0};`);
               }
             }
@@ -1752,6 +1770,25 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                     throw ctx.errorCode('E004');
                   }
                 }
+              } else if (init.kind === 'Member' && init.object.kind === 'Ident') {
+                // Moving out of an object field follows the same borrow rules
+                // as a plain Ident move (#355 item 9): const source rejected
+                // (W008 under strict rules), Ref<T> param rejected outright.
+                const _objSymPre = ctx.lookup(init.object.name);
+                const _objDefPre = _objSymPre?.ctype ? ctx.classes.get(_objSymPre.ctype) : null;
+                const _fDefPre = _objDefPre?.fields?.find((f) => f.name === init.prop);
+                if (_fDefPre && ctx.classes.has(ctx.resolveType(_fDefPre.typeAnn))) {
+                  if (_objSymPre?.varKind === 'const') {
+                    if (ctx._strictRules?.size && _moveZeroableC(ctx, _objSymPre.ctype ?? '')) {
+                      ctx.warnCode('W008', null, { name: `${init.object.name}.${init.prop}` });
+                    } else {
+                      throw ctx.errorCode('E003');
+                    }
+                  }
+                  if (_objSymPre?.isRefParam) {
+                    throw ctx.errorCode('E004');
+                  }
+                }
               } else if (init.kind === 'Index') {
                 if (!ctype.endsWith(' *') && !(typeAnn?.kind === 'TypeRef' && typeAnn.name === 'Ref')) {
                   const _arrT = ctx.inferType(init.object);
@@ -1829,7 +1866,13 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                     initSym2._movedLine = node.line;
                     initSym2._movedSourceNode = init; // for secondary span
                   }
-                  if (initSym2?.varKind === 'let' && (structDef2?.fields || ctype.startsWith('opt_ref_'))) {
+                  // W008 (strict) allows moving out of a const source: the
+                  // binding is declared moved, so the C slot must be zeroed
+                  // too or both owners free the same payload (#355 item 9).
+                  // Only zeroable C declarations qualify — see _moveZeroableC.
+                  const _mayZeroSrc = initSym2?.varKind === 'let'
+                    || (initSym2?.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, ctype));
+                  if (_mayZeroSrc && (structDef2?.fields || ctype.startsWith('opt_ref_'))) {
                     p(`${init.name} = (${ctype}){0};`);
                   }
                 }
@@ -1845,6 +1888,14 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                   objSym._movedFieldLine[init.prop] = node.line;
                   objSym._movedFieldSourceNode = objSym._movedFieldSourceNode ?? {};
                   objSym._movedFieldSourceNode[init.prop] = init; // for secondary span
+                  // #355 item 9: zero the moved-out slot so the enclosing
+                  // object's cleanup cannot double-release the payload the
+                  // new owner now holds. Guarded by the owner's C-zeroability
+                  // (plain classes suppress const; tuples stay untouched).
+                  const _fCType = ctx.resolveType(fieldType.typeAnn);
+                  if (objSym.varKind === 'let' || (objSym.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, objSym.ctype ?? ''))) {
+                    p(`memset(&${init.object.name}.${init.prop}, 0, sizeof(${_fCType}));`);
+                  }
                 }
               }
               if (ctype === 'String') {
