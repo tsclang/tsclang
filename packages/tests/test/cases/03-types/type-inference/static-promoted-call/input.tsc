@@ -1,0 +1,6 @@
+function make(): i32 { return 42; }
+const v = make();
+function get(): i32 { return v; }
+function main(): void {
+    console.log(get());
+}

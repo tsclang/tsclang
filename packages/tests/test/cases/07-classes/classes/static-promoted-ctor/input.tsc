@@ -1,0 +1,6 @@
+class Point { x: i32; y: i32; constructor(v: i32) { this.x = v; this.y = v * 2; } }
+const p = new Point(5);
+function sum(): i32 { return p.x + p.y; }
+function main(): void {
+    console.log(sum());
+}

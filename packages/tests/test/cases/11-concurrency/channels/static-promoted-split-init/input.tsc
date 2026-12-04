@@ -1,0 +1,8 @@
+const ch = new Channel<i32>(4);
+function send(v: i32): void {
+    ch.send(v);
+}
+function main(): void {
+    send(42);
+    console.log(ch.receive());
+}

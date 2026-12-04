@@ -1,6 +1,7 @@
 import type { TypeAnn, TypeTuple, TypeRef, ObjectField } from '@tsclang/ast';
 import type { CodeGenContext, ClassMetaField } from '../../codegen.js';
 import { PRIMITIVE_MAP, toCType, inferLiteralCType } from '../../types.js';
+import { ensureAtomicCType, ensureChannelCType, ensureSignalCType } from './infer.js';
 // resolve.ts
 
 interface TupleField {
@@ -93,9 +94,9 @@ export function resolveType(ctx: CodeGenContext, typeNode: TypeAnn | string | nu
       if (name === 'AsyncMutex')      return 'TscAsyncMutex';
       if (name === 'Generator')  return `${typeArgs[0] ? ctx.cTypeToIdent(ctx.resolveType(typeArgs[0])) : 'void'}_state`;
       if (name === 'Readonly' && typeArgs?.[0]) return ctx.resolveType(typeArgs[0]);
-      if (name === 'Atomic')     return `Atomic_${typeArgs[0] ? ctx.cTypeToIdent(ctx.resolveType(typeArgs[0])) : 'i32'}`;
-      if (name === 'Channel')    return `Channel_${typeArgs[0] ? ctx.cTypeToIdent(ctx.resolveType(typeArgs[0])) : 'i32'}`;
-      if (name === 'Signal')     return `Signal_${typeArgs[0] ? ctx.cTypeToIdent(ctx.resolveType(typeArgs[0])) : 'i32'}`;
+      if (name === 'Atomic')     return ensureAtomicCType(ctx, typeArgs[0] ? ctx.resolveType(typeArgs[0]) : 'int32_t');
+      if (name === 'Channel')    return ensureChannelCType(ctx, typeArgs[0] ? ctx.resolveType(typeArgs[0]) : 'int32_t');
+      if (name === 'Signal')     return ensureSignalCType(ctx, typeArgs[0] ? ctx.resolveType(typeArgs[0]) : 'int32_t');
       if (name === 'Promise')    return `Promise_${typeArgs[0] ? ctx.cTypeToIdent(ctx.resolveType(typeArgs[0])) : 'void'}`;
       if (name === 'volatile')   return `volatile ${ctx.resolveType(typeArgs[0])}`;
       if (name === 'Volatile')   return `volatile ${ctx.resolveType(typeArgs[0])} *`;

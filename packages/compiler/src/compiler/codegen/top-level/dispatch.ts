@@ -1,4 +1,4 @@
-import type { Stmt, Param, Decorator, TypeAnn, TypeRef, FuncOverload, DeclareModule, DeclareConst, DeclareFunction, VarDeclItem } from '@tsclang/ast';
+import type { Stmt, Param, Decorator, TypeAnn, TypeRef, FuncOverload, FuncDecl, DeclareModule, DeclareConst, DeclareFunction, VarDeclItem, New, Expression } from '@tsclang/ast';
 import type { CodeGenContext, DeclareModuleEntry } from '../../codegen.js';
 // dispatch.ts
 import { handleStdlibImport, LANGUAGE_BUILTINS } from '../../stdlib-registry.js';
@@ -266,23 +266,79 @@ export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
             };
             // C statics need constant initializers: a Call, a string
             // concat/format (runtime tsc_string_* call even with all-literal
-            // parts) or a runtime-API `new` (Map/Array/... — create call;
-            // ctor-less user classes stay direct: classInitLiteral emits a
-            // constant compound literal) must become zero-init decl +
-            // runtime assignment at the declaration's source position.
-            // New/concat splits need a type annotation: the zero-init decl is
-            // emitted with init nulled, and only the annotation carries the
-            // type there (same rule as _loopVarGlobals below).
+            // parts) or a `new` whose emitted expression is runtime (create
+            // call / ctor call / runtime field default) must become zero-init
+            // decl + runtime assignment at the declaration's source position
+            // (#352). #365: the split applies to New nodes without a type
+            // annotation too — the zero-init decl is emitted with init
+            // nulled, so the declared type is carried by a synthetic
+            // `_internal` annotation inferred from the init expression
+            // (vardecl's annotation-less fallback is 'double').
+            const _isNewRuntimeInit = (nd: unknown): boolean => {
+              const n = nd as New | undefined;
+              if (!n || n.kind !== 'New') return false;
+              if (n.name === 'Readonly') return _isNewRuntimeInit(n.args?.[0]?.expr);
+              // Constant compound literals keep the direct path
+              if (n.name === 'Error' || n.name === 'Atomic') {
+                const a = n.args?.[0]?.expr;
+                return a ? a.kind !== 'Literal' : false;
+              }
+              // #330: on allocator 'static' the vardecl Channel special case
+              // emits a BSS ring with a constant initializer — valid as a
+              // static C initializer, so no split is needed (capacity is a
+              // literal; E301 fires otherwise in the special case).
+              if (n.name === 'Channel' && ctx._allocatorName === 'static') return false;
+              if (!ctx.classes.has(n.name)) return true; // runtime API: create/parse calls
+              const cls = ctx.classes.get(n.name)!;
+              if (cls._isPool || cls._isHeap) return false; // pool: E415; heap: separate investigation
+              if (cls._isThrowsClass || cls.methods?.some((m) => m.name === 'constructor')) return true; // X_new() call
+              // ctor-less: constant only while every field default is a C constant
+              const _fields = (cls.fields ?? []) as { init?: Expression }[];
+              return _fields.some((f) => f.init && (_hasCallNode(f.init) || ctx._isHeapStringInit(f.init)));
+            };
             const _needsSplitInit = !!node.init && (
               _hasCallNode(node.init)
-              || (node.typeAnn && (ctx._isHeapStringInit(node.init)
-                || (node.init.kind === 'New' && !ctx.classes.has(node.init.name)))));
+              || ctx._isHeapStringInit(node.init)
+              || _isNewRuntimeInit(node.init));
             if (_needsSplitInit) {
               const _savedInit = node.init;
+              const _savedAnn = node.typeAnn;
+              let _declCt: string | null = null;
+              if (!node.typeAnn) {
+                // Infer the declared type from the init expression WITHOUT
+                // tryPullPendingFunc side effects: this gate runs in Phase A.0,
+                // before Phase A registers classes — pulling a callee body
+                // now would emit it against an empty type registry (and
+                // reorders its C output ahead of the zero-init decl). A call
+                // to a not-yet-emitted function takes the return type from
+                // its pending AST declaration instead.
+                const _inferNoPull = (e: Expression): string | null => {
+                  if (e.kind === 'Call' && e.callee.kind === 'Ident') {
+                    const sym0 = ctx.lookup(e.callee.name);
+                    if (sym0?.ctype && sym0.ctype !== 'void') return sym0.ctype;
+                    const pend = ctx._pendingFuncs?.get(e.callee.name);
+                    const fd = (pend ?? []).find((d: Stmt) => {
+                      const k = d.kind === 'Export' ? (d.decl as Stmt | undefined)?.kind : d.kind;
+                      return k === 'FuncDecl' || k === 'FuncOverload';
+                    }) as (FuncDecl & { returnType?: TypeAnn | null }) | undefined;
+                    const rt = fd?.returnType;
+                    return rt ? ctx.resolveType(rt) : null;
+                  }
+                  return ctx.inferType(e);
+                };
+                const it = _inferNoPull(_savedInit!);
+                if (it) {
+                  _declCt = it;
+                  node.typeAnn = { kind: 'TypeRef' as const, name: it, typeArgs: [] as TypeAnn[], _internal: true } as TypeRef;
+                }
+              } else {
+                _declCt = ctx.resolveType(node.typeAnn);
+              }
               node.init = null;
               const varLines: string[] = [];
               ctx.visitStmt(node, varLines, 0);
               node.init = _savedInit;
+              node.typeAnn = _savedAnn;
               for (const line of varLines) {
                 const trimmed = line.trim();
                 if (!trimmed) continue;
@@ -292,7 +348,14 @@ export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
               }
               ctx.topLevel.push('');
               // Generate init expression and collect runtime assignment
-              const _initC = ctx.exprToC(_savedInit!, [], 0);
+              let _initC = ctx.exprToC(_savedInit!, [], 0);
+              // A bare braced list is not assignable in C — wrap it into a
+              // compound literal. That includes ctor-less `new` literals and
+              // the tsc_signal_create_* macros (std/reactive.h defines them
+              // as braced initializers, not functions).
+              if (_declCt && (_initC.startsWith('{') || /^tsc_signal_create_/.test(_initC))) {
+                _initC = `(${_declCt})${_initC}`;
+              }
               const _splitInit = `${ctx._modulePrefix ? (ctx._modulePrefix + _origName) : _origName} = ${_initC};`;
               if (ctx._processedVarDecls?.has(node)) {
                 // Phase A.0 pre-emission (#295 v2a): the assignment runs at the

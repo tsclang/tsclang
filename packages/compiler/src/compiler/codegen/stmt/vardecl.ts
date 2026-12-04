@@ -3,6 +3,7 @@ import type { Expression, TypeAnn, TypeRef, VarDecl, ObjectField, Call, Block, L
 import type { SymbolInfo } from '@tsclang/ast';
 import { resolveDecimalBase } from '../types/decimal.js';
 import { RUNTIME_CHANNEL_IDENTS } from '../types/helpers.js';
+import { ensureAtomicCType, ensureChannelCType, ensureSignalCType } from '../types/infer.js';
 import { _isInteriorMutableCollection } from '../misc/emit-helpers.js';
 const PRIMITIVE_IDENTS = new Set(['i8','i16','i32','i64','u8','u16','u32','u64','f32','f64','d8','d16','d32','d64','boolean','usize']);
 
@@ -217,14 +218,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
         if (init?.kind === 'New' && init.name === 'Atomic') {
           const tArg = init.typeArgs?.[0];
           const innerCtype = tArg ? ctx.resolveType(tArg) : 'int32_t';
-          const ident = ctx.cTypeToIdent(innerCtype);
-          const atomicType = `Atomic_${ident}`;
-          if (!ctx._emittedAtomicTypes.has(atomicType)) {
-            ctx._emittedAtomicTypes.add(atomicType);
-            ctx.includes.add('#include <stdatomic.h>');
-            ctx.addTop(`typedef struct { _Atomic ${innerCtype} value; } ${atomicType};`);
-            ctx.addTop('');
-          }
+          const atomicType = ensureAtomicCType(ctx, innerCtype);
           const initVal = init.args?.[0] ? ctx.exprToC(init.args[0].expr, lines, depth) : '0';
           p(`${atomicType} ${name} = {.value = ${initVal}};`);
           ctx.define(name, { ctype: atomicType, varKind, _isAtomic: true, _atomicInner: innerCtype });
@@ -292,12 +286,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           const tArg = init.typeArgs?.[0];
           const et = tArg ? ctx.resolveType(tArg) : 'int32_t';
           const etIdent = ctx.cTypeToIdent(et);
-          const sigType = `Signal_${etIdent}`;
-          if (!ctx._emittedSignalTypedefs.has(sigType)) {
-            ctx._emittedSignalTypedefs.add(sigType);
-            ctx.addTop(`typedef struct { ${et} _value; void (**_effects)(void); size_t _effect_count; ${et} (*_compute)(void); } ${sigType};`);
-            ctx.addTop('');
-          }
+          const sigType = ensureSignalCType(ctx, et);
           const initVal = init.args?.[0] ? ctx.exprToC(init.args[0].expr, lines, depth) : '0';
           p(`${sigType} ${name} = tsc_signal_create_${etIdent}(${initVal});`);
           ctx.define(name, { ctype: sigType, varKind, _isSignal: true, _signalElemType: etIdent });
@@ -622,18 +611,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           const tArg = init.typeArgs?.[0];
           const innerCtype = tArg ? ctx.resolveType(tArg) : 'int32_t';
           const ident = ctx.cTypeToIdent(innerCtype);
-          const chanType = `Channel_${ident}`;
-          if (!ctx._emittedChannelTypes.has(chanType)) {
-            ctx._emittedChannelTypes.add(chanType);
-            // Instantiate the channel runtime for non-builtin element types;
-            // runtime.h already covers i32/i64/f64/bool. Goes into the typedefs
-            // section so it precedes the Channel_T wrapper below.
-            if (!RUNTIME_CHANNEL_IDENTS.has(ident)) {
-              ctx.addTypeDecl(`TSC_CHANNEL_DEF(${innerCtype}, ${ident})`);
-            }
-            ctx.addTop(`typedef struct { TscChannel_${ident} *_inner; } ${chanType};`);
-            ctx.addTop('');
-          }
+          const chanType = ensureChannelCType(ctx, innerCtype);
           // Static/embedded profile: channel storage lives in BSS, no heap.
           // The capacity must be a compile-time integer literal.
           if (ctx._allocatorName === 'static') {
@@ -932,7 +910,10 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
         const isGenericClassInst = !enumDef2 && ctx._genericClasses &&
           [...ctx._genericClasses.keys()].some((n: string) => ctype.startsWith(n + '_'));
         // opt_ types suppress const only when inferred (no type annotation); with explicit T|null annotation, keep const
-        const suppressConst = (enumDef2?.isEnum && !enumDef2?.isConst && !enumDef2?.isStringLiteralUnion) || enumDef2?.isKeyOf || enumDef2?.isMutable || enumDef2?.isStruct || (ctype.startsWith('opt_') && !typeAnn) || ctype.startsWith('_anon_') || ctype === 'Slice_u8' || (enumDef2 && !enumDef2.isEnum && !enumDef2.isStruct && !enumDef2.isScalarAlias && !enumDef2.isTuple) || isGenericClassInst || ctype.startsWith('volatile ') || ctype === 'Date' || _isInteriorMutableCollection(ctype);
+        // #365: a `const` decl emitted without its initializer (promoted-static
+        // split-init) is completed by a runtime assignment — the storage is
+        // written after declaration, so the C const qualifier must not apply.
+        const suppressConst = !init || (enumDef2?.isEnum && !enumDef2?.isConst && !enumDef2?.isStringLiteralUnion) || enumDef2?.isKeyOf || enumDef2?.isMutable || enumDef2?.isStruct || (ctype.startsWith('opt_') && !typeAnn) || ctype.startsWith('_anon_') || ctype === 'Slice_u8' || (enumDef2 && !enumDef2.isEnum && !enumDef2.isStruct && !enumDef2.isScalarAlias && !enumDef2.isTuple) || isGenericClassInst || ctype.startsWith('volatile ') || ctype === 'Date' || _isInteriorMutableCollection(ctype);
         const qualifier = (varKind === 'const' && !suppressConst) ? 'const ' : '';
 
         // #298 s3: literal-backed array marked by the block/top-level
@@ -1968,11 +1949,26 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           ? ctx.lookup(init.callee.name)
           : null;
         const _resSym = _resCallSym?._isThrowsFunc ? _resCallSym : null;
+        // #365: promoted-static split-init nulls the init, so the New-based
+        // special cases above never run and their symbol flags are lost —
+        // member calls in function bodies would emit raw dotted C. Derive the
+        // wrapper flags from the resolved ctype (pointer ctypes excluded:
+        // Arc<Atomic<T>> shares the Atomic_ prefix but is not an atomic value).
+        const _splitWrapperFlags = !init && !ctype.endsWith(' *') ? (
+          ctype.startsWith('Channel_')
+            ? { _isChannel: true, _channelInner: ctx._arrIdentToCType(ctype.slice(8)), _channelIdent: ctype.slice(8) }
+          : ctype.startsWith('Signal_')
+            ? { _isSignal: true, _signalElemType: ctype.slice(7) }
+          : ctype.startsWith('Atomic_')
+            ? { _isAtomic: true, _atomicInner: ctx._arrIdentToCType(ctype.slice(7)) }
+          : {}
+        ) : {};
         ctx.define(name, { ctype, varKind, constValue, initNode: init,
                             ...(isStringRef ? { isStringRef: true } : {}),
                             ...(_refInnerType ? { isPointer: true, derefType: _refInnerType } : {}),
                             ...(_isPtrByCtype ? { isPointer: true } : {}),
-                            ...(_resSym ? { _resultType: _resSym._resultType, _resultIsVoid: _resSym._resultIsVoid, _resultValueType: _resSym._resultValueType, _resultErrKey: _resSym._resultErrKey, _resultErrTypes: _resSym._resultErrTypes } : {}) });
+                            ...(_resSym ? { _resultType: _resSym._resultType, _resultIsVoid: _resSym._resultIsVoid, _resultValueType: _resSym._resultValueType, _resultErrKey: _resSym._resultErrKey, _resultErrTypes: _resSym._resultErrTypes } : {}),
+                            ..._splitWrapperFlags });
         // Register cleanup for class variables with owned resources: string
         // fields, a throws _base message, or class-typed fields that cascade
         // into their own _free (#354)

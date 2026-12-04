@@ -1,0 +1,9 @@
+import { Signal } from "std/reactive";
+const count = new Signal<i32>(0);
+function bump(): void {
+    count.set(count.get() + 1);
+}
+function main(): void {
+    bump();
+    console.log(count.get());
+}

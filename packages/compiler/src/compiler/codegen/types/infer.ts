@@ -1,7 +1,7 @@
 import type { CodeGenContext } from '../../codegen.js';
-import type { Expression, Call, TypeAnn, Arrow, Member, TypeRef, Ident, MethodSig, Param, Argument } from '@tsclang/ast';
+import type { Expression, Call, TypeAnn, Arrow, Member, TypeRef, Ident, MethodSig, Param, Argument, New } from '@tsclang/ast';
 import { inferLiteralCType, PRIMITIVE_MAP } from '../../types.js';
-import { _guardResultValue } from './helpers.js';
+import { _guardResultValue, RUNTIME_CHANNEL_IDENTS } from './helpers.js';
 
 interface RtField { name?: string; label?: string; typeAnn?: TypeAnn; ctype?: string; _ctype?: string; }
 interface RtMethod { name: string; returnType?: TypeAnn | null; }
@@ -262,6 +262,26 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
         if (node.name === 'Set') {
           const et = node.typeArgs?.[0] ? ctx.resolveType(node.typeArgs[0]) : 'int32_t';
           return `TscSet_${ctx.cTypeToIdent(et)}`;
+        }
+        // #365: Channel/Signal/Atomic inference must both name the concrete
+        // wrapper type AND guarantee its typedef — the inferred type is used
+        // as a standalone declaration type by the promoted-static split-init
+        // path (same idempotent-ensure pattern as TscMap above).
+        if (node.name === 'Channel') {
+          return ensureChannelCType(ctx, node.typeArgs?.[0] ? ctx.resolveType(node.typeArgs[0]) : 'int32_t');
+        }
+        if (node.name === 'Signal') {
+          return ensureSignalCType(ctx, node.typeArgs?.[0] ? ctx.resolveType(node.typeArgs[0]) : 'int32_t');
+        }
+        if (node.name === 'Atomic') {
+          return ensureAtomicCType(ctx, node.typeArgs?.[0] ? ctx.resolveType(node.typeArgs[0]) : 'int32_t');
+        }
+        if (node.name === 'AbortController') return 'TscAbortController';
+        if (node.name === 'URL') return 'TscURL';
+        // new Arc<T>() / new Weak<T>(val) → inner pointer
+        if (node.name === 'Arc' || node.name === 'Weak') {
+          const t = node.typeArgs?.[0] ? ctx.resolveType(node.typeArgs[0]) : 'void';
+          return `${t} *`;
         }
         const tArgs = node.typeArgs;
         if (tArgs && tArgs.length > 0) {
@@ -1079,4 +1099,50 @@ export function inferTypeWithParams(ctx: CodeGenContext, arrowNode: Arrow, param
     }
     if (hasParams) ctx.popScope();
     return result;
+}
+
+// #365: shared idempotent typedef emitters for New wrapper types. The
+// vardecl special cases emit these only while the `new` initializer is
+// live; the promoted-static split-init path nulls the init first, so
+// inference must guarantee the typedef on its own (Map pattern).
+export function ensureChannelCType(ctx: CodeGenContext, et: string): string {
+    const ident = ctx.cTypeToIdent(et);
+    const chanType = `Channel_${ident}`;
+    if (!ctx._emittedChannelTypes.has(chanType)) {
+      ctx._emittedChannelTypes.add(chanType);
+      // Instantiate the channel runtime for non-builtin element types
+      // (runtime.h already covers i32/i64/f64/bool)
+      if (!RUNTIME_CHANNEL_IDENTS.has(ident)) {
+        ctx.addTypeDecl(`TSC_CHANNEL_DEF(${et}, ${ident})`);
+      }
+      ctx.addTop(`typedef struct { TscChannel_${ident} *_inner; } ${chanType};`);
+      ctx.addTop('');
+    }
+    return chanType;
+}
+
+export function ensureSignalCType(ctx: CodeGenContext, et: string): string {
+    const ident = ctx.cTypeToIdent(et);
+    const sigType = `Signal_${ident}`;
+    // Emit unconditionally (idempotent): the promoted-static split-init path
+    // resolves the type in Phase A.0 — before the std/reactive import sets
+    // _stdReactiveImported — and nothing re-emits the typedef afterwards.
+    if (!ctx._emittedSignalTypedefs.has(sigType)) {
+      ctx._emittedSignalTypedefs.add(sigType);
+      ctx.addTop(`typedef struct { ${et} _value; void (**_effects)(void); size_t _effect_count; ${et} (*_compute)(void); } ${sigType};`);
+      ctx.addTop('');
+    }
+    return sigType;
+}
+
+export function ensureAtomicCType(ctx: CodeGenContext, et: string): string {
+    const ident = ctx.cTypeToIdent(et);
+    const atomicType = `Atomic_${ident}`;
+    if (!ctx._emittedAtomicTypes.has(atomicType)) {
+      ctx._emittedAtomicTypes.add(atomicType);
+      ctx.includes.add('#include <stdatomic.h>');
+      ctx.addTop(`typedef struct { _Atomic ${et} value; } ${atomicType};`);
+      ctx.addTop('');
+    }
+    return atomicType;
 }
