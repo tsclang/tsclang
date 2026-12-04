@@ -21,6 +21,7 @@ static void User_free(User *self) {
 static Box_User Box_User_new(User v) {
     Box_User self = {0};
     { User _tsc_tmp = v; tsc_string_retain(_tsc_tmp.name); User_free(&self.value); self.value = _tsc_tmp; }
+    User_free(&v);
     return self;
 }
 

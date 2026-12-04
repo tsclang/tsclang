@@ -133,7 +133,7 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
         break;
       }
     }
-    const _classEntry: ClassMeta = { fields: fields as unknown as ClassMetaField[], methods, superClass: effectiveSuperClass, isStruct: true, implements_,
+    const _classEntry: ClassMeta = { fields: fields as unknown as ClassMetaField[], methods, superClass: effectiveSuperClass, isStruct: true, _userClass: true, implements_,
       ...(cname !== name ? { _cname: cname } : {}),
       ...(isThrowsClass ? { _isThrowsClass: true } : {}),
       ...(_classDecoratorInits.length > 0 ? { _decoratorInits: _classDecoratorInits } : {}),

@@ -3,6 +3,7 @@ import { DEFAULT_TARGET } from '@tsclang/shared';
 import type { Expression, Call, Argument, SymbolInfo, Param, TypeRef } from '@tsclang/ast';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { escapeCString } from '../expr/literals.js';
+import { _moveZeroableC } from '../stmt/vardecl.js';
 
 // True when the expression contains a Call anywhere — such a callee has side
 // effects (e.g. a factory allocating a closure env) and must be evaluated once.
@@ -586,7 +587,12 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
               _moveArgSym._moved = true;
               _moveArgSym._movedLine = a.expr.line;
               _moveArgSym._movedSourceNode = a.expr;
-              if (_moveArgSym.varKind === 'let' && _hasFields) {
+              // #355 follow-up: the move must zero the C-side source, or the
+              // source's own cleanup and the callee's param release both free
+              // the same payload. Covers let locals, fn params (owned by the
+              // callee once passed), and const under strict (W008 warned above).
+              if (_hasFields && (_moveArgSym.varKind === 'let' || _moveArgSym._isFnParam
+                || (_moveArgSym.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, paramType)))) {
                 if (!ctx._postStmtCleanups) ctx._postStmtCleanups = [];
                 ctx._postStmtCleanups.push(`${I}${a.expr.name} = (${paramType}){0};`);
               }

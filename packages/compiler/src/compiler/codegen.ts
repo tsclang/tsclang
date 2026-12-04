@@ -151,6 +151,11 @@ export interface MethodInfo {
 export interface ClassMeta {
   // Kind discriminants
   isStruct?: boolean;
+  // Declared with `class`/`struct` at top level (not a compiler-synthesized
+  // shape: _anon_*, Pick/Omit/Partial, deferred destructuring). #355 follow-up:
+  // only user classes get the owned-param release — synthesized shapes may
+  // alias borrowed fields and have no typedef in the C output.
+  _userClass?: boolean;
   isTuple?: boolean;
   isEnum?: boolean;
   isScalarAlias?: boolean;
@@ -423,6 +428,10 @@ class Context {
 
   // Cleanup
   _blockCleanupStack!: CleanupLevel[];
+  // #355 follow-up: class-param release statements (`X_free(&p)`) collected
+  // by emitFuncBody and consumed by visitBlock once the fn body frame exists,
+  // so params ride the same cleanup routes as block locals.
+  _pendingParamCleanups: string[] | null = null;
   _usesGotoCleanup!: boolean;
   _throwsOwnedVars!: string[];
   _gotoCleanupPreDecls!: Map<string, string> | null;

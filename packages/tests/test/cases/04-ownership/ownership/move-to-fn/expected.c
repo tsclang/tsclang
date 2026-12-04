@@ -2,14 +2,15 @@
 
 typedef struct { String data; } Buffer;
 
-void consume_Buffer(Buffer buf) {
-    tsc_out_string(buf.data);
-    tsc_out_ch('\n');
-}
-
 static void Buffer_free(Buffer *self) {
     if (!self) return;
     tsc_string_release(self->data);
+}
+
+void consume_Buffer(Buffer buf) {
+    tsc_out_string(buf.data);
+    tsc_out_ch('\n');
+    Buffer_free(&buf);
 }
 
 int main(void) {

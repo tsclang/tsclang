@@ -17,6 +17,7 @@ static void Inner_free(Inner *self) {
 static Outer Outer_new(Inner i) {
     Outer self = {0};
     { Inner _tsc_tmp = i; tsc_string_retain(_tsc_tmp.tag); Inner_free(&self.inner); self.inner = _tsc_tmp; }
+    Inner_free(&i);
     return self;
 }
 

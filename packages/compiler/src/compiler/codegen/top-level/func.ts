@@ -531,6 +531,8 @@ export function emitFuncBody(ctx: CodeGenContext, funcName: string, body: Block 
     });
     const _nonRestParams = params.filter((p: Param) => !p.rest);
     const _lastNonRest = _nonRestParams[_nonRestParams.length - 1];
+    // #355 follow-up: release statements for owned class params (see below)
+    const _paramCleanups: string[] = [];
 
     for (const p of params) {
       if (p.rest) {
@@ -568,11 +570,22 @@ export function emitFuncBody(ctx: CodeGenContext, funcName: string, body: Block 
           : undefined;
         const _funcRet = _isFuncParam ? ((p.typeAnn as TypeFunc).ret ? ctx.resolveType((p.typeAnn as TypeFunc).ret) : 'void') : undefined;
         const _funcParams = _isFuncParam ? ((p.typeAnn as TypeFunc).params ?? []).map((pt: TypeAnn) => ctx.resolveType(pt)) : undefined;
-        ctx.define(p.name, { ctype: _ct, isPointer: _ct.endsWith('*'), isRefParam: _isRef,
+        ctx.define(p.name, { ctype: _ct, isPointer: _ct.endsWith('*'), isRefParam: _isRef, _isFnParam: true,
                               ...(_isMut ? { isMutParam: true } : {}),
                               ...(_isArc ? { isArc: true, derefType: _derefType } : {}),
                               ...(_isFuncParam ? { closureRetType: _funcRet, closureParamTypes: _funcParams } : {}),
                               ...(_derefType && !_isArc ? { derefType: _derefType } : {}) });
+        // #355 follow-up: a value-class param is an owned local of the callee —
+        // the function must release it when it exits (fall-through, returns,
+        // goto-cleanup). User classes only: synthesized shapes (_anon_*,
+        // Pick/Omit/Partial) may alias borrowed fields and must not release.
+        // Collected here, registered into the body frame by visitBlock (same
+        // routes as locals, incl. suppress on `return p;`).
+        if (ctx.classes.get(_ct)?._userClass) {
+          ctx._ensureClassFree(_ct);
+          const _paramFreeFn = ctx.classes.get(_ct)?._classFreeFn;
+          if (_paramFreeFn) _paramCleanups.push(`${_paramFreeFn}(&${p.name})`);
+        }
       }
     }
     if (_scalarRest && _lastNonRest) {
@@ -611,7 +624,9 @@ export function emitFuncBody(ctx: CodeGenContext, funcName: string, body: Block 
     // capture cells for nested named functions (visitBlock pre-scan).
     const _savedFnBodyParams = ctx._fnBodyParamsForCells;
     ctx._fnBodyParamsForCells = params;
+    ctx._pendingParamCleanups = _paramCleanups;
     ctx.visitBlock(body!, lines, 0);
+    ctx._pendingParamCleanups = null;
     ctx._fnBodyParamsForCells = _savedFnBodyParams;
 
     if (ctx._usesGotoCleanup) {

@@ -55,7 +55,11 @@ Tuple-поля: strict не затирает (C-декларация объек�
 
 | Паттерн | Семантика | C-вывод |
 |---------|-----------|---------|
-| `foo(a)` (param: `T`) | Move + zero-out после вызова | `foo(a); a = (User){0};` (через `_postStmtCleanups`) |
+| `foo(a)`, `a: let` | Move + zero-out после вызова | `foo(a); a = (User){0};` (через `_postStmtCleanups`) |
+| `foo(a)`, `a: const` | ❌ `E003`; в strict — `W008` + zero-out | `foo(a); a = (User){0};` (strict) |
+| `foo(a)`, `a` — параметр текущей функции | Move + zero-out (как `let`) | `foo(a); a = (User){0};` |
+| параметр `u: User` внутри `foo` | **Callee владеет параметром** | `User_free(&u)` в конце тела и на каждом `return` |
+| `return u;` (параметр) | Move наружу — release подавлен | `return u;` без `User_free(&u)` |
 
 ```typescript
 function process(u: User): void { /* владеет u */ }
@@ -65,11 +69,16 @@ console.log(user.name);  // ❌ E002: use after move
 ```
 
 ```c
-void process_User(User u) { /* u перемещён */ }
+void process_User(User u) {
+    /* ... */
+    User_free(&u);       // callee освобождает owned-параметр
+}
 User user = User_new("Alice", 30);
 process_User(user);
 memset(&user, 0, sizeof(User));  // zero-out после вызова
 ```
+
+Обоснование (#355 follow-up): value-параметр класса — owned-локаль callee. Раньше callee не освобождал его (утечка heap-payload при move-вызове: источник затирался `{0}`, его cleanup становился no-op, а копия в callee жила вечно). Zero-out источника распространён на параметры и `const`+strict (`W008`) — без него cleanup источника и освобождение параметра в callee дважды освобождали бы один payload. `return u;` отдаёт владение вызывающему — release подавляется тем же механизмом, что и для локалей (`_suppressCleanupFor`).
 
 ### Ref\<T\> / Mut\<T\>
 

@@ -9,13 +9,13 @@ Result_void_AppError fail_string(String path) {
     return (Result_void_AppError){.ok = false, .error = AppError_new(tsc_string_concat(STR_LIT("cannot open: "), path))};
 }
 
-AppError wrapErr_AppError(AppError e) {
-    return e;
-}
-
 static void AppError_free(AppError *self) {
     if (!self) return;
     tsc_string_release(self->_base.message);
+}
+
+AppError wrapErr_AppError(AppError e) {
+    return e;
 }
 
 static void Result_void_AppError_free(Result_void_AppError *r) {

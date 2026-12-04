@@ -915,7 +915,11 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           const anonName = `_anon_${ctx._anonStructCount++}`;
           const fields = init.props.map((p) => {
             const ft = ctx.inferType(p.value);
-            return { name: typeof p.key === 'string' ? p.key : '', typeAnn: { kind: 'TypeRef' as const, name: ft, typeArgs: [] }, _ctype: ft };
+            // `_internal`: `ft` is a C type name ('String', 'int32_t') — the
+            // standalone-name guards in resolveType (E106) must not fire when
+            // these synthetic field annotations are re-resolved (#355 follow-up:
+            // _ensureClassFree on a generic param backed by this shape).
+            return { name: typeof p.key === 'string' ? p.key : '', typeAnn: { kind: 'TypeRef' as const, name: ft, typeArgs: [], _internal: true }, _ctype: ft };
           });
           // Defer emission: don't create typedef or variable yet С‚РђР¤ expand at destructuring time
           ctx._deferredAnons.set(name, { fields, init });

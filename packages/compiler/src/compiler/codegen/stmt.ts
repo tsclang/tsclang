@@ -14,6 +14,14 @@ export function visitBlock(ctx: CodeGenContext, block: Block, lines: string[], d
     if (!_isLoopBody) ctx._loopBodyCleanups = null;
     ctx.pushScope();
     ctx._blockCleanupStack.push({ list: [], set: new Set(), scopeIdx: ctx.scopes.length - 1 });
+    // #355 follow-up: emitFuncBody parks class-param releases here — after the
+    // body frame exists but before any statement — so `_registerCleanup` routes
+    // them exactly like a local's (scope end, returns, goto cleanup label,
+    // suppress-on-return-move). The buffer is fn-scoped: nested blocks see null.
+    if (ctx._pendingParamCleanups) {
+      for (const c of ctx._pendingParamCleanups) ctx._registerCleanup(c);
+      ctx._pendingParamCleanups = null;
+    }
     const blockPoolVars: { name: string; className: string }[] = [];
     const blockHeapVars: { name: string; className: string }[] = [];
     const prevPoolVars = ctx._currentBlockPoolVars;
