@@ -1,0 +1,9 @@
+// Promise.all items must be direct async function calls by name —
+// a promise stored in a variable is not supported yet (#355 p.12).
+class Err { message: string; }
+async function a(): i32 throws Err { return 1; }
+async function main(): void {
+    const p = a();
+    const [x] = await Promise.all([p]);
+    console.log(x);
+}

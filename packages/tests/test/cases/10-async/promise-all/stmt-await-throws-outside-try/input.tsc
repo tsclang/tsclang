@@ -1,0 +1,17 @@
+// Statement-position await Promise.all([...]) (wait all, discard values):
+// a failed throws item auto-propagates outside try in a throws caller (#355 p.12).
+class Err { message: string; }
+async function a(): i32 throws Err { throw new Err("boom-a"); }
+async function b(): i32 throws Err { return 2; }
+async function caller(): i32 throws Err {
+    await Promise.all([a(), b()]);
+    return 3;
+}
+async function main(): void {
+    try {
+        const v = await caller();
+        console.log(v);
+    } catch (e: Err) {
+        console.log(e.message);
+    }
+}

@@ -165,6 +165,8 @@ async function fetchUser(id: i32): User { ... }           // компилято�
 async function fetchUser(id: i32): Promise<User> { ... }  // то же самое явно
 ```
 
+Аннотация `Promise<T>` разворачивается до внутреннего `T` до построения Result-типа (#355 п.12): `Promise<i32> throws Err` даёт `Result_i32_Err`, и только `Promise<void> throws Err` — `Result_void_Err`. Голая `T` (без обёртки) — тот же путь: `i32 throws Err` → `Result_i32_Err`.
+
 Создать `Promise<T>` вручную (для оборачивания callback-based API):
 
 ```typescript

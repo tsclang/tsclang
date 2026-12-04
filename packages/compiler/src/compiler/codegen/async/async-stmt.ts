@@ -2,7 +2,7 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { AsyncEmitCtx } from './async-emit.js';
 import type { SpawnInfo } from './scan.js';
-import { _awaitItemCallName } from './helpers.js';
+import { _awaitItemCallName, _validatePromiseGroupItems } from './helpers.js';
 import { ensureResultFree, emitThrowsResultTypedef } from '../types/result.js';
 // async-stmt.ts
 
@@ -173,6 +173,15 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       const ai = ctx._awaitInfoOf(s.init);
       if (!ai) return;
 
+      // Promise.all / allSettled bound to a single variable: only the
+      // destructured form is supported — the whole-group value would need a
+      // tuple type (#355 p.12)
+      if (ai.kind === 'promise-all' || ai.kind === 'promise-allSettled') {
+        const comb = ai.kind.slice('promise-'.length);
+        throw ctx.errorCode('E415', s, { detail: `TypeError: Promise.${comb}() result must be destructured — 'const [x, y] = await Promise.${comb}([...])'; binding the whole group to a variable is not supported yet` });
+      }
+      _validatePromiseGroupItems(ctx, ai, s);
+
       // Promise.race / Promise.any: poll all, take first done's result
       if (ai.kind === 'promise-race' || ai.kind === 'promise-any') {
         const baseIdx = actx.awaitIdx;
@@ -294,6 +303,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       ctx._checkBorrowsAcrossAwait(s.init);
       const ai = ctx._awaitInfoOf(s.init);
       if (!ai || ai.kind !== 'promise-all') return;
+      _validatePromiseGroupItems(ctx, ai, s);
 
       const baseIdx = actx.awaitIdx;
       // Init all sub-states
@@ -415,9 +425,10 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       ctx._checkBorrowsAcrossAwait(s.expr);
       const ai = ctx._awaitInfoOf(s.expr);
       if (!ai) return;
+      _validatePromiseGroupItems(ctx, ai, s);
 
-      // Promise.allSettled / race / any as statement (no result capture)
-      if (ai.kind === 'promise-allSettled' || ai.kind === 'promise-race' || ai.kind === 'promise-any') {
+      // Promise.all / allSettled / race / any as statement (no result capture)
+      if (ai.kind === 'promise-all' || ai.kind === 'promise-allSettled' || ai.kind === 'promise-race' || ai.kind === 'promise-any') {
         const baseIdx = actx.awaitIdx;
         const subItems: { idx: number; sub: AsyncSub }[] = [];
         for (const item of ai!.items!) {
@@ -439,6 +450,28 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         if (notDone.length) {
           const op = ai.kind === 'promise-allSettled' ? ' || ' : ' && ';
           lines.push(`${I}if (${notDone.join(op)}) return;`);
+        }
+        // promise-all: a failed throws item fails the whole group (#355 p.12) —
+        // the same contract as the destructured form: divert inside a try,
+        // auto-propagate outside it. allSettled / race / any don't check .ok
+        // (errors are values / first-wins), so only promise-all lands here.
+        if (ai.kind === 'promise-all') {
+          for (let j = 0; j < ai!.items!.length; j++) {
+            const callName = _awaitItemCallName(ai!.items![j]?.expr);
+            const sub = callName && ctx._asyncFuncs?.has(callName)
+              ? ctx._asyncFuncs.get(callName) : null;
+            if (!sub?.throwsKey) continue;
+            const idx = baseIdx + j;
+            // Record the item like any other await: the try's catch computes
+            // its bind slot / free fn and its tryCanFail from awaitMeta (#354)
+            actx.awaitMeta.push({ idx, name: callName });
+            if (!ctx._inAsyncTryCatch) {
+              _emitAsyncAutoprop(ctx, idx, lines, I, callName, s);
+            } else if (ctx._asyncTryCatchDivert) {
+              lines.push(`${I}if (!self->_await_${idx}._result.ok) ${ctx._asyncTryCatchDivert};`);
+              _recordDivertSite(ctx, lines, I, idx, callName, s);
+            }
+          }
         }
         return;
       }

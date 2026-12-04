@@ -1,0 +1,13 @@
+// Statement-position await Promise.all([...]) inside try: a failed throws
+// item diverts to the catch (#355 p.12).
+class Err { message: string; }
+async function a(): i32 throws Err { throw new Err("boom-a"); }
+async function b(): i32 throws Err { return 2; }
+async function main(): void {
+    try {
+        await Promise.all([a(), b()]);
+        console.log("unreachable");
+    } catch (e: Err) {
+        console.log(e.message);
+    }
+}

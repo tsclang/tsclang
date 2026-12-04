@@ -73,9 +73,13 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
     const throwsKey = hasThrows ? throwsNames[0] : null;
 
     const innerResultCType = ctx._asyncRetType(returnType ?? null);
-    // isVoidReturn: return type is void (no meaningful return value)
+    // isVoidReturn: return type is void (no meaningful return value).
+    // Promise<T> unwraps through _asyncRetType: only Promise<void> (null
+    // inner) is void — a non-void Promise<T> keeps its value inside
+    // Result_T_Err (#355 p.12; used to degrade to Result_void_Err → BAD-C).
     const isVoidReturn = !returnType
-      || (returnType?.kind === 'TypeRef' && (returnType.name === 'void' || returnType.name === 'Promise'));
+      || (returnType?.kind === 'TypeRef' && (returnType.name === 'void'
+        || (returnType.name === 'Promise' && !innerResultCType)));
     let resultCType;
     if (hasThrows) {
       const innerIdent = isVoidReturn ? 'void' : ctx.cTypeToIdent(innerResultCType ?? 'int');

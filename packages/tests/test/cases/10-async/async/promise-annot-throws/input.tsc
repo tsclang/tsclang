@@ -1,0 +1,17 @@
+// Explicit Promise<T> return annotation on a throws async fn must unwrap T
+// into Result_T_Err (it used to degrade to Result_void_Err — .value reads
+// produced invalid C) (#355 p.12).
+class Err { message: string; }
+async function item(): Promise<i32> throws Err { throw new Err("boom"); }
+async function caller(): Promise<i32> throws Err {
+    const [x] = await Promise.all([item()]);
+    return x;
+}
+async function main(): void {
+    try {
+        const v = await caller();
+        console.log(v);
+    } catch (e: Err) {
+        console.log(e.message);
+    }
+}

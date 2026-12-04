@@ -1,0 +1,11 @@
+// Promise.all items must be direct async function calls by name —
+// method calls are not supported yet (#355 p.12).
+class Err { message: string; }
+class Loader {
+    async load(): i32 throws Err { return 1; }
+}
+async function main(): void {
+    const l = new Loader();
+    const [x] = await Promise.all([l.load()]);
+    console.log(x);
+}

@@ -24,6 +24,24 @@ export function _awaitItemCallName(expr: Expression | undefined): string | null 
   return callee.kind === 'Ident' ? callee.name : null;
 }
 
+// Promise group items must be direct async function calls by name (#355 p.12).
+// The group emitters silently skip anything _awaitItemCallName can't name —
+// a method call, a promise stored in a variable, any other expression never
+// gets a state slot, is never polled (hang) and never fail-checks. Reject
+// them up front until real support (method-state typing / stored-promise
+// awaitables) lands.
+export function _validatePromiseGroupItems(ctx: CodeGenContext, ai: AwaitInfo, node: unknown) {
+  if (!ai.kind.startsWith('promise-') || !ai.items) return;
+  for (let i = 0; i < ai.items.length; i++) {
+    const callName = _awaitItemCallName(ai.items[i]?.expr);
+    if (callName && ctx._asyncFuncs?.has(callName)) continue;
+    const comb = ai.kind.slice('promise-'.length);
+    throw ctx.errorCode('E415', node, {
+      detail: `TypeError: Promise.${comb}() items must be direct async function calls by name — method calls, promise values and other expressions are not supported yet (item ${i})`,
+    });
+  }
+}
+
 export function _initAsync(ctx: CodeGenContext) {
 
 
