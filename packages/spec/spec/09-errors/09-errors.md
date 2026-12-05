@@ -389,6 +389,8 @@ if (!_res.ok) { tsc_panic(_res.error._base.message); }
 String content = _res.value;
 ```
 
+**Arc в value-слоте (#370).** `Result<Arc<T>, E>` — ссылка в слоте одна; извлечение `.value` в любом из операторов выше — move без retain: `Node *a = _res.value;` — mutable указатель (release меняет refcount), member-доступ через `->`, ровно один `tsc_arc_release` по смерти биндинга. Детали по всем позам (extraction, `?`, отброшенный вызов) — [09-cleanup.md](09-cleanup.md).
+
 ## Ownership при ошибках
 
 Компилятор отслеживает все owned переменные в `try`-блоке. Если выбрасывается ошибка, все уже инициализированные owned переменные корректно освобождаются через обычный control flow — никаких специальных механизмов не нужно, так как это просто `if/else` в C:

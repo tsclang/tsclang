@@ -1,0 +1,19 @@
+// #370: Arc<T> in a Result value slot — extraction is a move of the single
+// reference. The binding must be a mutable pointer (member access routes
+// through ->) and release it exactly once. Target: after_a=0.
+class Node { value: i32; }
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function make(tag: i32): Arc<Node> throws AppError {
+    if (tag < 0) { throw new AppError("negative"); }
+    const n: Arc<Node> = new Node();
+    n.value = tag;
+    return n;
+}
+native "(void)printf(\"before_a=%u\\n\", (unsigned)tsc_debug_live_arcs());";
+try {
+    const a = make(7);
+    console.log(a.value);
+} catch (e: AppError) {
+    console.log(e.message);
+}
+native "(void)printf(\"after_a=%u\\n\", (unsigned)tsc_debug_live_arcs());";

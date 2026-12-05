@@ -2,7 +2,7 @@ import type { CodeGenContext } from '../../codegen.js';
 import type { Expression, TypeAnn, TypeRef, VarDecl, ObjectField, Call, Block, Literal } from '@tsclang/ast';
 import type { SymbolInfo } from '@tsclang/ast';
 import { resolveDecimalBase } from '../types/decimal.js';
-import { RUNTIME_CHANNEL_IDENTS } from '../types/helpers.js';
+import { RUNTIME_CHANNEL_IDENTS, _arcValueSlotInner } from '../types/helpers.js';
 import { ensureAtomicCType, ensureChannelCType, ensureSignalCType } from '../types/infer.js';
 import { _isInteriorMutableCollection } from '../misc/emit-helpers.js';
 const PRIMITIVE_IDENTS = new Set(['i8','i16','i32','i64','u8','u16','u32','u64','f32','f64','d8','d16','d32','d64','boolean','usize']);
@@ -1591,8 +1591,18 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                 }
                 p(`}`);
                 const valueType = calleeSym._resultValueType ?? 'int32_t';
-                p(`${ctx.varDecl(qualifier, valueType, name)} = ${resName}.value;`);
-                ctx.define(name, { ctype: valueType, varKind });
+                // Arc value slot (#370): the single reference moves into the
+                // binding — mutable pointer (-> member routing) released by
+                // the block cleanup
+                const _arcInner = _arcValueSlotInner(ctx, valueType);
+                if (_arcInner) {
+                    p(`${ctx.varDecl('', valueType, name)} = ${resName}.value;`);
+                    ctx.define(name, { ctype: valueType, varKind, isPointer: true, isArc: true, derefType: _arcInner });
+                    ctx._registerCleanup(`tsc_arc_release(${name})`);
+                } else {
+                    p(`${ctx.varDecl(qualifier, valueType, name)} = ${resName}.value;`);
+                    ctx.define(name, { ctype: valueType, varKind });
+                }
                 if (valueType?.startsWith('opt_ref_') && ctx._currentBlockPoolVars) {
                   const _pcls = valueType.slice(8);
                   if (ctx.classes.get(_pcls)?._isPool) {

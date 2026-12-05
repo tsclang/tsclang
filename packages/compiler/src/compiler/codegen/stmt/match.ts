@@ -4,6 +4,7 @@ import type { Assign, Expression, MatchCase, MatchPattern, VarDecl, Stmt, CatchC
 import type { SymbolInfo } from '@tsclang/ast';
 import { escapeCString } from '../expr/literals.js';
 import { ensureResultFree } from '../types/result.js';
+import { _arcValueSlotInner } from '../types/helpers.js';
 import { _errTypeName } from './control-flow.js';
 export function _emitMatchCore(ctx: CodeGenContext, discriminant: Expression, cases: MatchCase[], hasParens: boolean,
                                discC: string, discType: string, resultType: string, resultVar: string,
@@ -236,12 +237,26 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
           lines.push(`${II}${varName} = ${resName}.value;`);
         } else {
           const valType = calleeSym?._resultValueType ?? 'int32_t';
-          const qualifier = (varKind === 'const' && valType !== 'String') ? 'const ' : '';
-          lines.push(`${II}${qualifier}${valType} ${varName} = ${resName}.value;`);
+          // Arc value slot (#370): mutable pointer + -> routing + release at
+          // block end — same as the main extraction path below
+          if (_arcValueSlotInner(ctx, valType)) {
+            lines.push(`${II}${valType} ${varName} = ${resName}.value;`);
+          } else {
+            const qualifier = (varKind === 'const' && valType !== 'String') ? 'const ' : '';
+            lines.push(`${II}${qualifier}${valType} ${varName} = ${resName}.value;`);
+          }
         }
         ctx.pushScope();
-        if (!assignExpr) ctx.define(varName!, { ctype: calleeSym?._resultValueType ?? 'int32_t', varKind });
+        if (!assignExpr) {
+          const valType = calleeSym?._resultValueType ?? 'int32_t';
+          const arcInner0 = _arcValueSlotInner(ctx, valType);
+          if (arcInner0) ctx.define(varName!, { ctype: valType, varKind, isPointer: true, isArc: true, derefType: arcInner0 });
+          else ctx.define(varName!, { ctype: valType, varKind });
+        }
         for (const s of restStmts) ctx.visitStmt(s, lines, depth + 1);
+        if (!assignExpr && _arcValueSlotInner(ctx, calleeSym?._resultValueType)) {
+          lines.push(`${II}tsc_arc_release(${varName});`);
+        }
         ctx.popScope();
         p('}');
       }
@@ -295,6 +310,10 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
         // happen on the happy path
         p(`if (${resName}.ok) {`);
         const valType = calleeSym?._resultValueType ?? 'int32_t';
+        // Arc value slot (#370): a bare `T *` class pointer carries the single
+        // reference — bind it mutable (no const; release mutates the count),
+        // route members through ->, and release before the block closes
+        const arcInner = assignExpr ? null : _arcValueSlotInner(ctx, valType);
         if (assignExpr) {
           // Move into the existing slot: release the old owned string, then
           // transfer ownership of the Result's value arm (Result_free never
@@ -303,13 +322,19 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
             lines.push(`${II}tsc_string_release(${varName});`);
           }
           lines.push(`${II}${varName} = ${resName}.value;`);
+        } else if (arcInner) {
+          lines.push(`${II}${valType} ${varName} = ${resName}.value;`);
         } else {
           const qualifier = (varKind === 'const' && valType !== 'String') ? 'const ' : '';
           lines.push(`${II}${qualifier}${valType} ${varName} = ${resName}.value;`);
         }
         ctx.pushScope();
-        if (!assignExpr) ctx.define(varName!, { ctype: valType, varKind });
+        if (!assignExpr) {
+          if (arcInner) ctx.define(varName!, { ctype: valType, varKind, isPointer: true, isArc: true, derefType: arcInner });
+          else ctx.define(varName!, { ctype: valType, varKind });
+        }
         for (const s of restStmts) ctx.visitStmt(s, lines, depth + 1);
+        if (arcInner) lines.push(`${II}tsc_arc_release(${varName});`);
         ctx.popScope();
         p('} else {');
         ctx._emitCatchBodies(catches, resName, calleeSym, lines, depth + 1);
@@ -346,6 +371,9 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
 // error arm by design.
 function droppedValueRelease(ctx: CodeGenContext, ctype: string, cExpr: string): string | null {
   if (ctype === 'String') return `tsc_string_release(${cExpr});`;
+  // Arc value slot (#370): a bare class pointer in a value slot is a single
+  // Arc reference nobody moved — release it
+  if (_arcValueSlotInner(ctx, ctype)) return `tsc_arc_release(${cExpr});`;
   const m = /^Array_(\w+)$/.exec(ctype);
   if (m) return `tsc_array_free_${m[1]}(&${cExpr});`;
   if (ctx.classes.has(ctype)) {
@@ -524,9 +552,19 @@ export function emitPropagateVarDecl(ctx: CodeGenContext, node: VarDecl, lines: 
 
     // Bind the value
     const valueType = calleeSym._resultValueType ?? 'int32_t';
-    const qualifier = (varKind === 'const' && valueType !== 'String') ? 'const ' : '';
-    p(`${qualifier}${valueType} ${name} = ${resName}.value;`);
-    ctx.define(name, { ctype: valueType, varKind });
+    // Arc value slot (#370): the single reference moves into the binding —
+    // mutable pointer (member access routes through ->) released by the
+    // enclosing block's cleanup
+    const arcInner = _arcValueSlotInner(ctx, valueType);
+    if (arcInner) {
+        p(`${valueType} ${name} = ${resName}.value;`);
+        ctx.define(name, { ctype: valueType, varKind, isPointer: true, isArc: true, derefType: arcInner });
+        ctx._registerCleanup(`tsc_arc_release(${name})`);
+    } else {
+        const qualifier = (varKind === 'const' && valueType !== 'String') ? 'const ' : '';
+        p(`${qualifier}${valueType} ${name} = ${resName}.value;`);
+        ctx.define(name, { ctype: valueType, varKind });
+    }
 }
 
   // Generate field binding declarations for patterns that destructure (MatchClass, MatchObjLit)

@@ -161,6 +161,18 @@ export function _mapSuffix(ctx: CodeGenContext, ctype: string) {
     return null;
 }
 
+  // #370: Arc<T> resolves to a bare `T *` C type (Ref<T>/Mut<T> emit
+  // const/Mut-qualified forms, so they never match). A class pointer in a
+  // Result value slot is therefore an Arc reference whose single ownership
+  // moves out on extraction — the binding needs pointer member routing and
+  // a tsc_arc_release cleanup. Returns the pointee class name, or null.
+export function _arcValueSlotInner(ctx: CodeGenContext, valType: string | null | undefined): string | null {
+    if (!valType) return null;
+    const m = /^(\w+) \*$/.exec(valType);
+    if (!m) return null;
+    return ctx.classes.has(m[1]) ? m[1] : null;
+}
+
   // Map suffixes runtime.h instantiates itself via TSC_MAP_DECL + get macros
 const _RUNTIME_TSCMAP_SUFFIXES = new Set(['string_i32', 'string_string']);
 

@@ -42,7 +42,8 @@ static void Result_void_AppError_free(Result_void_AppError *r) {
 - `TscError` (не-классовый throw) — inline `tsc_string_release(r->error.message);`.
 - Throws-классы — через каскад `X_free`. Любой `extends Error` класс получает `X_free` (в throws-контексте и без него, #369): встроенный `TscError _base` владеет `message` — даже если собственных string-полей нет.
 - Multi-throw (`throws A | B`) — `switch (r->error.tag)` по слотам `_0`/`_1` юниона `_ErrUnion_`.
-- Value-слот: извлечение `value` через присваивание (`v = res.value`) — перенос владения в assign-pose (`if (res.ok) { release старой; v = res.value; }`). Если Result-значение **отброшено** (void-стейтмент без присваивания), при ok генерируется release value-части (`tsc_string_release` / `tsc_array_free_<T>` / `X_free`).
+- Value-слот: извлечение `value` через присваивание (`v = res.value`) — перенос владения в assign-pose (`if (res.ok) { release старой; v = res.value; }`). Если Result-значение **отброшено** (void-стейтмент без присваивания), при ok генерируется release value-части (`tsc_string_release` / `tsc_array_free_<T>` / `X_free` / `tsc_arc_release`).
+- **Arc в value-слоте (#370).** `Arc<T>` резолвится в голый `T *` — такая ссылка в value-слоте одна, извлечение `.value` — move без retain. Биндинг — mutable указатель без `const` (release меняет refcount), member-доступ роутится через `->` (`a->value`), release — ровно один: в extraction-позе внутри try — последним стейтментом happy-блока; в `?`/auto-propagate позе — через cleanup окружающего блока; в отброшенной позе — `if (res.ok) { tsc_arc_release(res.value); }` после `Result_free`.
 
 **Каскад владения в полях и контейнерах (#354):**
 
@@ -70,7 +71,7 @@ RHS-borrow (Ident/Member/Index/Ternary) — retain-копия: источник 
 
 **try/finally без catch (#350):** finally выполняется первым, затем ошибка **пробрасывается**: в throws-функции `_result = <обёрнутая ошибка>; goto cleanup;`, в обычной — `return <обёрнутая>;`. `try/finally` без catch в функции без `throws` — compile error E415 («try without catch propagates its error: fn must declare 'throws'»). Молчаливое поглощение (`if (!res.ok) { }`) не генерируется.
 
-Desktop-рантайм даёт `tsc_debug_live_strings()` — счётчик живых heap-строк (инкремент в `tsc_string_make` при capacity > 0, декремент при последнем release). Тесты ARC-баланса печатают его до/после и требуют `0` (см. cases/09-errors/cleanup/).
+Desktop-рантайм даёт `tsc_debug_live_strings()` — счётчик живых heap-строк (инкремент в `tsc_string_make` при capacity > 0, декремент при последнем release) — и `tsc_debug_live_arcs()` — счётчик живых Arc-аллокаций (инкремент в `_tsc_arc_alloc`, декремент при финальном release, #370). Тесты ARC-баланса печатают его до/после и требуют `0` (см. cases/09-errors/cleanup/).
 
 Это гарантирует отсутствие утечек при любом пути выполнения: `goto cleanup` всегда вызывает free для всех Result на стеке функции.
 

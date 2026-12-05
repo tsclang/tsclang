@@ -894,23 +894,30 @@ static inline TscRandom tsc_random_default(void) {
  * Weak<T> structs also have int32_t _weakcount as their second field.
  * tsc_arc_alloc sets _refcount = 1; all other fields are zero-initialized.
  * ------------------------------------------------------------------------- */
+
+/* Debug ARC balance: Arc allocations currently alive. Mirrors
+   tsc_debug_live_strings: lets tests assert that Arc references extracted
+   from Result value slots are actually released (#370). */
+static uint32_t _tsc_live_arcs = 0;
+static inline uint32_t tsc_debug_live_arcs(void) { return _tsc_live_arcs; }
+
 static inline void *_tsc_arc_alloc(size_t sz) {
     int32_t *p = (int32_t *)calloc(1, sz);
-    if (p) p[0] = 1;
+    if (p) { p[0] = 1; _tsc_live_arcs++; }
     return (void *)p;
 }
 #define tsc_arc_alloc(sz) _tsc_arc_alloc(sz)
 #define tsc_arc_retain(ptr) ((ptr)->_refcount++, (ptr))
 #define tsc_arc_release(ptr) do { \
     --(ptr)->_refcount; \
-    if ((ptr)->_refcount <= 0 && (ptr)->_weakcount <= 0) free(ptr); \
+    if ((ptr)->_refcount <= 0 && (ptr)->_weakcount <= 0) { _tsc_live_arcs--; free(ptr); } \
 } while(0)
 #define tsc_weak_create(ptr) ((ptr)->_weakcount++, (ptr))
 #define tsc_weak_upgrade(ptr) ((ptr)->_refcount > 0 ? ((ptr)->_refcount++, (ptr)) : NULL)
 #define tsc_weak_release(ptr) do { \
     if (ptr) { \
         --(ptr)->_weakcount; \
-        if ((ptr)->_weakcount <= 0 && (ptr)->_refcount <= 0) free(ptr); \
+        if ((ptr)->_weakcount <= 0 && (ptr)->_refcount <= 0) { _tsc_live_arcs--; free(ptr); } \
     } \
 } while(0)
 

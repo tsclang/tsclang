@@ -1,0 +1,26 @@
+// #370: Arc<T> value slot bound through the '?' propagate pose — the binding
+// is a mutable pointer carrying the single reference; the function's cleanup
+// releases it (early error paths included). Target: after_a=0, after_s=0.
+class Node { value: i32; }
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function make(tag: i32): Arc<Node> throws AppError {
+    if (tag < 0) { throw new AppError("negative"); }
+    const n: Arc<Node> = new Node();
+    n.value = tag;
+    return n;
+}
+function use(tag: i32): void throws AppError {
+    const a = make(tag)?;
+    console.log(a.value);
+}
+native "(void)printf(\"before_a=%u\\n\", (unsigned)tsc_debug_live_arcs());";
+native "(void)printf(\"before_s=%u\\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    try {
+        use(i == 1 ? -1 : 5);
+    } catch (e: AppError) {
+        console.log(e.message);
+    }
+}
+native "(void)printf(\"after_a=%u\\n\", (unsigned)tsc_debug_live_arcs());";
+native "(void)printf(\"after_s=%u\\n\", (unsigned)tsc_debug_live_strings());";

@@ -1,0 +1,23 @@
+// #370: Arc<T> value slot discarded by the void-call pose — nobody moved the
+// value arm, so the statement must release it (droppedValueRelease). Target:
+// after_a=0 (both the happy path and the caught-error path).
+class Node { value: i32; }
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function make(tag: i32): Arc<Node> throws AppError {
+    if (tag < 0) { throw new AppError("negative"); }
+    const n: Arc<Node> = new Node();
+    n.value = tag;
+    return n;
+}
+native "(void)printf(\"before_a=%u\\n\", (unsigned)tsc_debug_live_arcs());";
+try {
+    make(7);
+} catch (e: AppError) {
+    console.log(e.message);
+}
+try {
+    make(-1);
+} catch (e: AppError) {
+    console.log(e.message);
+}
+native "(void)printf(\"after_a=%u\\n\", (unsigned)tsc_debug_live_arcs());";
