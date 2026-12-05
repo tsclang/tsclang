@@ -29,7 +29,9 @@ case_1:
             getVal_poll(&self->_await_0);
             if (!self->_await_0._done) return;
             int32_t v = self->_await_0._result;
-            if (v == 42) goto for_1_end;
+            if (v == 42) {
+                goto for_1_end;
+            }
 for_1_cont:
             i = i + 1;
             if (!(i < 10)) { goto for_1_end; }

@@ -18,10 +18,10 @@ static void main_poll(main_state *self) {
             if (!self->_await_0._done) return;
             self->line = tsc_read_line_take(&self->_await_0);
             if (!self->line.has_value) {
-            tsc_out_str("eof\n");
+                tsc_out_str("eof\n");
             } else {
-            tsc_out_string(self->line.value);
-            tsc_out_ch('\n');
+                tsc_out_str(self->line.has_value ? self->line.value.data : "null");
+                tsc_out_ch('\n');
             }
             self->_done = true;
             return;

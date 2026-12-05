@@ -25,7 +25,9 @@ case_2:
         case 2:
             if (!(self->_forof_idx_0 < self->arr.length)) { goto forof_2_end; }
             const int32_t x = self->arr.data[self->_forof_idx_0];
-            if (x == self->target) goto forof_2_end;
+            if (x == self->target) {
+                goto forof_2_end;
+            }
 forof_2_cont:
             self->_forof_idx_0++;
             if (!(self->_forof_idx_0 < self->arr.length)) { goto forof_2_end; }

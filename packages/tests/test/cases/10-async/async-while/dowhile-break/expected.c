@@ -11,7 +11,9 @@ static void doBreak_poll(doBreak_state *self) {
 case_1:
         case 1:
             i = i + 1;
-            if (i >= self->n) goto dowhile_1_end;
+            if (i >= self->n) {
+                goto dowhile_1_end;
+            }
 dowhile_1_cont:
             if (i < 100) {
                 self->_state = 1;

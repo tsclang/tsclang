@@ -27,10 +27,10 @@ static void run_poll(run_state *self) {
             if (!self->_await_1._done) return;
             self->line = tsc_socket_readline_take(&self->_await_1);
             if (!self->line.has_value) {
-            tsc_out_str("closed\n");
+                tsc_out_str("closed\n");
             } else {
-            tsc_out_string(self->line.value);
-            tsc_out_ch('\n');
+                tsc_out_str(self->line.has_value ? self->line.value.data : "null");
+                tsc_out_ch('\n');
             }
             tsc_socket_close(&self->sock);
             self->_done = true;

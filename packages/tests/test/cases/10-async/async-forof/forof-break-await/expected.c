@@ -39,7 +39,9 @@ case_1:
             checkItem_poll(&self->_await_0);
             if (!self->_await_0._done) return;
             int32_t v = self->_await_0._result;
-            if (v == self->target) goto forof_1_end;
+            if (v == self->target) {
+                goto forof_1_end;
+            }
 forof_1_cont:
             self->_forof_idx_0++;
             if (!(self->_forof_idx_0 < self->arr.length)) { goto forof_1_end; }

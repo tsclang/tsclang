@@ -11,7 +11,9 @@ static void countFor_poll(countFor_state *self) {
 case_1:
         case 1:
             i = i + 1;
-            if (i >= self->n) goto for_1_end;
+            if (i >= self->n) {
+                goto for_1_end;
+            }
 for_1_cont:
             self->_state = 1;
             goto case_1;

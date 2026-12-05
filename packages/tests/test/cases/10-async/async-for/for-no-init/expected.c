@@ -12,7 +12,9 @@ case_1:
         case 1:
             if (!(i < self->limit)) { goto for_1_end; }
             i = i + 1;
-            if (i == 3) goto for_1_end;
+            if (i == 3) {
+                goto for_1_end;
+            }
 for_1_cont:
             if (!(i < self->limit)) { goto for_1_end; }
             self->_state = 1;

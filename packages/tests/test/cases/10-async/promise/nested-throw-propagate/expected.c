@@ -11,9 +11,9 @@ static void mayFail_poll(mayFail_state *self) {
     switch (self->_state) {
         case 0:
             if (self->kind == 1) {
-            self->_result = (Result_i32_ErrA){.ok = false, .error = ErrA_new(STR_LIT("boom"))};
-            self->_done = true;
-            return;
+                self->_result = (Result_i32_ErrA){.ok = false, .error = ErrA_new(STR_LIT("boom"))};
+                self->_done = true;
+                return;
             }
             self->_result = (Result_i32_ErrA){.ok = true, .value = 5};
             self->_done = true;

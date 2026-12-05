@@ -8,6 +8,51 @@ import { ensureResultFree, emitThrowsResultTypedef } from '../types/result.js';
 
 interface AsyncSub { stateType: string; pollFn: string; resultCType?: string | null; }
 
+// Direct child statements of a container statement (block bodies, loop and
+// if branches, try arms, switch cases) — for the await-host scan below.
+function _childStmtsOf(s: Stmt): Stmt[] {
+  const k = (s as unknown as { kind: string }).kind;
+  const body = (b: Stmt | null | undefined): Stmt[] =>
+    !b ? [] : b.kind === 'Block' ? (b as Block).body : [b];
+  switch (k) {
+    case 'Block': return (s as Block).body;
+    case 'If': {
+      const n = s as unknown as { consequent: Stmt; alternate?: Stmt | null };
+      return [...body(n.consequent), ...body(n.alternate ?? null)];
+    }
+    case 'While': case 'DoWhile': case 'For': case 'ForOf':
+      return body((s as unknown as { body: Stmt }).body);
+    case 'Switch':
+      return ((s as unknown as { cases?: { body: Stmt[] }[] }).cases ?? []).flatMap((c) => c.body);
+    case 'TryCatch': {
+      const n = s as unknown as { body?: Block | null; catches?: { body?: Block | null }[]; finally?: Block | null };
+      return [...(n.body?.body ?? []),
+              ...(n.catches ?? []).flatMap((c) => c.body?.body ?? []),
+              ...(n.finally?.body ?? [])];
+    }
+    case 'Labeled': return body((s as unknown as { body: Stmt }).body);
+    default: return [];
+  }
+}
+
+// True when any await host (await VarDecl/VarDestructArr/ExprStmt, ForOf
+// await, at any nesting depth) lives inside the subtree — after lift only
+// direct hosts remain in place, nested ones are hoisted above the if (#374).
+function _containsAwaitHost(stmts: (Stmt | null | undefined)[]): boolean {
+  for (const s of stmts) {
+    if (!s) continue;
+    const k = (s as unknown as { kind: string }).kind;
+    if (k === 'VarDecl' || k === 'VarDestructArr') {
+      const init = (s as unknown as { init?: Expression | null }).init;
+      if (init && (init as unknown as { kind: string }).kind === 'Await') return true;
+    }
+    if (k === 'ExprStmt' && (s as unknown as { expr?: Expression | null }).expr?.kind === 'Await') return true;
+    if (k === 'ForOf' && (s as unknown as { await?: boolean }).await) return true;
+    if (_containsAwaitHost(_childStmtsOf(s))) return true;
+  }
+  return false;
+}
+
 // Auto-propagation for an awaited Result outside any try/catch (#351): copy
 // the error payload into our own Result BEFORE leaving — the old emission
 // jumped to _cleanup with a zero-filled _result, so the caller's catch saw an
@@ -906,6 +951,41 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         lines.push(`${I}return;`);
       }
       actx.terminated = true;
+      return;
+    }
+
+    // ── if → async-aware emission (#374) ──
+    // Branch bodies go through the async statement dispatcher so nested
+    // return/throw/break/continue use the state-machine exit protocol
+    // (self->_result/_done or goto _cleanup) instead of the sync emitter's
+    // bare `return v;` in the void poll.
+    if (s.kind === 'If') {
+      const n = s as unknown as { test: Expression; consequent: Stmt; alternate?: Stmt | null };
+      const thenStmts = n.consequent.kind === 'Block' ? (n.consequent as Block).body : [n.consequent];
+      const elseStmts = n.alternate
+        ? (n.alternate.kind === 'Block' ? (n.alternate as Block).body : [n.alternate as Stmt])
+        : null;
+      // Await hosts inside a branch would need a case split inside braces
+      // (state-machine slicing) — reject instead of silently degrading the
+      // await into a plain sync call of a non-existent symbol (#374).
+      if (_containsAwaitHost(thenStmts) || (elseStmts && _containsAwaitHost(elseStmts))) {
+        throw ctx.errorCode('E415', s, { detail: `"await" inside an "if" branch is not supported yet: hoist it above the branch (async state-machine slicing is not implemented)` });
+      }
+      const condC = ctx._selfE(n.test);
+      lines.push(`${I}if (${condC}) {`);
+      actx.terminated = false;
+      ctx._emitAsyncStmtList(thenStmts, lines, actx, I + '    ');
+      const thenTerminated = actx.terminated;
+      if (elseStmts) {
+        lines.push(`${I}} else {`);
+        actx.terminated = false;
+        ctx._emitAsyncStmtList(elseStmts, lines, actx, I + '    ');
+        // Both branches end control flow → nothing after the if is reachable
+        actx.terminated = thenTerminated && actx.terminated;
+      } else {
+        actx.terminated = false;
+      }
+      lines.push(`${I}}`);
       return;
     }
 

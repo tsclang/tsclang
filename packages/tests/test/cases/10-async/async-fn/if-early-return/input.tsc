@@ -1,0 +1,13 @@
+// #374(a): early return with a value out of an if inside an async fn must
+// write self->_result + self->_done — not a bare `return v;` in the void
+// poll (that path used to fall through to the sync emitter silently).
+async function early(tag: i32): Promise<i32> {
+    if (tag > 5) { return 0; }
+    return tag;
+}
+async function main(): Promise<void> {
+    const r = await early(7);
+    console.log(r);
+    const r2 = await early(3);
+    console.log(r2);
+}

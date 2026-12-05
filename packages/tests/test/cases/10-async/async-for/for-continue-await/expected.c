@@ -34,7 +34,9 @@ case_1:
             poll_poll(&self->_await_0);
             if (!self->_await_0._done) return;
             int32_t v = self->_await_0._result;
-            if (v == 0) goto for_1_cont;
+            if (v == 0) {
+                goto for_1_cont;
+            }
             self->count = self->count + 1;
 for_1_cont:
             i = i + 1;

@@ -33,7 +33,9 @@ case_1:
             getValue_poll(&self->_await_0);
             if (!self->_await_0._done) return;
             int32_t v = self->_await_0._result;
-            if (v == 42) goto while_1_end;
+            if (v == 42) {
+                goto while_1_end;
+            }
             self->i = self->i + 1;
             self->_state = 1;
             goto case_1;

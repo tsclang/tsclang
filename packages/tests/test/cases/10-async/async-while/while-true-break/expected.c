@@ -12,7 +12,9 @@ case_1:
         case 1:
             if (!(true)) { goto while_1_end; }
             i = i + 1;
-            if (i >= self->n) goto while_1_end;
+            if (i >= self->n) {
+                goto while_1_end;
+            }
             self->_state = 1;
             goto case_1;
 while_1_end:

@@ -23,8 +23,8 @@ static void main_poll(main_state *self) {
             ;
             Result_void_ErrA _try_err_0 = {0};
             if (1 == 1) {
-            _try_err_0 = (Result_void_ErrA){.ok = false, .error = ErrA_new(STR_LIT("boom"))};
-            goto _catch_0;
+                _try_err_0 = (Result_void_ErrA){.ok = false, .error = ErrA_new(STR_LIT("boom"))};
+                goto _catch_0;
             }
             tsc_out_str("body\n");
             goto _after_0;

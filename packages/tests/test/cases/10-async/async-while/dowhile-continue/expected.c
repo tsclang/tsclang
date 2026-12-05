@@ -12,7 +12,9 @@ static void doContinue_poll(doContinue_state *self) {
 case_1:
         case 1:
             i = i + 1;
-            if (fmod(i, 2) == 0) goto dowhile_1_cont;
+            if (fmod(i, 2) == 0) {
+                goto dowhile_1_cont;
+            }
             total = (int32_t)((uint32_t)total + (uint32_t)i);
 dowhile_1_cont:
             if (i < 5) {

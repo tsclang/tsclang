@@ -42,7 +42,9 @@ case_1:
             if (!self->_await_0._done) return;
             if (!self->_await_0._result.ok) goto _catch_0;
             int32_t v = self->_await_0._result.value;
-            if (v == 10) goto while_1_end;
+            if (v == 10) {
+                goto while_1_end;
+            }
             goto _after_0;
             _catch_0: {
                 (void)self->_await_0._result.error;

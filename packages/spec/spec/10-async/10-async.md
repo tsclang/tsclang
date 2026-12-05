@@ -471,6 +471,33 @@ if (x == 1) {
 - `case`-тело обрабатывается через async-path (`_emitAsyncStmt`) — `await` внутри `case` корректно генерирует state transitions
 - Пустые case (группировка `case 1: case 2:`) поддерживаются — условие `==` комбинируется через `||`
 
+### if внутри async
+
+Ветви `if` в теле async-функции обрабатываются через async-эмиттер (`_emitAsyncStmt`), а не проваливаются в синхронный: вложенные `return <value>` / `throw` / `break` / `continue` внутри ветвей используют протокол выхода state machine (`self->_result = …; self->_done = true; return;` или `goto _cleanup`), как если бы стояли на верхнем уровне тела.
+
+```typescript
+async function early(tag: i32): Promise<i32> {
+    if (tag > 5) { return 0; }
+    return tag;
+}
+```
+
+```c
+// внутри poll-функции:
+if (self->tag > 5) {
+    self->_result = 0;
+    self->_done = true;
+    return;
+}
+```
+
+Правила:
+
+- Если обе ветви завершают управление (`return`/`throw` в каждой), весь `if` считается terminating — код после него недостижим (тот же path-анализ, что и у циклов)
+- `await` внутри ветви `if` — **ошибка компиляции E415** (`"await" inside an "if" branch is not supported yet: hoist it above the branch`). Await нужно вынести над условием: `const v = await inner(n); if (n > 0) { return v; }`. Причина: state-machine slicing (разрезание кейсов внутри фигурных скобок ветви) не реализован — сканер `_collectAwaitStates` резервирует слоты под await внутри if, а эмиттер их не порождал бы, await деградировал в вызов несуществующего символа. Компилятор обязан отказывать явно (П6), а не молча генерировать невалидный C
+- Автолифтинг: вложенные в выражения await'ы (`if (await check(n)) …` → `const t = await check(n); if (t) …`) поднимаются над `if` автоматически (lift-фаза) — E415 касается только прямых await-хостов (VarDecl/VarDestructArr/ExprStmt/for-await), оставшихся внутри ветви после лифтинга
+- Опциональное narrowing (`X | null` в ветви) не выполняется — вместо чтения голого `.value` эмитится эквивалентный тернарник `has_value ? x.value : <null-литерал>`; семантика идентична синхронной эмиссии, C-вывод отличается форматом
+
 ### async main
 
 Entry point может быть `async` — компилятор запускает event loop автоматически:

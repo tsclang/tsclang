@@ -1,0 +1,13 @@
+// #374(b): await inside an if branch silently degraded to a sync call of a
+// non-existent symbol. Until state-machine slicing exists, this must be a
+// compile error (П6: no silent breakage).
+async function inner(n: i32): Promise<i32> {
+    return n;
+}
+async function run(n: i32): Promise<i32> {
+    if (n > 0) {
+        const v = await inner(n);
+        return v;
+    }
+    return -1;
+}

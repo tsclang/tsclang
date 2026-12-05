@@ -1,0 +1,2 @@
+"await" inside an "if" branch is not supported yet: hoist it above the branch (async state-machine slicing is not implemented)
+error[E415]

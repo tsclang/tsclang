@@ -20,7 +20,9 @@ case_2:
         case 2:
             if (!(j < 3)) { goto while_2_end; }
             j = j + 1;
-            if (j == 2) goto case_2;
+            if (j == 2) {
+                goto case_2;
+            }
             count = count + 1;
             self->_state = 2;
             goto case_2;

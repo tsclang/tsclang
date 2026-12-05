@@ -19,7 +19,9 @@ case_2:
         case 2:
             if (!(j < 3)) { goto while_2_end; }
             sum = sum + 1;
-            if (j == 1) goto while_2_end;
+            if (j == 1) {
+                goto while_2_end;
+            }
             j = j + 1;
             self->_state = 2;
             goto case_2;

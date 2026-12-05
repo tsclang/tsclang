@@ -20,10 +20,10 @@ static void main_poll(main_state *self) {
             if (!self->_await_0._done) return;
             self->first = tsc_read_line_take(&self->_await_0);
             if (!self->first.has_value) {
-            tsc_out_str("unexpected eof\n");
+                tsc_out_str("unexpected eof\n");
             } else {
-            tsc_out_string(self->first.value);
-            tsc_out_ch('\n');
+                tsc_out_str(self->first.has_value ? self->first.value.data : "null");
+                tsc_out_ch('\n');
             }
             self->_await_1 = tsc_read_line_async(tsc_stdin());
             self->_state = 2;
@@ -33,10 +33,10 @@ static void main_poll(main_state *self) {
             if (!self->_await_1._done) return;
             self->second = tsc_read_line_take(&self->_await_1);
             if (!self->second.has_value) {
-            tsc_out_str("eof\n");
+                tsc_out_str("eof\n");
             } else {
-            tsc_out_string(self->second.value);
-            tsc_out_ch('\n');
+                tsc_out_str(self->second.has_value ? self->second.value.data : "null");
+                tsc_out_ch('\n');
             }
             self->_done = true;
             return;
