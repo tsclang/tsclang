@@ -1,0 +1,10 @@
+class SessionErr extends Error { constructor(msg: string) { super(msg + "-tail"); } }
+
+function make(): void {
+    const e = new SessionErr("boom");
+    console.log(e.message);
+}
+
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+make();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

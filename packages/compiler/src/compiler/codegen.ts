@@ -577,6 +577,10 @@ class Context {
   _arcClasses!: Map<string, ArcClassInfo>;
   _funcStackInfo!: Map<string, FuncStackInfo>;
   _throwsClasses!: Map<string, ThrowsClassInfo>;
+  // #369: classes constructed with at least one argument (`new X(msg)`) —
+  // drives X_new synthesis for ctor-less `extends Error` classes used outside
+  // throws context (the message argument would be silently dropped by {0}).
+  _ctorCallClasses!: Set<string>;
   _decoratorFns!: Map<string, unknown>;
   _decoratorNames!: Set<string>;
   _hmCapViolations!: Map<string, HmCapInfo>;

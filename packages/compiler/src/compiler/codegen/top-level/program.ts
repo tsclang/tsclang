@@ -416,17 +416,25 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
     }
     // Determine needsNew: walk AST for throw new X() nodes
     const _thrownClasses = new Set<string>();
+    // Classes constructed with at least one argument (`new X(msg)`): a
+    // ctor-less `extends Error` class needs the synthesized X_new to receive
+    // the message — otherwise the brace `{0}` initializer drops it silently
+    const _ctorCallClasses = new Set<string>();
     const _walkThrows = (n: unknown) => {
       if (!n || typeof n !== 'object') return;
       if (Array.isArray(n)) { n.forEach(_walkThrows); return; }
       const nd = n as Record<string, unknown>;
       const val = nd.value as Record<string, unknown> | undefined;
       if (nd.kind === 'Throw' && val?.kind === 'New') _thrownClasses.add(val.name as string);
+      if (nd.kind === 'New' && typeof nd.name === 'string' && Array.isArray(nd.args) && (nd.args as unknown[]).length > 0) {
+        _ctorCallClasses.add(nd.name);
+      }
       for (const k of Object.keys(nd)) {
         if (k !== 'parent') { const v = nd[k]; if (v && typeof v === 'object') _walkThrows(v); }
       }
     };
     for (const node of ast.body) _walkThrows(node);
+    ctx._ctorCallClasses = _ctorCallClasses;
     // For each union: if any member thrown → all get needsNew
     for (const union of _throwsUnions) {
       if (union.some((name: string) => _thrownClasses.has(name))) {

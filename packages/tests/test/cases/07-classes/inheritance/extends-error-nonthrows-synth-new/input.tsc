@@ -1,0 +1,8 @@
+class PingErr extends Error { code: i32; }
+
+function probe(): void {
+    const e = new PingErr("lost");
+    e.code = 3;
+    console.log(e.code);
+    console.log(e.message);
+}

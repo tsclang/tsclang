@@ -244,6 +244,12 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
         if ((node.args?.length ?? 0) > 1) {
           throw ctx.errorCode('E415', node, { detail: `TypeError: throws class constructor '${name}' currently takes a single message argument: extra constructor arguments are not supported yet` });
         }
+        // Zero-arg construction has no message for X_new(String): a zero-init
+        // literal is the correct form (message becomes the NULL string, which
+        // X_free releases safely). Calling X_new() would be invalid C (#369).
+        if ((node.args?.length ?? 0) === 0) {
+          return ctx._inReturnContext ? `(${cname}){0}` : `{0}`;
+        }
         return `${cname}_new(${argsC})`;
       }
       // Class decorator inits: flag for injection after VarDecl emit

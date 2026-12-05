@@ -168,7 +168,7 @@ class Parser {
 
 ### Классы с string-полями
 
-Компилятор автоматически генерирует `ClassName_free()` — деструктор, который вызывает `tsc_string_release` для каждого string-поля. Функция **не** вызывает `free(self)` — классы размещаются на стеке как value types. Генерируется только для классов, имеющих string-поля.
+Компилятор автоматически генерирует `ClassName_free()` — деструктор, который вызывает `tsc_string_release` для каждого string-поля. Функция **не** вызывает `free(self)` — классы размещаются на стеке как value types. Генерируется для классов, имеющих string-поля, а также для **всех** `extends Error` классов — встроенный `TscError _base` владеет `message`, поэтому `X_free` release'ит `self->_base.message` независимо от того, участвует ли класс в `throws` (#369: раньше не-throws-использование `const e = new MyErr("x")` утекало message — `_free` не эмитился; `e.message` давал невалидный C).
 
 ```typescript
 class User {

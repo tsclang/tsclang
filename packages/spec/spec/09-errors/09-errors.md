@@ -47,6 +47,8 @@ try {
 
 На embedded `error.stack` — ошибка компилятора при обращении.
 
+> **Error-класс вне throws-контекста (#369).** `extends Error` класс — это прежде всего класс с ownership: механика `_free` (release `_base.message`), роутинг `e.message` → `e._base.message` и синтез `X_new(String msg)` применяются к **любому** наследнику `Error`, а не только к классам из `throws`-деклараций. Обычное `const e = new MyErr("boom")` без всякого `throw` корректно владеет и освобождает message. Правила конструирования ctor-less наследника: `new X(msg)` — синтезированный `X_new(String msg)` (аргумент доезжает до `_base.message`); `new X()` без аргументов — zero-init `{0}` (message = NULL-строка, безопасна для release).
+
 ## throw
 
 Бросается экземпляр класса-наследника `Error`:

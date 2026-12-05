@@ -110,7 +110,13 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
       if (n) seen.add(n);
     }
     const throwsInfo = ctx._throwsClasses?.get(name);
-    const isThrowsClass = !!throwsInfo;
+    // Any `extends Error` class owns the TscError _base message slot — not
+    // just the ones registered through throws clauses. A class used outside
+    // throws context (plain `const e = new MyErr(...)`, `e.message`) has the
+    // same C layout, so the _free/retain/message-routing machinery must apply
+    // to it too; otherwise the heap message leaks and `e.message` emits
+    // invalid C (`X` has no member `message` — it is `_base.message`).
+    const isThrowsClass = !!throwsInfo || superClass === 'Error';
     const ctor = methods.find((m) => m.name === 'constructor');
 
     // For throws classes: replace 'message' field with TscError _base
@@ -242,8 +248,12 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
       // A user constructor wins over the synthesis — it is emitted through the
       // normal constructor path below (real params + body, super(msg) reaches
       // the TscError _base through the standard super-call emission). #355.
-      if (isThrowsClass && throwsInfo.needsNew && !ctor) {
-        const hasStack = throwsInfo.hasStack;
+      // A ctor-less non-throws `extends Error` gets the same synthesis when
+      // `new X(msg)` is actually called with an argument (#369): without it
+      // the message argument is silently dropped by the `{0}` initializer.
+      const _needsSynthNew = throwsInfo?.needsNew || !!ctx._ctorCallClasses?.has(name);
+      if (isThrowsClass && _needsSynthNew && !ctor) {
+        const hasStack = throwsInfo?.hasStack ?? false;
         let newBody = `${cname} s = {0}; s._base.message = msg;`;
         if (hasStack) newBody += ` s.stack = tsc_capture_stack();`;
         newBody += ` return s;`;
