@@ -251,10 +251,13 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
       // A ctor-less non-throws `extends Error` gets the same synthesis when
       // `new X(msg)` is actually called with an argument (#369): without it
       // the message argument is silently dropped by the `{0}` initializer.
+      // #371: the message param is a borrow — the owned _base.message slot
+      // retains its own reference (call sites hand over a borrow: heap
+      // rvalues arrive as _arg_N temps released after the statement).
       const _needsSynthNew = throwsInfo?.needsNew || !!ctx._ctorCallClasses?.has(name);
       if (isThrowsClass && _needsSynthNew && !ctor) {
         const hasStack = throwsInfo?.hasStack ?? false;
-        let newBody = `${cname} s = {0}; s._base.message = msg;`;
+        let newBody = `${cname} s = {0}; s._base.message = msg; tsc_string_retain(s._base.message);`;
         if (hasStack) newBody += ` s.stack = tsc_capture_stack();`;
         newBody += ` return s;`;
         ctx.typedefs.push(`static ${cname} ${cname}_new(String msg) { ${newBody} }`);

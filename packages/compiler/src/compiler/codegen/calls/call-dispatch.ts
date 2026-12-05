@@ -111,8 +111,17 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
       const cls = selfSym ? ctx.classes.get(selfSym.ctype!) : null;
       const superClass = cls?.superClass;
       if (superClass === 'Error') {
-        // super(msg) в†’ self._base.message = msg
-        const msgC = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : 'STR_LIT("")';
+        // super(msg) → self._base.message = msg. #371: the message param is
+        // a borrow — mirror the String `=` contract from assign.ts: a
+        // borrowed source (Ident/Member/Index/Ternary) is retained into the
+        // owned slot; a fresh rvalue (concat/call result) is already owned
+        // and moves in without a retain.
+        const msgArg = args[0];
+        const msgC = msgArg ? ctx.exprToC(msgArg.expr, lines, depth) : 'STR_LIT("")';
+        const rhsIsBorrow = !!msgArg && ['Ident', 'Member', 'Index', 'Ternary'].includes(msgArg.expr?.kind ?? '');
+        if (rhsIsBorrow) {
+          return `(self._base.message = ${msgC}, tsc_string_retain(self._base.message))`;
+        }
         return `self._base.message = ${msgC}`;
       } else if (superClass) {
         // super(args) в†’ self._base = BaseClass_new(args)

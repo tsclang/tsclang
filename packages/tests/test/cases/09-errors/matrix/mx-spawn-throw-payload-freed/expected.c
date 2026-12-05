@@ -4,7 +4,7 @@ typedef struct { TscError _base; } AppError;
 
 static AppError AppError_new(String msg) {
     AppError self = {0};
-    self._base.message = msg;
+    (self._base.message = msg, tsc_string_retain(self._base.message));
     return self;
 }
 
@@ -13,7 +13,10 @@ typedef struct { Result_void_AppError result; } _spawn_0_env;
 
 static void *_spawn_0_fn(void *_arg) {
     _spawn_0_env *env = (_spawn_0_env *)_arg;
-    env->result = (Result_void_AppError){.ok = false, .error = AppError_new(tsc_string_concat(STR_LIT("worker failed: "), STR_LIT("disk")))};
+    String _arg_0 = tsc_string_concat(STR_LIT("worker failed: "), STR_LIT("disk"));
+    AppError _thrown_1 = AppError_new(_arg_0);
+    tsc_string_release(_arg_0);
+    env->result = (Result_void_AppError){.ok = false, .error = _thrown_1};
     return NULL;
 }
 
@@ -43,23 +46,23 @@ static void main_poll(main_state *self) {
         }
         case 1:
             ;
-            Result_void_AppError _try_err_0 = {0};
+            Result_void_AppError _try_err_2 = {0};
             if (!tsc_thread_done(self->_t_0)) return;
             tsc_thread_join(self->_t_0);
             if (!self->_env_0->result.ok) {
-                _try_err_0 = (Result_void_AppError){.ok = false, .error = self->_env_0->result.error};
+                _try_err_2 = (Result_void_AppError){.ok = false, .error = self->_env_0->result.error};
                 free(self->_env_0);
-                goto _catch_0;
+                goto _catch_2;
             }
             free(self->_env_0);
-            goto _after_0;
-            _catch_0: {
-                AppError e = _try_err_0.error;
+            goto _after_2;
+            _catch_2: {
+                AppError e = _try_err_2.error;
                 tsc_out_string(e._base.message);
                 tsc_out_ch('\n');
-                Result_void_AppError_free(&_try_err_0);
+                Result_void_AppError_free(&_try_err_2);
             }
-            _after_0: ;
+            _after_2: ;
             (void)printf("after=%u\n", (unsigned)tsc_debug_live_strings());
             self->_done = true;
             return;

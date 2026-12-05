@@ -1,0 +1,9 @@
+class ErrClass extends Error { }
+function probe(): void {
+    const e = new ErrClass("a" + "b");
+    native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_strings());";
+    console.log(e.message);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+probe();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

@@ -4,7 +4,7 @@ typedef struct { TscError _base; } AppError;
 
 static AppError AppError_new(String msg) {
     AppError self = {0};
-    self._base.message = msg;
+    (self._base.message = msg, tsc_string_retain(self._base.message));
     return self;
 }
 
@@ -18,6 +18,7 @@ static void fail_poll(fail_state *self) {
             tsc_string_retain(self->path);
             String _arg_0 = tsc_string_concat(STR_LIT("cannot open: "), self->path);
             self->_result = (Result_void_AppError){.ok = false, .error = AppError_new(_arg_0)};
+            tsc_string_release(_arg_0);
             goto _cleanup;
         _cleanup:
             tsc_string_release(self->path);
@@ -57,6 +58,7 @@ static void relay_poll(relay_state *self) {
                 tsc_out_ch('\n');
                 String _arg_2 = tsc_string_concat(STR_LIT("second: "), self->path);
                 self->_result = (Result_void_AppError){.ok = false, .error = AppError_new(_arg_2)};
+                tsc_string_release(_arg_2);
                 Result_void_AppError_free(&self->_await_0._result);
                 goto _cleanup;
             }

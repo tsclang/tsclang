@@ -4,7 +4,7 @@ typedef struct { TscError _base; } AppError;
 
 static AppError AppError_new(String msg) {
     AppError self = {0};
-    self._base.message = msg;
+    (self._base.message = msg, tsc_string_retain(self._base.message));
     return self;
 }
 
@@ -13,7 +13,10 @@ typedef struct { Result_void_AppError result; } _spawn_0_env;
 
 static void *_spawn_0_fn(void *_arg) {
     _spawn_0_env *env = (_spawn_0_env *)_arg;
-    env->result = (Result_void_AppError){.ok = false, .error = AppError_new(tsc_string_concat(STR_LIT("worker failed: "), STR_LIT("disk")))};
+    String _arg_0 = tsc_string_concat(STR_LIT("worker failed: "), STR_LIT("disk"));
+    AppError _thrown_1 = AppError_new(_arg_0);
+    tsc_string_release(_arg_0);
+    env->result = (Result_void_AppError){.ok = false, .error = _thrown_1};
     return NULL;
 }
 
@@ -67,15 +70,15 @@ static void main_poll(main_state *self) {
         case 1:
             work_poll(&self->_await_0);
             if (!self->_await_0._done) return;
-            if (!self->_await_0._result.ok) goto _catch_0;
-            goto _after_0;
-            _catch_0: {
+            if (!self->_await_0._result.ok) goto _catch_2;
+            goto _after_2;
+            _catch_2: {
                 AppError e = self->_await_0._result.error;
                 tsc_out_string(e._base.message);
                 tsc_out_ch('\n');
                 Result_void_AppError_free(&self->_await_0._result);
             }
-            _after_0: ;
+            _after_2: ;
             self->_done = true;
             return;
     }

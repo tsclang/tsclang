@@ -4,7 +4,7 @@ typedef struct { TscError _base; } ThreadErr;
 
 static ThreadErr ThreadErr_new(String msg) {
     ThreadErr self = {0};
-    self._base.message = msg;
+    (self._base.message = msg, tsc_string_retain(self._base.message));
     return self;
 }
 

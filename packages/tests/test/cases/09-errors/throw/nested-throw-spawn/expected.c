@@ -4,7 +4,7 @@ typedef struct { TscError _base; } AppError;
 
 static AppError AppError_new(String msg) {
     AppError self = {0};
-    self._base.message = msg;
+    (self._base.message = msg, tsc_string_retain(self._base.message));
     return self;
 }
 

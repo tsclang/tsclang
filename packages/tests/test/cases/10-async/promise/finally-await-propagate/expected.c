@@ -1,7 +1,7 @@
 #include "runtime.h"
 
 typedef struct { TscError _base; } ErrA;
-static ErrA ErrA_new(String msg) { ErrA s = {0}; s._base.message = msg; return s; }
+static ErrA ErrA_new(String msg) { ErrA s = {0}; s._base.message = msg; tsc_string_retain(s._base.message); return s; }
 
 typedef struct { bool ok; union { int _dummy; ErrA error; }; } Result_void_ErrA;
 

@@ -1,0 +1,12 @@
+// #371: ctor-less `new X(var)` — the synthesized X_new retains the borrowed
+// message (unconditional retain, call sites hand over a borrow), so the
+// source keeps its own ref: no premature release, no double free.
+class ErrVar extends Error { }
+function build(m: string): void {
+    const e = new ErrVar(m);
+    native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_strings());";
+    console.log(e.message);
+}
+let src: string = "pr" + "obe";
+build(src);
+native "(void)printf(\"after=%u src=%s\n\", (unsigned)tsc_debug_live_strings(), src.data);";

@@ -15,24 +15,28 @@ typedef struct {
 
 static FileError FileError_new(String msg) {
     FileError self = {0};
-    self._base.message = msg;
+    (self._base.message = msg, tsc_string_retain(self._base.message));
     return self;
 }
 
 static NetError NetError_new(String msg) {
     NetError self = {0};
-    self._base.message = msg;
+    (self._base.message = msg, tsc_string_retain(self._base.message));
     return self;
 }
 
 Result_void_FileError_NetError failF_string(String path) {
-    _ErrUnion_FileError_NetError _err = {.tag = _Err_FileError, ._0 = FileError_new(tsc_string_concat(STR_LIT("f: "), path))};
-    return (Result_void_FileError_NetError){.ok = false, .error = _err};
+    String _arg_0 = tsc_string_concat(STR_LIT("f: "), path);
+    _ErrUnion_FileError_NetError _thrown_1 = {.tag = _Err_FileError, ._0 = FileError_new(_arg_0)};
+    tsc_string_release(_arg_0);
+    return (Result_void_FileError_NetError){.ok = false, .error = _thrown_1};
 }
 
 Result_void_FileError_NetError failN_string(String host) {
-    _ErrUnion_FileError_NetError _err = {.tag = _Err_NetError, ._1 = NetError_new(tsc_string_concat(STR_LIT("n: "), host))};
-    return (Result_void_FileError_NetError){.ok = false, .error = _err};
+    String _arg_2 = tsc_string_concat(STR_LIT("n: "), host);
+    _ErrUnion_FileError_NetError _thrown_3 = {.tag = _Err_NetError, ._1 = NetError_new(_arg_2)};
+    tsc_string_release(_arg_2);
+    return (Result_void_FileError_NetError){.ok = false, .error = _thrown_3};
 }
 
 static void FileError_free(FileError *self) {
@@ -59,20 +63,20 @@ int main(void) {
     TSC_INIT();
     (void)printf("before=%u\n", (unsigned)tsc_debug_live_strings());
     for (int32_t i = 0; i < 2; i++) {
-        Result_void_FileError_NetError _res_0 = failF_string(STR_LIT("a.txt"));
-        if (!_res_0.ok) {
-            TscError e = _res_0.error.tag == _Err_FileError ? _res_0.error._0._base : _res_0.error._1._base;
+        Result_void_FileError_NetError _res_4 = failF_string(STR_LIT("a.txt"));
+        if (!_res_4.ok) {
+            TscError e = _res_4.error.tag == _Err_FileError ? _res_4.error._0._base : _res_4.error._1._base;
             tsc_out_string(e.message);
             tsc_out_ch('\n');
         }
-        Result_void_FileError_NetError_free(&_res_0);
-        Result_void_FileError_NetError _res_1 = failN_string(STR_LIT("h"));
-        if (!_res_1.ok) {
-            TscError e = _res_1.error.tag == _Err_FileError ? _res_1.error._0._base : _res_1.error._1._base;
+        Result_void_FileError_NetError_free(&_res_4);
+        Result_void_FileError_NetError _res_5 = failN_string(STR_LIT("h"));
+        if (!_res_5.ok) {
+            TscError e = _res_5.error.tag == _Err_FileError ? _res_5.error._0._base : _res_5.error._1._base;
             tsc_out_string(e.message);
             tsc_out_ch('\n');
         }
-        Result_void_FileError_NetError_free(&_res_1);
+        Result_void_FileError_NetError_free(&_res_5);
     }
     (void)printf("after=%u\n", (unsigned)tsc_debug_live_strings());
     return 0;

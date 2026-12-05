@@ -1,10 +1,10 @@
 #include "runtime.h"
 
 typedef struct { TscError _base; } ErrA;
-static ErrA ErrA_new(String msg) { ErrA s = {0}; s._base.message = msg; return s; }
+static ErrA ErrA_new(String msg) { ErrA s = {0}; s._base.message = msg; tsc_string_retain(s._base.message); return s; }
 
 typedef struct { TscError _base; } ErrB;
-static ErrB ErrB_new(String msg) { ErrB s = {0}; s._base.message = msg; return s; }
+static ErrB ErrB_new(String msg) { ErrB s = {0}; s._base.message = msg; tsc_string_retain(s._base.message); return s; }
 
 typedef enum { _Err_ErrA = 0, _Err_ErrB = 1 } _ErrTag_ErrA_ErrB;
 typedef struct {

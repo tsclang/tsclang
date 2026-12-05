@@ -1,7 +1,7 @@
 #include "runtime.h"
 
 typedef struct { TscError _base; } ParseError;
-static ParseError ParseError_new(String msg) { ParseError s = {0}; s._base.message = msg; return s; }
+static ParseError ParseError_new(String msg) { ParseError s = {0}; s._base.message = msg; tsc_string_retain(s._base.message); return s; }
 
 typedef struct { bool ok; union { int32_t value; ParseError error; }; } Result_i32_ParseError;
 

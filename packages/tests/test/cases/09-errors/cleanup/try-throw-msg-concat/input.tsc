@@ -1,0 +1,3 @@
+class AppErr extends Error { }
+try { throw new AppErr("a" + "b"); } catch (e: AppErr) { console.log(e.message); }
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

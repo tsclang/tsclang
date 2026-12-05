@@ -669,13 +669,25 @@ Docs-only, код/корпус не менялись. Готчи ревизии:
 
 Тесты: `14-stdlib/embedded/hashmap*` 7 (вкл. delete-cluster, string-value), `staticmap*` 2, `err-` 6, `allocator-static` 12 (+ string-set-get, mutators, uncomparable-key). Прогоны: 14-stdlib 337, 16-tooling 62, 08-collections 260, 13-build 205.
 
-## §31. #369+#370 — extends Error вне throws + Arc value-slot (9368ed67, 307059cf)
+## §31. #369+#370+#371 — extends Error вне throws + Arc value-slot + message-arg borrow-контракт (9368ed67, 307059cf)
 
 ### #369 — ownership для любого `extends Error`
 
 - **Критерий**: `isThrowsClass = !!throwsInfo || superClass === 'Error'` в `_classEntry` (top-level/class.ts) — вся `_base.message`-механика (`_free`, member-роутинг `e.message` → `e._base.message`, retain-каскад) работает без throws-регистрации. Буквальный `extends Foo`-сценарий недостижим: E416 запрещает не-Error базы — поэтому `_getStringFields` остаётся одноуровневым by design.
 - **Синтез `X_new(String msg)`** для ctor-less `extends Error`: pre-scan `_ctorCallClasses` (Set в codegen.ts, наполняется в `_walkThrows` по `new X(...)` call-sites с ≥1 аргументом) → условие синтеза `throwsInfo?.needsNew || ctx._ctorCallClasses.has(name)` (program.ts). Без него аргумент сообщения молча дропался `{0}`-инициализатором. Zero-arg `new X()` → brace-литерал `{0}` (message = NULL string, безопасен для release) — вызов `X_new()` без аргументов был бы невалидным C (new-expr.ts).
-- **Follow-up #371**: `const e = new ErrClass("a"+"b")` — call-args эмитит temp + release, а `X_new` steals без retain → UAF. Единая ownership-политика аргументов `X_new` не в scope.
+- **#371 закрыт** (см. ниже): `const e = new ErrClass("a"+"b")` — borrow-контракт message-аргумента вместо steal.
+
+### #371 — message-аргумент конструктора = borrow (retain в слоте)
+
+**Контракт**: параметр `msg` конструктора Error-наследника — заём; слот `_base.message` владеет своей ссылкой и делает `tsc_string_retain` при записи. Зеркалит обычные String-поля класса (`this.name = msg` через assign-машину). Кол-сайты дают borrow: heap-rvalue → `_arg_N` temp + release (argsToC), переменная → напрямую, retain компенсируется её собственным release.
+
+- **Синтез `X_new`** (top-level/class.ts): безусловный `tsc_string_retain(s._base.message)` после присвоения — безопасен, т.к. `argsToC` ГАРАНТИРУЕТ материализацию heap-rvalue в temp+release для `new X(...)`-кол-сайтов; borrow-var не трогает rc источника.
+- **`super(msg)`** (calls/call-dispatch.ts): критерий rhsIsBorrow (Ident/Member/Index/Ternary — как assign.ts для String `=`) → `(self._base.message = msg, tsc_string_retain(self._base.message))`; rvalue (`super("a"+"b")`) — steal без retain (float rvalue не имеет парного release на кол-сайте).
+- **throw Result-путь** (stmt/control-flow.ts, `needErrVar = liveSlots || msgTmp`): heap-msg → материализация `String _arg_N` + `X_new(_arg_N)` + `tsc_string_release(_arg_N)` до `_result`/`return`. Plain `TscError`-литерал (`throw new Error(...)`) — исключение: steal, никто не релизит (без изменений).
+- **throw in-try** (обе ветки isThrowNew): `ctx._flushPostStmtCleanups(lines)` после `_err_N = X_new(...)` — раньше pending-release дропался в чужой стейтмент (скрытый UAF: чтение после release) или терялся; плюс `X_free(&_err_N)` после catch-веток (retain делает `_err_N` полноценным владельцем; `_ensureClassFree` перед вызовом — lazy-эмиссия).
+- **async throw** (async/async-stmt.ts `_emitAsyncThrowStmt`): `_selfE(s.value, { pre, post })` + emit post-строк — divert-ветка между marker и divert, прямая ветка после `self->_result = ...`. Раньше post-релизы вообще дропались (`_selfE` изолировал буфер, `out.post` не передавался).
+- **Готча**: типографские кавычки в правках — tsc падает с TS1128 непонятно где; smart quotes `'...'` в коде = ошибка.
+- **Тесты** (все [R] с баланс-зондами `tsc_debug_live_strings`): `07-classes/inheritance/extends-error-nonthrows-msg-concat` (double-free репро), `super-msg-borrow-var` (borrow-var UAF), `extends-error-nonthrows-msg-var` (borrow-var в synth X_new), `09-errors/cleanup/throw-msg-concat-arg` (throw Result), `try-throw-msg-concat` (in-try). async покрыт `mx-async-throw-new-from-catch`. Регенерировано ~91 expected.c (сигнатура: retain в X_new; throw-пути + materialize/release; сдвиг нумерации temp'ов).
 
 ### #370 — Arc в value-слоте Result: extraction = move
 
@@ -690,4 +702,4 @@ Docs-only, код/корпус не менялись. Готчи ревизии:
 ### Тест-механика (обе ишью)
 
 - Фрагментные expected.c ([F]) требуют `int main(void) { TSC_INIT(); return 0; }` заглушку — раннер компилирует фрагмент целиком.
-- Синтезированный `X_new` эмитится ОДНОЙ строкой (`static PingErr PingErr_new(String msg) { PingErr s = {0}; s._base.message = msg; return s; }`) — expected.c пишется под фактический формат эмиттера, не под «красивый» многострочный.
+- Синтезированный `X_new` эмитится ОДНОЙ строкой (`static PingErr PingErr_new(String msg) { PingErr s = {0}; s._base.message = msg; tsc_string_retain(s._base.message); return s; }` — с #371 retain) — expected.c пишется под фактический формат эмиттера, не под «красивый» многострочный.

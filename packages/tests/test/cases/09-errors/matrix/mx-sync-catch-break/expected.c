@@ -5,12 +5,15 @@ typedef struct { bool ok; union { int _dummy; AppError error; }; } Result_void_A
 
 static AppError AppError_new(String msg) {
     AppError self = {0};
-    self._base.message = msg;
+    (self._base.message = msg, tsc_string_retain(self._base.message));
     return self;
 }
 
 Result_void_AppError fail_string(String path) {
-    return (Result_void_AppError){.ok = false, .error = AppError_new(tsc_string_concat(STR_LIT("cannot open: "), path))};
+    String _arg_0 = tsc_string_concat(STR_LIT("cannot open: "), path);
+    AppError _thrown_1 = AppError_new(_arg_0);
+    tsc_string_release(_arg_0);
+    return (Result_void_AppError){.ok = false, .error = _thrown_1};
 }
 
 static void AppError_free(AppError *self) {
@@ -28,15 +31,15 @@ int main(void) {
     TSC_INIT();
     (void)printf("before=%u\n", (unsigned)tsc_debug_live_strings());
     for (int32_t i = 0; i < 3; i++) {
-        Result_void_AppError _res_0 = fail_string(STR_LIT("a.txt"));
-        if (!_res_0.ok) {
-            AppError e = _res_0.error;
+        Result_void_AppError _res_2 = fail_string(STR_LIT("a.txt"));
+        if (!_res_2.ok) {
+            AppError e = _res_2.error;
             tsc_out_string(e._base.message);
             tsc_out_ch('\n');
-            Result_void_AppError_free(&_res_0);
+            Result_void_AppError_free(&_res_2);
             break;
         }
-        Result_void_AppError_free(&_res_0);
+        Result_void_AppError_free(&_res_2);
     }
     (void)printf("after=%u\n", (unsigned)tsc_debug_live_strings());
     return 0;

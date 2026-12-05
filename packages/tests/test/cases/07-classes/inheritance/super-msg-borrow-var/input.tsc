@@ -1,0 +1,8 @@
+class SessionErr extends Error { constructor(msg: string) { super(msg); } }
+function make(m: string): void {
+    const e = new SessionErr(m);
+    console.log(e.message);
+}
+let hv: string = "x" + "y";
+make(hv);
+native "(void)printf(\"after=%u hv=%s\n\", (unsigned)tsc_debug_live_strings(), hv.data);";

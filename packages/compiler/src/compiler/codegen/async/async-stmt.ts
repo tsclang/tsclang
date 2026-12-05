@@ -78,21 +78,30 @@ function _recordDivertSite(ctx: CodeGenContext, lines: string[], I: string, idx:
 export function _emitAsyncThrowStmt(ctx: CodeGenContext, s: Throw, lines: string[], I: string): boolean {
   if (ctx._inAsyncTryCatch && ctx._asyncTryCatchDivert !== null && ctx._asyncTryCatchK !== null) {
     const pre: string[] = [];
-    const errC = ctx._selfE(s.value, { pre });
+    const post: string[] = [];
+    const errC = ctx._selfE(s.value, { pre, post });
     for (const l of pre) lines.push(I + l);
     const K = ctx._asyncTryCatchK;
     const marker = `__TSC_ASYNC_THROW_${K}_${ctx.tempCount++}__`;
     ctx._asyncThrowSites.push({ k: K, marker, errC, stmt: s, value: s.value, errCls: null });
     lines.push(`${I}${marker}`);
+    // #371: the ctor retained the message — drop the _arg_N temp's floating
+    // ref between the marker and the divert (the slot rewrite consumes the
+    // marker line only).
+    for (const l of post) lines.push(I + l);
     lines.push(`${I}${ctx._asyncTryCatchDivert};`);
     return false;
   }
   const sctx = ctx._selfCtx;
   if (sctx?.hasThrows && sctx.resultCType) {
     const pre: string[] = [];
-    const errC = ctx._selfE(s.value, { pre });
+    const post: string[] = [];
+    const errC = ctx._selfE(s.value, { pre, post });
     for (const l of pre) lines.push(I + l);
     lines.push(`${I}self->_result = (${sctx.resultCType}){.ok = false, .error = ${errC}};`);
+    // #371: same release as above — after the result write, before the
+    // cleanup goto/return takes the flow away.
+    for (const l of post) lines.push(I + l);
     // The new error is already materialized in self->_result, so live try
     // slots can be flushed now (throw e skips — ownership moves up, #354)
     ctx._emitLiveSlotFrees(lines, I, s.value);

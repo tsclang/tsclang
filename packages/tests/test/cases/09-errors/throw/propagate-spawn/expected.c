@@ -5,7 +5,7 @@ typedef struct { bool ok; union { int32_t value; AppError error; }; } Result_i32
 
 static AppError AppError_new(String msg) {
     AppError self = {0};
-    self._base.message = msg;
+    (self._base.message = msg, tsc_string_retain(self._base.message));
     return self;
 }
 

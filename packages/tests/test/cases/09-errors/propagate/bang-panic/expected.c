@@ -5,7 +5,7 @@ typedef struct { bool ok; union { String value; IOError error; }; } Result_strin
 
 static IOError IOError_new(String msg) {
     IOError self = {0};
-    self._base.message = msg;
+    (self._base.message = msg, tsc_string_retain(self._base.message));
     return self;
 }
 

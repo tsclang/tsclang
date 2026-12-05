@@ -1,0 +1,7 @@
+class AppError extends Error { }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+try { fail("a.txt"); } catch (e: AppError) { console.log(e.message); }
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

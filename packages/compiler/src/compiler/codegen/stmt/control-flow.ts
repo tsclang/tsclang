@@ -1394,16 +1394,35 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
               throw ctx.errorCode('E415', val, { detail: `TypeError: throws class constructor '${val.name}' currently takes a single message argument: extra constructor arguments are not supported yet` });
             }
             const msgArg = val.args?.[0];
-            const msgC = msgArg ? ctx.exprToC(msgArg.expr ?? msgArg, lines, depth) : 'STR_LIT("")';
+            // #371: X_new takes its message by borrow and retains it into
+            // the owned _base.message slot. A fresh heap rvalue inlined into
+            // the ctor call would leak its floating ref (nobody releases it
+            // after the retain) — materialize it into an _arg_N temp and
+            // release it once the ctor has consumed it. Plain TscError
+            // literals keep the steal form: no ctor, no release anywhere.
+            const msgIsHeap = errClass !== 'TscError' && msgArg ? ctx._isHeapStringInit(msgArg.expr ?? msgArg) : false;
+            let msgC: string;
+            let msgTmp: string | null = null;
+            if (msgIsHeap) {
+              msgTmp = `_arg_${ctx.tempCount++}`;
+              p(`String ${msgTmp} = ${ctx.exprToC(msgArg!.expr ?? msgArg, lines, depth)};`);
+              msgC = msgTmp;
+            } else {
+              msgC = msgArg ? ctx.exprToC(msgArg.expr ?? msgArg, lines, depth) : 'STR_LIT("")';
+            }
             const errCtor = errClass === 'TscError' ? `(TscError){ .message = ${msgC} }` : `${errClass}_new(${msgC})`;
             // Materialize the new error into a temp when live Result slots
             // are around: the ctor args may borrow from the caught error
             // being displaced, so the slot release must come after the ctor
             // call (#354). Without slots the emission stays byte-identical.
+            // A materialized message temp needs the same: its release must
+            // land after the ctor and before the Result write (#371).
             const liveSlots = ctx._resultSlotStack.length > 0;
-            const errVar = liveSlots ? `_thrown_${ctx.tempCount++}` : null;
-            if (liveSlots && tc.throwsNames.length === 1) {
+            const needErrVar = liveSlots || msgTmp !== null;
+            const errVar = needErrVar ? `_thrown_${ctx.tempCount++}` : null;
+            if (needErrVar && tc.throwsNames.length === 1) {
               p(`${errClass} ${errVar} = ${errCtor};`);
+              if (msgTmp) p(`tsc_string_release(${msgTmp});`);
               ctx._emitLiveSlotFrees(lines, I);
               ctx._emitFuncCleanup(lines, I);
               if (ctx._usesGotoCleanup) {
@@ -1412,10 +1431,11 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
               } else {
                 p(`return (${tc.resultType}){.ok = false, .error = ${errVar}};`);
               }
-            } else if (liveSlots) {
+            } else if (needErrVar) {
               const idx = tc.throwsNames.indexOf(errClass);
               const errUnionName = `_ErrUnion_${tc.errKey}`;
               p(`${errUnionName} ${errVar} = {.tag = _Err_${errClass}, ._${idx} = ${errCtor}};`);
+              if (msgTmp) p(`tsc_string_release(${msgTmp});`);
               ctx._emitLiveSlotFrees(lines, I);
               ctx._emitFuncCleanup(lines, I);
               if (ctx._usesGotoCleanup) {
@@ -1606,6 +1626,10 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
                 const errVarName = `_err_${ctx.tempCount++}`;
                 const errC = ctx.exprToC(val!, lines, depth);
                 p(`${errClass} ${errVarName} = ${errC};`);
+                // #371: the ctor retained the message — fire the pending
+                // _arg_N release right here, before the catch arm reads the
+                // error (the old flow dropped it into an unrelated stmt).
+                ctx._flushPostStmtCleanups(lines);
                 for (const c of catches) {
                   if (!c.typeAnn || (c.typeAnn?.kind === 'TypeRef' && c.typeAnn.name === errClass) || (errClass === 'TscError' && c.typeAnn?.kind === 'TypeRef' && c.typeAnn.name === 'Error')) {
                     ctx.pushScope();
@@ -1613,6 +1637,15 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
                     ctx.visitBlock(c.body, lines, depth);
                     ctx.popScope();
                   }
+                }
+                // #371: the ctor retained the message into _err_N — the
+                // temp owns it now and must be freed once every catch arm
+                // (aliased to it) is done reading. TscError literals keep
+                // the steal form and no one releases them (existing contract).
+                if (errClass !== 'TscError') {
+                  ctx._ensureClassFree(errClass);
+                  const _errFreeFn = ctx.classes.get(errClass)?._classFreeFn;
+                  if (_errFreeFn) p(`${_errFreeFn}(&${errVarName});`);
                 }
               } else {
                 ctx.visitStmt(s, lines, depth);
@@ -1651,6 +1684,10 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
                 const errVarName = `_err_${ctx.tempCount++}`;
                 const errC = ctx.exprToC(val!, lines, depth);
                 p(`${errClass} ${errVarName} = ${errC};`);
+                // #371: the ctor retained the message — fire the pending
+                // _arg_N release right here, before the catch arm reads the
+                // error (the old flow dropped it into an unrelated stmt).
+                ctx._flushPostStmtCleanups(lines);
                 for (const c of node.catches) {
                   if (!c.typeAnn || (c.typeAnn?.kind === 'TypeRef' && c.typeAnn.name === errClass) || (errClass === 'TscError' && c.typeAnn?.kind === 'TypeRef' && c.typeAnn.name === 'Error')) {
                     ctx.pushScope();
@@ -1658,6 +1695,15 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
                     ctx.visitBlock(c.body, lines, depth);
                     ctx.popScope();
                   }
+                }
+                // #371: the ctor retained the message into _err_N — the
+                // temp owns it now and must be freed once every catch arm
+                // (aliased to it) is done reading. TscError literals keep
+                // the steal form and no one releases them (existing contract).
+                if (errClass !== 'TscError') {
+                  ctx._ensureClassFree(errClass);
+                  const _errFreeFn = ctx.classes.get(errClass)?._classFreeFn;
+                  if (_errFreeFn) p(`${_errFreeFn}(&${errVarName});`);
                 }
               } else {
                 ctx.visitStmt(s, lines, depth);
