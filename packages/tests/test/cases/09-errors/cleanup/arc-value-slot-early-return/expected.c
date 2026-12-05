@@ -1,0 +1,91 @@
+#include "runtime.h"
+
+typedef struct { int32_t _refcount; int32_t _weakcount; int32_t value; } Node;
+typedef struct { TscError _base; } AppError;
+typedef struct { bool ok; union { Node * value; AppError error; }; } Result_Node___AppError;
+typedef struct { bool ok; union { int32_t value; AppError error; }; } Result_i32_AppError;
+
+static AppError AppError_new(String msg) {
+    AppError self = {0};
+    (self._base.message = msg, tsc_string_retain(self._base.message));
+    return self;
+}
+
+Result_Node___AppError make_i32(int32_t tag) {
+    if (tag < 0) {
+        return (Result_Node___AppError){.ok = false, .error = AppError_new(STR_LIT("negative"))};
+    }
+    Node *n = tsc_arc_alloc(sizeof(Node));
+    n->value = tag;
+    return (Result_Node___AppError){.ok = true, .value = n};
+}
+
+static void AppError_free(AppError *self) {
+    if (!self) return;
+    tsc_string_release(self->_base.message);
+}
+
+static void Result_Node___AppError_free(Result_Node___AppError *r) {
+    if (!r->ok) {
+        AppError_free(&r->error);
+    }
+}
+
+Result_i32_AppError early_i32(int32_t tag) {
+    Result_Node___AppError _res_0 = make_i32(tag);
+    if (_res_0.ok) {
+        Node * a = _res_0.value;
+        if (a->value > 5) {
+            double _ret_1 = 0;
+            Result_Node___AppError_free(&_res_0);
+            tsc_arc_release(a);
+            return (Result_i32_AppError){.ok = true, .value = _ret_1};
+        }
+        int32_t _ret_2 = a->value;
+        Result_Node___AppError_free(&_res_0);
+        tsc_arc_release(a);
+        return (Result_i32_AppError){.ok = true, .value = _ret_2};
+    } else {
+        AppError e = _res_0.error;
+        tsc_out_string(e._base.message);
+        tsc_out_ch('\n');
+        Result_Node___AppError_free(&_res_0);
+        return (Result_i32_AppError){.ok = true, .value = -1};
+    }
+    Result_Node___AppError_free(&_res_0);
+}
+
+static void Result_i32_AppError_free(Result_i32_AppError *r) {
+    if (!r->ok) {
+        AppError_free(&r->error);
+    }
+}
+
+int main(void) {
+    TSC_INIT();
+    (void)printf("before=%u\n", (unsigned)tsc_debug_live_arcs());
+    Result_i32_AppError _res_3 = early_i32(7);
+    if (_res_3.ok) {
+        const int32_t r = _res_3.value;
+        tsc_out_i32(r);
+        tsc_out_ch('\n');
+    } else {
+        AppError e = _res_3.error;
+        tsc_out_string(e._base.message);
+        tsc_out_ch('\n');
+    }
+    Result_i32_AppError_free(&_res_3);
+    Result_i32_AppError _res_4 = early_i32(3);
+    if (_res_4.ok) {
+        const int32_t r = _res_4.value;
+        tsc_out_i32(r);
+        tsc_out_ch('\n');
+    } else {
+        AppError e = _res_4.error;
+        tsc_out_string(e._base.message);
+        tsc_out_ch('\n');
+    }
+    Result_i32_AppError_free(&_res_4);
+    (void)printf("after=%u\n", (unsigned)tsc_debug_live_arcs());
+    return 0;
+}

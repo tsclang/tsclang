@@ -441,6 +441,19 @@ class Context {
   // throw-new) flushes these first — the free is tag-checked, so a happy-path
   // exit pays only the discriminant test.
   _resultSlotStack!: { res: string; freeFn: string; catchParams: string[] }[];
+  // #372: live block-local Arc bindings from Result extraction poses. The
+  // binding lives inside a synthetic `if (ok)` block, so its release cannot
+  // ride the regular block-cleanup frames (they belong to the enclosing
+  // block, where the name is out of scope). Extraction pushes the name here
+  // after `T *v = _res_N.value;` and pops it after the block-end release;
+  // every early exit inside the block (return/throw/break/continue) flushes
+  // the stack first, innermost (last-declared) first.
+  _arcLocalStack!: string[];
+  // #372: `_loopDepth` snapshot taken at each switch entry. A bare `break`
+  // belongs to the switch (not the loop) while _loopDepth stayed at the
+  // entry value — such a break stays inside the extraction happy-block's
+  // extent, so it must NOT flush _arcLocalStack.
+  _switchLoopDepths!: number[];
   _loopDepth!: number;
   _loopCleanupStack!: string[][];
   _loopBodyCleanups!: string[] | null;
@@ -795,6 +808,8 @@ class Context {
     this._throwsOwnedVars = [];
     this._gotoCleanupPreDecls = null;
     this._resultSlotStack = [];
+    this._arcLocalStack = [];
+    this._switchLoopDepths = [];
 
     // Loop depth: loop-local owned vars use _loopCleanupStack
     this._loopDepth = 0;
@@ -1577,6 +1592,18 @@ class Context {
       const sl = this._resultSlotStack[i];
       if (src && sl.catchParams.some((pn) => src.includes(`"name":"${pn}"`))) continue;
       lines.push(`${I}${sl.freeFn}(&${sl.res});`);
+    }
+  }
+
+  // #372: release every live extraction-posed Arc binding, last-declared
+  // first. Early exits inside the synthetic `if (ok)` block call this before
+  // leaving; by then any value read out of the Arc must already be
+  // materialized (return-value temp, throw's _thrown_N) — callers guarantee
+  // that ordering.
+  _emitArcLocalReleases(lines: string[], I: string) {
+    if (!this._arcLocalStack.length) return;
+    for (let i = this._arcLocalStack.length - 1; i >= 0; i--) {
+      lines.push(`${I}tsc_arc_release(${this._arcLocalStack[i]});`);
     }
   }
 

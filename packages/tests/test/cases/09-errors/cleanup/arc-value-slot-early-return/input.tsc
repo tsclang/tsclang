@@ -1,0 +1,35 @@
+// #372: early return out of the Arc extraction happy-block must release the
+// Arc before leaving the block (both the bare `return;` pose and the
+// value-carrying `return a.value;` move-through-read pose). Target: after=0.
+class Node { value: i32; }
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function make(tag: i32): Arc<Node> throws AppError {
+    if (tag < 0) { throw new AppError("negative"); }
+    const n: Arc<Node> = new Node();
+    n.value = tag;
+    return n;
+}
+function early(tag: i32): i32 throws AppError {
+    try {
+        const a = make(tag);
+        if (a.value > 5) { return 0; }
+        return a.value;
+    } catch (e: AppError) {
+        console.log(e.message);
+        return -1;
+    }
+}
+native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_arcs());";
+try {
+    const r = early(7);
+    console.log(r);
+} catch (e: AppError) {
+    console.log(e.message);
+}
+try {
+    const r = early(3);
+    console.log(r);
+} catch (e: AppError) {
+    console.log(e.message);
+}
+native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_arcs());";

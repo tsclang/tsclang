@@ -6,6 +6,19 @@ import { escapeCString } from '../expr/literals.js';
 import { ensureResultFree } from '../types/result.js';
 import { _arcValueSlotInner } from '../types/helpers.js';
 import { _errTypeName } from './control-flow.js';
+
+// #372: does this statement unconditionally leave its enclosing block?
+// Used to skip the block-end arc release when the happy block already ended
+// with return/throw/break/continue (the release would be dead code after it)
+function _stmtTerminates(s: Stmt): boolean {
+    switch (s.kind) {
+        case 'Return': case 'Throw': case 'Break': case 'Continue': return true;
+        case 'Block': return s.body.length > 0 && _stmtTerminates(s.body[s.body.length - 1]);
+        case 'If': return !!s.alternate && _stmtTerminates(s.consequent) && _stmtTerminates(s.alternate);
+        default: return false;
+    }
+}
+
 export function _emitMatchCore(ctx: CodeGenContext, discriminant: Expression, cases: MatchCase[], hasParens: boolean,
                                discC: string, discType: string, resultType: string, resultVar: string,
                                lines: string[], depth: number) {
@@ -253,9 +266,20 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
           if (arcInner0) ctx.define(varName!, { ctype: valType, varKind, isPointer: true, isArc: true, derefType: arcInner0 });
           else ctx.define(varName!, { ctype: valType, varKind });
         }
+        // #372: track the binding as live while the rest statements are
+        // emitted — early exits (return/throw/break/continue) flush it via
+        // _emitArcLocalReleases; popped once the block-end release below
+        // makes it dead
+        const _arcLive0 = !assignExpr && _arcValueSlotInner(ctx, calleeSym?._resultValueType);
+        if (_arcLive0) ctx._arcLocalStack.push(varName!);
         for (const s of restStmts) ctx.visitStmt(s, lines, depth + 1);
-        if (!assignExpr && _arcValueSlotInner(ctx, calleeSym?._resultValueType)) {
-          lines.push(`${II}tsc_arc_release(${varName});`);
+        if (_arcLive0) {
+          // #372: block-end release — only when the block can still fall
+          // through (a trailing unconditional exit already flushed the arc)
+          if (restStmts.length === 0 || !_stmtTerminates(restStmts[restStmts.length - 1])) {
+            lines.push(`${II}tsc_arc_release(${varName});`);
+          }
+          ctx._arcLocalStack.pop();
         }
         ctx.popScope();
         p('}');
@@ -333,8 +357,18 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
           if (arcInner) ctx.define(varName!, { ctype: valType, varKind, isPointer: true, isArc: true, derefType: arcInner });
           else ctx.define(varName!, { ctype: valType, varKind });
         }
+        // #372: same live-tracking as the no-catch pose above — early exits
+        // inside the happy block must release before leaving
+        if (arcInner) ctx._arcLocalStack.push(varName!);
         for (const s of restStmts) ctx.visitStmt(s, lines, depth + 1);
-        if (arcInner) lines.push(`${II}tsc_arc_release(${varName});`);
+        if (arcInner) {
+          // #372: block-end release — only when the block can still fall
+          // through (a trailing unconditional exit already flushed the arc)
+          if (restStmts.length === 0 || !_stmtTerminates(restStmts[restStmts.length - 1])) {
+            lines.push(`${II}tsc_arc_release(${varName});`);
+          }
+          ctx._arcLocalStack.pop();
+        }
         ctx.popScope();
         p('} else {');
         ctx._emitCatchBodies(catches, resName, calleeSym, lines, depth + 1);
@@ -522,20 +556,24 @@ export function emitPropagateVarDecl(ctx: CodeGenContext, node: VarDecl, lines: 
     p(`${resultType} ${resName} = ${callC};`);
 
     if (ctx._throwsCtx) {
-      const _wrappedErr = ctx._wrapErrForCaller(ctx._throwsCtx, `${resName}.error`, calleeSym);
-      if (ctx._usesGotoCleanup) {
-        const _hasBlock = ctx._hasPendingCleanups();
+        const _wrappedErr = ctx._wrapErrForCaller(ctx._throwsCtx, `${resName}.error`, calleeSym);
+        if (ctx._usesGotoCleanup) {
+        // #372: a live extraction Arc from an enclosing happy block must be
+        // released on the propagate path — force the block form for it too
+        const _hasBlock = ctx._hasPendingCleanups() || ctx._arcLocalStack.length > 0;
         if (_hasBlock) {
-          p(`if (!${resName}.ok) {`);
-          ctx._emitFuncCleanup(lines, I + ' '.repeat(ctx.indent));
-          p(`    _result = (${ctx._throwsCtx.resultType}){.ok = false, .error = ${_wrappedErr}};`);
-          p(`    goto cleanup;`);
-          p(`}`);
+            p(`if (!${resName}.ok) {`);
+            ctx._emitArcLocalReleases(lines, I + ' '.repeat(ctx.indent));
+            ctx._emitFuncCleanup(lines, I + ' '.repeat(ctx.indent));
+            p(`    _result = (${ctx._throwsCtx.resultType}){.ok = false, .error = ${_wrappedErr}};`);
+            p(`    goto cleanup;`);
+            p(`}`);
         } else {
-          p(`if (!${resName}.ok) { _result = (${ctx._throwsCtx.resultType}){.ok = false, .error = ${_wrappedErr}}; goto cleanup; }`);
+            p(`if (!${resName}.ok) { _result = (${ctx._throwsCtx.resultType}){.ok = false, .error = ${_wrappedErr}}; goto cleanup; }`);
         }
-      } else if (ctx._hasPendingCleanups()) {
+      } else if (ctx._hasPendingCleanups() || ctx._arcLocalStack.length > 0) {
         p(`if (!${resName}.ok) {`);
+        ctx._emitArcLocalReleases(lines, I + ' '.repeat(ctx.indent));
         ctx._emitFuncCleanup(lines, I + ' '.repeat(ctx.indent));
         p(`    return (${ctx._throwsCtx.resultType}){.ok = false, .error = ${_wrappedErr}};`);
         p(`}`);

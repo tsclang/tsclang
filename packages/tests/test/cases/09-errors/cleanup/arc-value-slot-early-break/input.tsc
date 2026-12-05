@@ -1,0 +1,23 @@
+// #372: break out of the Arc extraction happy-block (inside a loop body)
+// must release the Arc before the jump; the normal fall-through iteration
+// keeps its block-end release. Target: after=0.
+class Node { value: i32; }
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function make(tag: i32): Arc<Node> throws AppError {
+    if (tag < 0) { throw new AppError("negative"); }
+    const n: Arc<Node> = new Node();
+    n.value = tag;
+    return n;
+}
+let sum: i32 = 0;
+for (let i: i32 = 0; i < 3; i++) {
+    try {
+        const a = make(i);
+        if (a.value > 0) { break; }
+        sum += a.value;
+    } catch (e: AppError) {
+        console.log(e.message);
+    }
+}
+console.log(sum);
+native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_arcs());";

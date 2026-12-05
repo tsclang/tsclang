@@ -1582,12 +1582,16 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                 p(`${calleeSym._resultType} ${resName} = ${callC};`);
                 p(`if (!${resName}.ok) {`);
                 if (ctx._usesGotoCleanup) {
+                  // #372: the error path leaves the function — live extraction
+                  // Arcs from an enclosing happy block die here
+                  ctx._emitArcLocalReleases(lines, I + '    ');
                   ctx._emitFuncCleanup(lines, I + '    ');
                   p(`    _result = (${tc!.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc!, `${resName}.error`, calleeSym)}};`);
                   p(`    goto cleanup;`);
                 } else {
+                  ctx._emitArcLocalReleases(lines, I + '    ');
                   ctx._emitFuncCleanup(lines, I + '    ');
-                  p(`    return (${tc!.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc!, `${resName}.error`, calleeSym)}};`);
+                  p(`    return (${tc.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc, `${resName}.error`, calleeSym)}};`);
                 }
                 p(`}`);
                 const valueType = calleeSym._resultValueType ?? 'int32_t';

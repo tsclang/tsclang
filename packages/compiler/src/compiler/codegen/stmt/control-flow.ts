@@ -81,10 +81,15 @@ export function _emitPropagateOnFail(ctx: CodeGenContext, sym: SymbolInfo, resNa
         p(`    ${ctx._mathErrVar} = ${resName}.error;`);
         p(`    goto ${ctx._mathCatchLabel};`);
     } else if (ctx._usesGotoCleanup) {
+        // #372: the error path leaves the function — live extraction Arcs
+        // from an enclosing happy block die here (the call args were fully
+        // evaluated into resName above)
+        ctx._emitArcLocalReleases(lines, I + '    ');
         ctx._emitFuncCleanup(lines, I + '    ');
         p(`    _result = (${tc!.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc!, `${resName}.error`, sym)}};`);
         p(`    goto cleanup;`);
     } else if (tc) {
+        ctx._emitArcLocalReleases(lines, I + '    ');
         ctx._emitFuncCleanup(lines, I + '    ');
         p(`    return (${tc.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc, `${resName}.error`, sym)}};`);
     } else {
@@ -266,11 +271,16 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             if (ctx._inMathTry && sym._resultErrTypes?.length === 1 && sym._resultErrTypes[0] === 'MathError') {
               p(`if (!${resName}.ok) { ${ctx._mathErrVar} = ${resName}.error; goto ${ctx._mathCatchLabel}; }`);
             } else if (ctx._usesGotoCleanup) {
+              // #372: both paths below leave the function — live extraction
+              // Arcs from an enclosing happy block die here (resName already
+              // holds the fully evaluated call result)
+              ctx._emitArcLocalReleases(lines, I);
               ctx._emitFuncCleanup(lines, I);
               p(`if (!${resName}.ok) { _result = (${tc!.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc!, `${resName}.error`, sym)}}; goto cleanup; }`);
             } else {
+              ctx._emitArcLocalReleases(lines, I);
               ctx._emitFuncCleanup(lines, I);
-              p(`if (!${resName}.ok) { return (${tc!.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc!, `${resName}.error`, sym)}}; }`);
+              p(`if (!${resName}.ok) { return (${tc.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc, `${resName}.error`, sym)}}; }`);
             }
             if (sym._resultIsVoid) {
               if (ctx._usesGotoCleanup) {
@@ -306,6 +316,9 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           } else {
             p(`_result = (${tc.resultType}){.ok = true};`);
           }
+          // #372: retC was already copied into _result above — live
+          // extraction Arcs can die now (their data is no longer read)
+          ctx._emitArcLocalReleases(lines, I);
           ctx._emitLiveSlotFrees(lines, I, node.value);
           ctx._flushPostStmtCleanups(lines);
           ctx._emitFuncCleanup(lines, I);
@@ -313,7 +326,9 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           ctx._expectedType = _prevET_ret;
           break;
         }
-        if ((ctx._hasPendingCleanups() || ctx._resultSlotStack.length > 0) && node.value) {
+        // #372: a live extraction Arc also forces this path — its release
+        // must come after the return value is read out of the Arc
+        if ((ctx._hasPendingCleanups() || ctx._resultSlotStack.length > 0 || ctx._arcLocalStack.length > 0) && node.value) {
           // Evaluate return value before cleanup to avoid use-after-free of owned vars
           ctx._inReturnContext = true;
           const retC = _wrapUnknownReturn(ctx.exprToC(node.value, lines, depth), node.value);
@@ -335,12 +350,15 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           } else {
             ctx._emitRetainIfNeeded(retC, node.value, p);
             ctx._markPoolVarMoved(node.value);
-            if (ctx._hasPendingCleanups()) {
+            if (ctx._hasPendingCleanups() || ctx._arcLocalStack.length > 0) {
               // Owned vars die in the cleanups below: the return expression must
-              // be materialized into a temp first or it would read freed memory
+              // be materialized into a temp first or it would read freed memory.
+              // #372: live extraction Arcs force the same — their release (the
+              // flush below) must not precede the last read out of the Arc
               const tmpName = `_ret_${ctx.tempCount++}`;
               p(`${retType} ${tmpName} = ${retC};`);
               ctx._emitLiveSlotFrees(lines, I, node.value);
+              ctx._emitArcLocalReleases(lines, I);
               ctx._flushPostStmtCleanups(lines);
               ctx._emitFuncCleanup(lines, I);
               if (ctx._throwsCtx) {
@@ -362,7 +380,10 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             }
           }
         } else {
+          // No return value can be pending here (#372 forced the pending path
+          // above whenever an extraction Arc is live), so the flush is safe
           ctx._emitLiveSlotFrees(lines, I, node.value);
+          ctx._emitArcLocalReleases(lines, I);
           ctx._emitFuncCleanup(lines, I);
           if (ctx._throwsCtx) {
             const tc = ctx._throwsCtx;
@@ -508,9 +529,12 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
         } else if (!alt && node.consequent.kind === 'Continue') {
           const _cLabel = node.consequent.label;
           const _asyncContTarget = ctx._asyncContinueStack?.length ? ctx._asyncContinueStack[ctx._asyncContinueStack.length - 1] : null;
-          if (_cLabel || ctx._loopBodyCleanups?.length) {
+          // #372: a live extraction Arc forces the block form — the inline
+          // `if (c) continue;` has nowhere to put the release flush
+          if (_cLabel || ctx._loopBodyCleanups?.length || ctx._arcLocalStack.length > 0) {
             const innerI = ' '.repeat(ctx.indent * (depth + 1));
             p(`if (${testC}) {`);
+            ctx._emitArcLocalReleases(lines, innerI);
             if (_cLabel) ctx._emitAllLoopCleanups(lines, innerI);
             else ctx._emitLoopBodyCleanups(lines, innerI);
             lines.push(`${innerI}${_cLabel ? `goto ${_cLabel}_continue;` : _asyncContTarget ? `goto ${_asyncContTarget};` : 'continue;'}`);
@@ -523,9 +547,14 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
         } else if (!alt && node.consequent.kind === 'Break') {
           const _bLabel = node.consequent.label;
           const _asyncBreakTarget = ctx._asyncBreakStack?.length ? ctx._asyncBreakStack[ctx._asyncBreakStack.length - 1] : null;
-          if (_bLabel || ctx._loopBodyCleanups?.length) {
+          // #372: same block-form forcing as Continue; a switch-local break
+          // (no loop opened since the switch began) skips the flush
+          const _switchTopI = ctx._switchLoopDepths.length > 0 ? ctx._switchLoopDepths[ctx._switchLoopDepths.length - 1] : -1;
+          const _arcFlushI = _bLabel ? true : !(ctx._loopDepth <= _switchTopI);
+          if (_bLabel || ctx._loopBodyCleanups?.length || (_arcFlushI && ctx._arcLocalStack.length > 0)) {
             const innerI = ' '.repeat(ctx.indent * (depth + 1));
             p(`if (${testC}) {`);
+            if (_arcFlushI) ctx._emitArcLocalReleases(lines, innerI);
             if (_bLabel) ctx._emitAllLoopCleanups(lines, innerI);
             else ctx._emitLoopBodyCleanups(lines, innerI);
             lines.push(`${innerI}${_bLabel ? `goto ${_bLabel}_break;` : _asyncBreakTarget ? `goto ${_asyncBreakTarget};` : 'break;'}`);
@@ -536,10 +565,11 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             p(`if (${testC}) ${_bLabel ? `goto ${_bLabel}_break` : 'break'};`);
           }
         } else if (!alt && node.consequent.kind === 'Return' && !node.consequent.value) {
-          if (ctx._hasPendingCleanups()) {
+          if (ctx._hasPendingCleanups() || ctx._arcLocalStack.length > 0) {
             const innerI = ' '.repeat(ctx.indent * (depth + 1));
             p(`if (${testC}) {`);
             ctx._emitFuncCleanup(lines, innerI);
+            ctx._emitArcLocalReleases(lines, innerI);
             lines.push(`${innerI}return;`);
             p(`}`);
           } else {
@@ -1268,24 +1298,36 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
       }
 
       case 'Break':
-        if (node.label) {
-          ctx._emitLiveSlotFrees(lines, I);
-          ctx._emitAllLoopCleanups(lines, I);
-          p(`goto ${node.label}_break;`);
-        } else if (ctx._asyncBreakStack?.length) {
-          // Async loop exit out of a catch arm: the awaited slot dies here
-          // (#355 — same flush the labeled and plain-sync paths already do)
-          ctx._emitLiveSlotFrees(lines, I);
-          p(`goto ${ctx._asyncBreakStack[ctx._asyncBreakStack.length - 1]};`);
-        } else {
-          ctx._emitLiveSlotFrees(lines, I);
-          ctx._emitLoopBodyCleanups(lines, I);
-          p('break;');
+        // #372: a bare break inside a switch (no loop opened since the switch
+        // began) stays within the enclosing extraction happy-block's extent —
+        // the Arc keeps living past the switch, so no release here. Every
+        // other break leaves the loop → flush live extraction Arcs first.
+        {
+          const _switchTop = ctx._switchLoopDepths.length > 0 ? ctx._switchLoopDepths[ctx._switchLoopDepths.length - 1] : -1;
+          const _arcFlushBreak = node.label ? true : !(ctx._loopDepth <= _switchTop);
+          if (node.label) {
+            ctx._emitLiveSlotFrees(lines, I);
+            if (_arcFlushBreak) ctx._emitArcLocalReleases(lines, I);
+            ctx._emitAllLoopCleanups(lines, I);
+            p(`goto ${node.label}_break;`);
+          } else if (ctx._asyncBreakStack?.length) {
+            // Async loop exit out of a catch arm: the awaited slot dies here
+            // (#355 — same flush the labeled and plain-sync paths already do)
+            ctx._emitLiveSlotFrees(lines, I);
+            if (_arcFlushBreak) ctx._emitArcLocalReleases(lines, I);
+            p(`goto ${ctx._asyncBreakStack[ctx._asyncBreakStack.length - 1]};`);
+          } else {
+            ctx._emitLiveSlotFrees(lines, I);
+            if (_arcFlushBreak) ctx._emitArcLocalReleases(lines, I);
+            ctx._emitLoopBodyCleanups(lines, I);
+            p('break;');
+          }
         }
         break;
       case 'Continue':
         if (node.label) {
           ctx._emitLiveSlotFrees(lines, I);
+          ctx._emitArcLocalReleases(lines, I);
           ctx._emitAllLoopCleanups(lines, I);
           p(`goto ${node.label}_continue;`);
         } else if (ctx._asyncContinueStack?.length) {
@@ -1293,9 +1335,11 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           // slot before the jump — the arm-end free is skipped for Continue
           // (#355) and would be dead code after the goto anyway
           ctx._emitLiveSlotFrees(lines, I);
+          ctx._emitArcLocalReleases(lines, I);
           p(`goto ${ctx._asyncContinueStack[ctx._asyncContinueStack.length - 1]};`);
         } else {
           ctx._emitLiveSlotFrees(lines, I);
+          ctx._emitArcLocalReleases(lines, I);
           ctx._emitLoopBodyCleanups(lines, I);
           p('continue;');
         }
@@ -1417,13 +1461,16 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             // call (#354). Without slots the emission stays byte-identical.
             // A materialized message temp needs the same: its release must
             // land after the ctor and before the Result write (#371).
+            // #372: live extraction Arcs force it too — their release flush
+            // must not precede the ctor's last read out of the Arc.
             const liveSlots = ctx._resultSlotStack.length > 0;
-            const needErrVar = liveSlots || msgTmp !== null;
+            const needErrVar = liveSlots || msgTmp !== null || ctx._arcLocalStack.length > 0;
             const errVar = needErrVar ? `_thrown_${ctx.tempCount++}` : null;
             if (needErrVar && tc.throwsNames.length === 1) {
               p(`${errClass} ${errVar} = ${errCtor};`);
               if (msgTmp) p(`tsc_string_release(${msgTmp});`);
               ctx._emitLiveSlotFrees(lines, I);
+              ctx._emitArcLocalReleases(lines, I);
               ctx._emitFuncCleanup(lines, I);
               if (ctx._usesGotoCleanup) {
                 p(`_result = (${tc.resultType}){.ok = false, .error = ${errVar}};`);
@@ -1437,6 +1484,7 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
               p(`${errUnionName} ${errVar} = {.tag = _Err_${errClass}, ._${idx} = ${errCtor}};`);
               if (msgTmp) p(`tsc_string_release(${msgTmp});`);
               ctx._emitLiveSlotFrees(lines, I);
+              ctx._emitArcLocalReleases(lines, I);
               ctx._emitFuncCleanup(lines, I);
               if (ctx._usesGotoCleanup) {
                 p(`_result = (${tc.resultType}){.ok = false, .error = ${errVar}};`);
@@ -1728,6 +1776,9 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
         p(`switch (${discC}) {`);
         const discEnumDef = ctx.classes.get(discType);
         let hasDefault = false;
+        // #372: remember the loop depth at switch entry — case bodies' bare
+        // `break` belongs to this switch while _loopDepth stays at this value
+        ctx._switchLoopDepths.push(ctx._loopDepth);
         for (const c of node.cases) {
           if (c.test) {
             let caseC;
@@ -1764,6 +1815,7 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             ctx.warnCode('W003', node, { name: discType });
           }
         }
+        ctx._switchLoopDepths.pop();
         p('}');
         break;
       }
