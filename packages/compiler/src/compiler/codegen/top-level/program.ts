@@ -942,7 +942,9 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
         const _deferred = _n2 ? ctx._deferredStaticInits.get(_n2) : undefined;
         if (_deferred !== undefined) {
           ctx._deferredStaticInits.delete(_n2!);
-          (ctx._libraryMode ? ctx._libInitStmts : ctx.mainStmts).push(_deferred);
+          // #368: a deferred init is a statement list (heap-new temp
+          // sequence + assignment), spread it in order.
+          (ctx._libraryMode ? ctx._libInitStmts : ctx.mainStmts).push(..._deferred);
         }
         continue;
       }

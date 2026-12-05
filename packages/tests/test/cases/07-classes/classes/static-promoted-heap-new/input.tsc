@@ -1,0 +1,6 @@
+@heap class Node { value: i32 = 1; }
+const n = new Node();
+function peek(): i32 { return n.value; }
+function main(): void {
+    console.log(peek());
+}

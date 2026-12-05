@@ -1,0 +1,6 @@
+@heap class Banner { text: string = "v" + "1"; }
+const b = new Banner();
+function label(): string { return b.text; }
+function main(): void {
+    console.log(label());
+}

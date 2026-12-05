@@ -595,7 +595,7 @@ class Context {
   _funcBuildStack!: string[];     // same names as a stack: last = body being built right now
   _prototypedFuncs!: Set<string>; // C names already forward-declared in output
   _processedVarDecls!: Set<Stmt>; // Phase A.0-promoted VarDecls (wrapper + unwrapped)
-  _deferredStaticInits!: Map<Stmt, string>; // split-init assignment → flushed at source position
+  _deferredStaticInits!: Map<Stmt, string[]>; // split-init statements (temp sequence + assignment) → flushed at source position
 
   // Nested named functions (#295 v2b): shared-cell env active for the block
   // being code-generated, fn-body params eligible as cells, and the
@@ -1687,13 +1687,19 @@ class Context {
       _scanPreTop.push(_stripStructBlock(l));
     }
     const _fwdNeeded = (line: string): boolean => {
-      const m = line.match(/^static\s+(?:const\s+)?(.+?)\s([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?;$/);
+      // #368: pointer declarators (`static Node *n;`) put a `*` right before
+      // the name — allow an optional `*` there so the line parses instead of
+      // falling through to "keep the fwd" unconditionally.
+      const m = line.match(/^static\s+(?:const\s+)?(.+?)\s*\*?\s*([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?;$/);
       if (!m) return true;
       const name = m[2];
       const re = new RegExp(`\\b${name}\\b`);
       if (_scanPreTop.some((l) => re.test(l))) return true;
       // TopLevel zone: reference lines before the definition line itself
-      const declRe = new RegExp(`^static\\s+(?:const\\s+)?[\\w\\s]*?\\b${name}\\b\\s*(?:\\[[^\\]]*\\])?\\s*[=;]`);
+      // Pointer declarators (`static Node *n = NULL;`) carry a `*` between
+      // the type and the name — `[^;=]*?` lets the zone cover them without
+      // crossing `=`/`;` into initializer literals (#368 heap split-init).
+      const declRe = new RegExp(`^static\\s+(?:const\\s+)?[^;=]*?\\b${name}\\b\\s*(?:\\[[^\\]]*\\])?\\s*[=;]`);
       const defIdx = this.topLevel.findIndex((l) => declRe.test(l));
       if (defIdx < 0) return true; // definition not found — keep to be safe
       return this.topLevel.slice(0, defIdx).some((l) => re.test(l));

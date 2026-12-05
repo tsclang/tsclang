@@ -1,0 +1,6 @@
+@heap class Boxed { value: i32; constructor(v: i32) { this.value = v; } }
+const box = new Boxed(7);
+function get(): i32 { return box.value; }
+function main(): void {
+    console.log(get());
+}

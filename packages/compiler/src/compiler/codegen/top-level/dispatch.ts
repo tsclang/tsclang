@@ -290,7 +290,11 @@ export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
               if (n.name === 'Channel' && ctx._allocatorName === 'static') return false;
               if (!ctx.classes.has(n.name)) return true; // runtime API: create/parse calls
               const cls = ctx.classes.get(n.name)!;
-              if (cls._isPool || cls._isHeap) return false; // pool: E415; heap: separate investigation
+              if (cls._isPool) return false; // pool allocation at top level already rejects with E415 (new-expr)
+              // #368: @heap `new` is a malloc + temp sequence — runtime by
+              // definition, always split (the deferred init re-runs the
+              // sequence at the declaration's source position).
+              if (cls._isHeap) return true;
               if (cls._isThrowsClass || cls.methods?.some((m) => m.name === 'constructor')) return true; // X_new() call
               // ctor-less: constant only while every field default is a C constant
               const _fields = (cls.fields ?? []) as { init?: Expression }[];
@@ -347,8 +351,14 @@ export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
                 _defLine = full;
               }
               ctx.topLevel.push('');
-              // Generate init expression and collect runtime assignment
-              let _initC = ctx.exprToC(_savedInit!, [], 0);
+              // Generate the init expression, collecting its helper statements.
+              // #368: a @heap `new` pushes a temp sequence into the lines
+              // buffer (malloc + construct) and returns the temp pointer name,
+              // so the split init is an array of statements: the temp sequence
+              // first, the assignment last. The temp stays a local of the
+              // init scope, not a static.
+              const _initStmts: string[] = [];
+              let _initC = ctx.exprToC(_savedInit!, _initStmts, 0);
               // A bare braced list is not assignable in C — wrap it into a
               // compound literal. That includes ctor-less `new` literals and
               // the tsc_signal_create_* macros (std/reactive.h defines them
@@ -356,16 +366,17 @@ export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
               if (_declCt && (_initC.startsWith('{') || /^tsc_signal_create_/.test(_initC))) {
                 _initC = `(${_declCt})${_initC}`;
               }
-              const _splitInit = `${ctx._modulePrefix ? (ctx._modulePrefix + _origName) : _origName} = ${_initC};`;
+              const _qualName = ctx._modulePrefix ? (ctx._modulePrefix + _origName) : _origName;
+              const _splitInit: string[] = [..._initStmts, `${_qualName} = ${_initC};`];
               if (ctx._processedVarDecls?.has(node)) {
                 // Phase A.0 pre-emission (#295 v2a): the assignment runs at the
                 // node's source position, not at promotion time — a hoisted use
                 // before the declaration line observes the zero-init value.
                 ctx._deferredStaticInits.set(node, _splitInit);
               } else if (ctx._libraryMode) {
-                ctx._libInitStmts.push(_splitInit);
+                ctx._libInitStmts.push(..._splitInit);
               } else {
-                ctx.mainStmts.push(_splitInit);
+                ctx.mainStmts.push(..._splitInit);
               }
             } else {
               const varLines: string[] = [];
