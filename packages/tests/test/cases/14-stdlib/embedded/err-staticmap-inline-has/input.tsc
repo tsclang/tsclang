@@ -1,0 +1,3 @@
+import { StaticMap } from "std/embedded";
+const m = new StaticMap({ a: 1 });
+if (m.has("a")) console.log(1);

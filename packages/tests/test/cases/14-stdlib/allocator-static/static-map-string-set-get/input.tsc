@@ -1,0 +1,4 @@
+@static const m = new Map<string, string>(8);
+m.set("k", "v");
+const v = m.get("k");
+if (v != null) console.log(v);

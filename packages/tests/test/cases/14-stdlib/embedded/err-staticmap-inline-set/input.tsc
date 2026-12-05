@@ -1,0 +1,3 @@
+import { StaticMap } from "std/embedded";
+const m = new StaticMap({ a: 1 });
+m.set("b", 2);

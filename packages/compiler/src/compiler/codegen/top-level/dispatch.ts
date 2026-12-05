@@ -3,6 +3,7 @@ import type { CodeGenContext, DeclareModuleEntry } from '../../codegen.js';
 // dispatch.ts
 import { handleStdlibImport, LANGUAGE_BUILTINS } from '../../stdlib-registry.js';
 import { _isInteriorMutableCollection } from '../misc/emit-helpers.js';
+import { _isStaticMapKeyComparable } from '../calls/embedded-collections.js';
 export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
     if (!node) return;
     switch (node.kind) {
@@ -190,6 +191,11 @@ export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
             const [kt, vt] = (node.init.typeArgs ?? []).map((t: TypeAnn) => ctx.resolveType(t));
             const k = kt ?? 'int32_t';
             const v = vt ?? 'int32_t';
+            // #363: generated lookup loops compare keys — String by content,
+            // scalars/enums/pointers with '=='; anything else cannot be found
+            if (!_isStaticMapKeyComparable(ctx, k)) {
+              throw ctx.errorCode('E418', null, { detail: `TypeError: StaticMap key type must be a scalar or string; '${k}' is not comparable` });
+            }
             const kId = ctx.cTypeToIdent(k);
             const vId = ctx.cTypeToIdent(v);
             const smType = `StaticMap_${kId}_${vId}`;
@@ -208,7 +214,7 @@ export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
             ctx.topLevel.push(`static ${smType} ${node.name} = {.capacity = ${capC}};`);
             ctx.topLevel.push('');
             // #298 s1: promoted static global — closures reference it directly
-            ctx.define(node.name, { ctype: smType, varKind: node.varKind, _isStaticMap: true, _smSuffix: `${kId}_${vId}`, _promotedGlobal: true });
+            ctx.define(node.name, { ctype: smType, varKind: node.varKind, _isStaticMap: true, _smSuffix: `${kId}_${vId}`, _smKeyType: k, _smValType: v, _promotedGlobal: true });
             ctx.addFwd(`static ${smType} ${node.name};`);
             break;
           }

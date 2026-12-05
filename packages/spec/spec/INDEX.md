@@ -241,7 +241,7 @@
 | **Принципы** | Общие принципы stdlib: что входит, что выносится в реестр, платформенная доступность. |
 | **Error** | Базовый класс `Error { message: string }`; C-output через struct с первым полем. |
 | **Globals** | `console`, `setTimeout/setInterval`, `sleep`, `performance.now`, `process.*` — без импорта. |
-| **Map\<K,V\>** | Hash map с открытой адресацией; ownership для значений; на embedded — только `new Map<K,V>(N)` с явной ёмкостью (E301 без неё). |
+| **Map\<K,V\>** | Hash map с открытой адресацией; ownership для значений; на embedded — только `new Map<K,V>(N)` с явной ёмкостью (E301 без неё); на `allocator: "static"` операции `tsc_staticmap_<op>_<K>_<V>` генерируются в C-выводе per-specialization, ключи — скаляры или `string` (несравнимые → E418, #363). |
 | **Buffer** | Байтовый буфер фиксированного размера; основа для I/O. |
 | **DataView** | Типизированный чтение/запись в Buffer: `getU32`, `setI16` и т.д. |
 | **process.stdin/stdout/stderr** | Стандартные потоки поверх `Reader`/`Writer` (std/io): desktop/server и профили с `console_uart` (AVR, ARM); retro без UART и wasm — E300 (#327). |
@@ -267,7 +267,7 @@
 | **std/libc** | Базовые C bindings (printf, malloc, memcpy и др.); subset определяется platform profile. |
 | **std/avr** | AVR-специфичные утилиты: ADC, PWM, sleep, watchdog. |
 | **std/nes** | NES-контроллеры: `readJoy1`/`readJoy2` + маски `PAD_*` (nes-only, #329). |
-| **std/embedded** | Общие embedded утилиты поверх `std/hal`: `HashMap<K,V,N>` (struct-of-arrays, djb2+linear probing), `StaticMap` (perfect hash switch), `Tasks<N>` (кооперативный планировщик), `pointer<T>` (raw-указатель), `Volatile<T>` (MMIO-регистры), `MMIO` через `declare const`. |
+| **std/embedded** | Общие embedded утилиты поверх `std/hal`: `HashMap<K,V>` (struct-of-arrays, djb2+linear probing, String-ключи, функции генерируются в C-выводе per-specialization #364), `StaticMap` (compile-time djb2-bucket switch, только `.get` #363), `Tasks<N>` (кооперативный планировщик), `pointer<T>` (raw-указатель), `Volatile<T>` (MMIO-регистры), `MMIO` через `declare const`. |
 | **HAL реализация в platform profile** | Как platform profile предоставляет конкретные реализации интерфейсов `std/hal`. |
 
 ### 15 — Декораторы ([15-decorators/](./15-decorators/))

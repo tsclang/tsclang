@@ -1,0 +1,11 @@
+@static const m = new Map<u8, i32>(8);
+m.set(1, 10);
+m.set(2, 20);
+m.set(2, 21);
+const v = m.get(2);
+if (v != null) console.log(v);
+console.log(m.has(1));
+m.delete(1);
+console.log(m.has(1));
+m.clear();
+console.log(m.has(2));

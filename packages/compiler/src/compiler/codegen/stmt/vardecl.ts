@@ -426,14 +426,21 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                        : (_n % 10 === 3 && _n % 100 !== 13) ? 'rd' : 'th';
             throw ctx.errorCode('E418', null, { detail: `RuntimeError: HashMap capacity exceeded: max ${_capViol.cap}, attempted to insert ${_n}${_sfx} entry` });
           }
-          if (ctx._cap('async') === 'libuv') {
-            throw ctx.errorCode('E304', null, { detail: "'std/embedded' requires an embedded platform target or explicit @[embedded] annotation" });
-          }
-          ctx.includes.add('#include "std/embedded.h"');
           const kArg = init.typeArgs?.[0];
           const vArg = init.typeArgs?.[1];
           const kCType = kArg ? ctx.resolveType(kArg) : 'String';
           const vCType = vArg ? ctx.resolveType(vArg) : 'int32_t';
+          // #364: the djb2 + tsc_string_eq probe is string-keyed by design;
+          // any other key type used to emit calls to undefined functions.
+          // Like capacity overflow, this is an API type error: report it before
+          // the platform gate so desktop users see the real problem, not E304.
+          if (kCType !== 'String') {
+            throw ctx.errorCode('E418', null, { detail: `TypeError: HashMap supports String keys only (djb2 + tsc_string_eq); got '${kCType}'` });
+          }
+          if (ctx._cap('async') === 'libuv') {
+            throw ctx.errorCode('E304', null, { detail: "'std/embedded' requires an embedded platform target or explicit @[embedded] annotation" });
+          }
+          ctx.includes.add('#include "std/embedded.h"');
           const kIdent = ctx.cTypeToIdent(kCType);
           const vIdent = ctx.cTypeToIdent(vCType);
           const suffix = `${kIdent}_${vIdent}`;

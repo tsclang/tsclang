@@ -884,6 +884,11 @@ export function _inferMemberCall(ctx: CodeGenContext, node: Call): string | null
       if (prop === 'set' || prop === 'delete') return 'void';
     }
     if (objSymHm?._isStaticMapInline && prop === 'get') return 'opt_i32';
+    if (objSymHm?._isStaticMap) {
+      if (prop === 'get') return `opt_${ctx.cTypeToIdent(objSymHm._smValType ?? 'int32_t')}`;
+      if (prop === 'has') return 'bool';
+      if (prop === 'set' || prop === 'delete' || prop === 'clear') return 'void';
+    }
     if (ctx._stdIoImported && obj.kind === 'Ident') {
       const _ioSym2 = ctx.lookup(obj.name);
       if (_ioSym2?.ctype === 'Reader' && prop === 'read') return 'size_t';

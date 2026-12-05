@@ -5,6 +5,7 @@ import type { SymbolInfo } from '@tsclang/ast';
 import { resolveDecimalBase, decimalScale } from '../types/decimal.js';
 import { escapeCString } from '../expr/literals.js';
 import { _moveZeroableC } from '../stmt/vardecl.js';
+import { _ensureStaticMapFn } from './embedded-collections.js';
 export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[], lines: string[], depth: number) {
     let baseObject = callee.object;
     if (baseObject.kind === 'Call' && baseObject.callee?.kind === 'Member') {
@@ -646,19 +647,45 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
       return `${sym._getFn}(${keyC})`;
     }
 
+    // #363: inline StaticMap is an immutable compile-time constant — only
+    // .get exists; mutators must fail loudly instead of emitting broken C
+    if (_smInlineSym?._isStaticMapInline
+        && (prop === 'set' || prop === 'has' || prop === 'delete' || prop === 'clear')) {
+      throw ctx.errorCode('E418', null, { detail: `TypeError: StaticMap is a compile-time constant; '.${prop}' is not supported — use HashMap<K, V> for a mutable map` });
+    }
+
     const _smSym = baseObject.kind === 'Ident' ? ctx.lookup(baseObject.name) : null;
     if (_smSym?._isStaticMap) {
       const sfx = _smSym._smSuffix;
       const varName = baseObject.kind === 'Ident' ? baseObject.name : '';
-      // #352 (W017): a static map outlives the ring pool
+      const smK = _smSym._smKeyType ?? 'int32_t';
+      const smV = _smSym._smValType ?? 'int32_t';
+      // #352 (W017): a static map entry outlives the ring pool
       if (prop === 'set' && args[1] && ctx._isHeapStringInit(args[1].expr)) {
         ctx._warnTransientStringStore(args[1].expr, `${varName || 'map'}.set`);
       }
-      if (prop === 'set')    return `tsc_staticmap_set_${sfx}(&${varName}, ${argsC})`;
-      if (prop === 'get')    return `tsc_staticmap_get_${sfx}(&${varName}, ${argsC})`;
-      if (prop === 'has')    return `tsc_staticmap_has_${sfx}(&${varName}, ${argsC})`;
-      if (prop === 'delete') return `tsc_staticmap_delete_${sfx}(&${varName}, ${argsC})`;
-      if (prop === 'clear')  return `tsc_staticmap_clear_${sfx}(&${varName})`;
+      // #363: per-specialization impl is generated into the .c output
+      if (prop === 'set') {
+        _ensureStaticMapFn(ctx, 'set', sfx, smK, smV);
+        return `tsc_staticmap_set_${sfx}(&${varName}, ${argsC})`;
+      }
+      if (prop === 'get') {
+        _ensureStaticMapFn(ctx, 'get', sfx, smK, smV);
+        ctx._lastSuppressConst = true;
+        return `tsc_staticmap_get_${sfx}(&${varName}, ${argsC})`;
+      }
+      if (prop === 'has') {
+        _ensureStaticMapFn(ctx, 'has', sfx, smK, smV);
+        return `tsc_staticmap_has_${sfx}(&${varName}, ${argsC})`;
+      }
+      if (prop === 'delete') {
+        _ensureStaticMapFn(ctx, 'delete', sfx, smK, smV);
+        return `tsc_staticmap_delete_${sfx}(&${varName}, ${argsC})`;
+      }
+      if (prop === 'clear') {
+        _ensureStaticMapFn(ctx, 'clear', sfx, smK, smV);
+        return `tsc_staticmap_clear_${sfx}(&${varName})`;
+      }
     }
 
     const objType2 = (baseObject.kind === 'Ident' ? ctx.lookup(baseObject.name)?.ctype : null)

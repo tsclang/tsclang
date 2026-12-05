@@ -262,15 +262,28 @@ hotkeys.set(0x02, Action.Fill)
 const action = hotkeys.get(0x01)   // Action | null
 ```
 
-C-output — статическая open-addressing таблица, никакого `malloc`:
+C-output — статическая таблица (struct-of-arrays), никакого `malloc`. Операции `tsc_staticmap_<op>_<K>_<V>` компилятор генерирует в `.c` по требованию — по одной функции на пару типов ключ/значение, а не макросом из runtime.h (#363):
 
 ```c
-typedef struct { uint8_t key; bool occupied; Action value; } _hotkeys_Entry;
-static _hotkeys_Entry _hotkeys_data[16];
-static Map_u8_Action hotkeys = { _hotkeys_data, 16, 0 };
+typedef struct {
+    uint8_t keys[16]; Action values[16]; bool used[16];
+    size_t capacity; size_t count;
+} StaticMap_u8_Action;
+
+static StaticMap_u8_Action hotkeys = {.capacity = 16};
+
+static inline void tsc_staticmap_set_u8_Action(StaticMap_u8_Action *m, uint8_t key, Action val) {
+    /* linear scan: обновить существующий ключ, иначе занять свободный слот */
+}
 ```
 
-Переполнение (insert сверх capacity) → runtime panic: `map overflow: capacity 16 exceeded`.
+Ключи — скаляры (сравнение `==`) или `string` (сравнение `tsc_string_eq`, работает и с `String`-литералами в PROGMEM на AVR). Несравнимый ключ (класс, структура) → ошибка компиляции:
+
+```
+error[E418]: TypeError: StaticMap key type must be a scalar or string; 'Pt' is not comparable
+```
+
+Переполнение (insert сверх capacity) → `set` молча не вставляет (нет исключений на bare metal — ёмкость задана compile-time, выходить за неё считается ошибкой проектирования).
 
 **Паттерны-альтернативы** для `allocator: "none"` или случаев когда `Map` избыточен:
 
@@ -337,15 +350,16 @@ function lookup(key: u8): i32 | null {
 
 O(N) поиск — приемлемо для маленьких таблиц. Всё на стеке, heap не нужен.
 
-**Паттерн 4: `HashMap<K, V, N>` — хеш-таблица фиксированного размера**
+**Паттерн 4: `HashMap<K, V>` — хеш-таблица фиксированного размера**
 
 Для `allocator: "none"` когда нужен O(1) поиск по runtime-ключам и N > 16.
-Open addressing с linear probing, вся память в BSS:
+Open addressing с linear probing, вся память в BSS. Ключи — только `string`
+(djb2 + `tsc_string_eq`), значение — любой тип (#364):
 
 ```typescript
 import { HashMap } from "std/embedded"
 
-const map = new HashMap<string, i32, 32>()
+const map = new HashMap<string, i32>(32)
 map.set("health", 100)
 map.set("ammo", 50)
 
@@ -354,38 +368,23 @@ const hp = map.get("health")   // i32 | null
 
 ```c
 typedef struct {
-    const char* keys[32];
-    int32_t     values[32];
-    uint8_t     used[32];
-} HashMap_string_i32_32;
+    String keys[32]; int32_t values[32]; bool used[32];
+    size_t capacity; size_t count;
+} HashMap_string_i32;
 
-void HashMap_set(HashMap_string_i32_32* m, const char* key, int32_t val) {
-    uint8_t hash = djb2(key) % 32;
-    while (m->used[hash] && strcmp(m->keys[hash], key) != 0) {
-        hash = (hash + 1) % 32;  // linear probing
-    }
-    m->keys[hash] = key;
-    m->values[hash] = val;
-    m->used[hash] = 1;
+static inline void tsc_hashmap_set_string_i32(HashMap_string_i32 *m, String key, int32_t val) {
+    uint32_t h = tsc_djb2(key) % (uint32_t)m->capacity;   /* из std/embedded.h */
+    /* linear probe, strcmp-эквивалент — tsc_string_eq (PROGMEM-safe на AVR) */
 }
-
-int32_t* HashMap_get(HashMap_string_i32_32* m, const char* key) {
-    uint8_t hash = djb2(key) % 32;
-    for (int i = 0; i < 32; i++) {
-        if (m->used[hash] && strcmp(m->keys[hash], key) == 0) {
-            return &m->values[hash];
-        }
-        hash = (hash + 1) % 32;
-    }
-    return NULL;
-}
-// sizeof = 32 * (ptr + 4 + 1) = 224 байта на AVR (ptr=2)
 ```
 
-**Паттерн 5: `StaticMap` — compile-time perfect hash**
+Операции `tsc_hashmap_<op>_<K>_<V>` компилятор генерирует в `.c` по требованию
+— на пару типов, значение любого C-типа. `delete` — backward-shift: записи,
+прошедшие мимо удалённого слота, подтягиваются назад, кластер не рвётся.
 
-Встроенный класс. Ключи обязаны быть compile-time константами — runtime ключи → ошибка компилятора.
-Компилятор генерирует perfect hash switch — O(1), нет struct overhead:
+**Паттерн 5: `StaticMap` — compile-time таблица**
+
+Встроенный класс из `std/embedded`. Ключи обязаны быть compile-time константами — runtime ключи → ошибка компилятора. Компилятор генерирует функцию поиска: switch по бакету `djb2(key) % N`, внутри — точная проверка `tsc_string_eq` (#363):
 
 ```typescript
 const opcodes = new StaticMap({
@@ -399,16 +398,17 @@ const opcode = opcodes.get("LDA")   // 0xA9
 ```
 
 ```c
-uint8_t opcodes_get(const char* key) {
-    switch (key[0] | (key[1] << 8) | (key[2] << 16)) {
-        case 'L'|('D'<<8)|('A'<<16): return 0xA9;
-        case 'S'|('T'<<8)|('A'<<16): return 0x8D;
-        case 'J'|('M'<<8)|('P'<<16): return 0x4C;
-        case 'N'|('O'<<8)|('P'<<16): return 0xEA;
-        default: return 0xFF;
+static opt_u8 _staticmap_0_get(String key) {
+    uint32_t _h = tsc_djb2(key);
+    switch (_h % 4) {
+        case 0: if (tsc_string_eq(key, STR_LIT("LDA"))) return (opt_u8){true, 0xA9}; break;
+        /* ... остальные бакеты ... */
     }
+    return (opt_u8){false, 0};
 }
 ```
+
+Только `.get` — StaticMap неизменяем (мутаторы `set`/`has`/`delete`/`clear` → E418, см. std/embedded ниже).
 
 **Сводная таблица:**
 
@@ -417,7 +417,7 @@ uint8_t opcodes_get(const char* key) {
 | `switch` | compile-time | O(1) | нет | коды команд, enum |
 | массив по индексу | плотный integer | O(1) | нет | channel ID, port |
 | массив пар | runtime, N ≤ 16 | O(N) | нет | маленькие таблицы |
-| `HashMap<K,V,N>` | runtime, N > 16 | O(1) | нет | игровые объекты, конфиг |
+| `HashMap<K,V>` | runtime, N > 16 | O(1) | нет | игровые объекты, конфиг |
 | `StaticMap` | compile-time | O(1) | нет | opcode tables, hotkeys |
 | `new Map<K,V>(N)` | runtime | O(1) | нет (static) | `allocator: "static"` |
 
@@ -1956,17 +1956,19 @@ error[E300]: 'std/nes' requires the nes platform target
 Инструменты для embedded платформ: низкоуровневый доступ к памяти, структуры данных без heap, кооперативный планировщик.
 
 ```typescript
-import { Volatile, pointer, HashMap, Tasks } from "std/embedded"
+import { Volatile, pointer, HashMap, StaticMap, Tasks } from "std/embedded"
 ```
 
-### HashMap\<K, V, N\>
+### HashMap\<K, V\>
 
-Хеш-таблица фиксированного размера. Вся память в BSS, никакого heap. Open addressing с linear probing.
+Хеш-таблица фиксированного размера. Вся память в BSS, никакого heap. Open addressing с linear probing. Ёмкость — аргумент конструктора (compile-time): `new HashMap<K, V>(cap)`.
+
+**Ключи — только `string`**: пробинг построен на `tsc_djb2` + `tsc_string_eq`. Любой другой тип ключа → ошибка компиляции (#364). Значение — любой тип: пара `<K, V>` инстанцирует функции в C-выводе по требованию (раньше существовали только `string → i32`-макросы в runtime.h).
 
 ```typescript
 import { HashMap } from "std/embedded"
 
-const map = new HashMap<string, i32, 32>()
+const map = new HashMap<string, i32>(32)
 map.set("health", 100)
 map.set("ammo", 50)
 
@@ -1975,32 +1977,85 @@ const hp = map.get("health")   // i32 | null
 
 ```c
 typedef struct {
-    const char* keys[32];
-    int32_t     values[32];
-    uint8_t     used[32];
-} HashMap_string_i32_32;
+    String keys[32]; int32_t values[32]; bool used[32];
+    size_t capacity; size_t count;
+} HashMap_string_i32;
 
-void HashMap_set(HashMap_string_i32_32* m, const char* key, int32_t val) {
-    uint8_t hash = djb2(key) % 32;
-    while (m->used[hash] && strcmp(m->keys[hash], key) != 0) {
-        hash = (hash + 1) % 32;
+static inline void tsc_hashmap_set_string_i32(HashMap_string_i32 *m, String key, int32_t val) {
+    if (m->capacity == 0) return;
+    uint32_t h = tsc_djb2(key) % (uint32_t)m->capacity;
+    size_t tries = 0;
+    while (tries < m->capacity && m->used[h] && !tsc_string_eq(m->keys[h], key)) {
+        h = (h + 1) % (uint32_t)m->capacity;
+        tries++;
     }
-    m->keys[hash] = key;
-    m->values[hash] = val;
-    m->used[hash] = 1;
+    if (tries == m->capacity) return;
+    if (!m->used[h]) { m->used[h] = true; m->keys[h] = key; m->count++; }
+    m->values[h] = val;
 }
 
-int32_t* HashMap_get(HashMap_string_i32_32* m, const char* key) {
-    uint8_t hash = djb2(key) % 32;
-    for (int i = 0; i < 32; i++) {
-        if (m->used[hash] && strcmp(m->keys[hash], key) == 0)
-            return &m->values[hash];
-        hash = (hash + 1) % 32;
+static inline opt_i32 tsc_hashmap_get_string_i32(const HashMap_string_i32 *m, String key) {
+    opt_i32 r = {0};
+    if (m->capacity == 0) return r;
+    uint32_t h = tsc_djb2(key) % (uint32_t)m->capacity;
+    size_t tries = 0;
+    while (tries < m->capacity && m->used[h] && !tsc_string_eq(m->keys[h], key)) {
+        h = (h + 1) % (uint32_t)m->capacity;
+        tries++;
     }
-    return NULL;
+    if (tries < m->capacity && m->used[h] && tsc_string_eq(m->keys[h], key)) {
+        r.has_value = true;
+        r.value = m->values[h];
+    }
+    return r;
 }
-// sizeof = N * (ptr + sizeof(V) + 1) байт
+// sizeof = N * (sizeof(String) + sizeof(V) + 1) байт; на AVR sizeof(String) = 6
 ```
+
+API: `set(k, v)`, `get(k) → V | null`, `has(k)`, `delete(k)`.
+
+`delete` — **backward-shift**: удалённый слот не просто помечается свободным (это разорвало бы кластер пробинга — ключи, прошедшие мимо, стали бы недостижимы), а заполняется ближайшей подходящей записью из хвоста кластера.
+
+`tsc_djb2` читает байты ключа через `_tsc_str_get` — на AVR `String`-литералы живут в PROGMEM, прямой dereference `s.data[i]` читает мусор из data-space (а не хеш) и ловился только когда функции перестали инлайниться. Любой код runtime, обходящий `String` побайтово, обязан использовать `_tsc_str_get`.
+
+Ошибки:
+
+```
+error[E418]: TypeError: HashMap supports String keys only (djb2 + tsc_string_eq); got 'int32_t'
+```
+
+(проверяется до платформенного шлюза E304 — на desktop видна настоящая причина, а не «std/embedded требует embedded target»)
+
+### StaticMap
+
+Compile-time неизменяемая таблица «строка → значение». Конструктор принимает только объектный литерал с константными ключами. Генерируется одна функция поиска `_staticmap_N_get`: switch по бакету `tsc_djb2(key) % N`, внутри бакета — точное сравнение `tsc_string_eq`. Нет struct, нет storage — только код (#363).
+
+```typescript
+import { StaticMap } from "std/embedded"
+
+const opcodes = new StaticMap({ "LDA": 0xA9, "STA": 0x8D, "LDX": 0xA2 })
+const v = opcodes.get("STA")   // 0x8D
+```
+
+```c
+static opt_i32 _staticmap_0_get(String key) {
+    uint32_t _h = tsc_djb2(key);
+    switch (_h % 3) {
+        case 2: if (tsc_string_eq(key, STR_LIT("LDA"))) return (opt_i32){true, 0xA9};
+                if (tsc_string_eq(key, STR_LIT("STA"))) return (opt_i32){true, 0x8D}; break;
+        case 1: if (tsc_string_eq(key, STR_LIT("LDX"))) return (opt_i32){true, 0xA2}; break;
+    }
+    return (opt_i32){false, 0};
+}
+```
+
+Только `.get` — StaticMap неизменяем. Мутаторы (`set`/`has`/`delete`/`clear`) → ошибка компиляции:
+
+```
+error[E418]: TypeError: StaticMap is a compile-time constant; '.set' is not supported — use HashMap<K, V> for a mutable map
+```
+
+Runtime-ключ в литерале (обращение к переменной) → E418 `StaticMap keys must be compile-time string literals`.
 
 ### Tasks\<N\>
 

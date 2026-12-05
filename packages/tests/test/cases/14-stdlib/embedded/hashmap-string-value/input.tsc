@@ -1,0 +1,5 @@
+import { HashMap } from "std/embedded";
+const m = new HashMap<string, string>(8);
+m.set("k", "v");
+const v = m.get("k");
+if (v != null) console.log(v);

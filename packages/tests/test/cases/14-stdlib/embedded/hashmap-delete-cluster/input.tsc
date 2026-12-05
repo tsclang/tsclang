@@ -1,0 +1,12 @@
+import { HashMap } from "std/embedded";
+
+// djb2("b") % 8 == djb2("aa") % 8 == 7: "aa" probes past "b".
+// Naive used[h]=false deletion strands "aa" behind the freed slot.
+const m = new HashMap<string, i32>(8);
+m.set("b", 1);
+m.set("aa", 2);
+m.delete("b");
+m.delete("zz"); // absent key must not corrupt the cluster
+console.log(m.has("aa"));
+const v = m.get("aa");
+if (v != null) console.log(v);

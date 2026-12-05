@@ -1,0 +1,2 @@
+class Pt { x: i32; y: i32; }
+@static const m = new Map<Pt, i32>(4);

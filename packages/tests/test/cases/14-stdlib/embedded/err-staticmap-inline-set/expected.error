@@ -1,0 +1,2 @@
+error[E418]
+StaticMap is a compile-time constant; '.set' is not supported

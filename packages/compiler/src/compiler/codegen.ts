@@ -464,10 +464,12 @@ class Context {
   _emittedSignalTypedefs!: Set<string>;
   _emittedTasksStructs!: Set<string>;
   _emittedHashMaps!: Set<string>;
+  _emittedHashMapFns!: Set<string>;
   _emittedChannelTypes!: Set<string>;
   _emittedChannelTryFns!: Set<string>;
   _staticChannelCount!: number;
   _emittedStaticMaps!: Set<string>;
+  _emittedStaticMapFns!: Set<string>;
   _emittedMapStructs!: Set<string>;
   _emittedMapEntries!: Set<string>;
   _emittedSliceStructs!: Set<string>;
@@ -812,10 +814,12 @@ class Context {
     this._emittedSignalTypedefs = new Set();
     this._emittedTasksStructs = new Set();
     this._emittedHashMaps = new Set();
+    this._emittedHashMapFns = new Set();
     this._emittedChannelTypes = new Set();
     this._emittedChannelTryFns = new Set();
     this._staticChannelCount = 0;
     this._emittedStaticMaps = new Set();
+    this._emittedStaticMapFns = new Set();
     this._emittedMapStructs = new Set(['string_i32']);
     this._emittedMapEntries = new Set();
     this._emittedSliceStructs = new Set();

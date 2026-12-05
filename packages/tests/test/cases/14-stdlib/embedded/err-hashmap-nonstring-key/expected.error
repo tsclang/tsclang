@@ -1,0 +1,2 @@
+error[E418]
+HashMap supports String keys only

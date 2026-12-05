@@ -1604,10 +1604,13 @@ static Array_u8 soundBuf = { soundBuf_data, 0, 2048 };
 ```
 
 ```c
-/* C-output — open addressing, всё в BSS */
-typedef struct { uint8_t key; bool occupied; Action value; } _hotkeys_Entry;
-static _hotkeys_Entry _hotkeys_data[32];
-static Map_u8_Action hotkeys = { _hotkeys_data, 32, 0 };
+/* C-output — struct-of-arrays, всё в BSS; операции tsc_staticmap_<op>_<K>_<V>
+   генерируются в .c per-specialization (linear scan, #363) */
+typedef struct {
+    uint8_t keys[32]; Action values[32]; bool used[32];
+    size_t capacity; size_t count;
+} StaticMap_u8_Action;
+static StaticMap_u8_Action hotkeys = {.capacity = 32};
 
 typedef struct { uint16_t key; bool occupied; } _visited_Entry;
 static _visited_Entry _visited_data[256];

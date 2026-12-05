@@ -895,10 +895,13 @@ input.tsc:1:
 - [E] класс как ключ: `Map<User, string>` → ошибка
 - [E] `new Map<u8, i32>()` без capacity на `allocator: "static"` → ошибка
 - [R] `@static const m = new Map<u8, i32>(32)` на `allocator: "static"` → BSS
-- [R] вставка сверх capacity → runtime panic
+- [R] вставка сверх capacity → `set` молча не вставляет (без паники — ёмкость известна compile-time)
 - [E] `Map` на `allocator: "none"` → ошибка
 - [F] C-output: open-addressing hash map struct (heap)
-- [F] C-output: static open-addressing hash map в BSS
+- [F] C-output: static map в BSS — `StaticMap_<K>_<V>` struct-of-arrays + `tsc_staticmap_<op>_<K>_<V>` per-specialization (#363)
+- [R] `@static const m = new Map<string, string>(8)` — String-ключи/значения через `tsc_string_eq` (#363)
+- [R] static Map мутаторы: `.set`/`.get`/`.has`/`.delete`/`.clear` — полный цикл (#363)
+- [E] класс как ключ static Map (`Map<Pt, i32>`) → E418: key type must be a scalar or string (#363)
 
 ### Set<T>
 
@@ -1852,22 +1855,27 @@ input.tsc:1:
 - [R] `import { HashMap } from "std/embedded"`
 - [R] `new HashMap<string, i32>(64)` — статический пул на 64 записи
 - [F] C-output: struct-of-arrays layout (`keys[]`, `values[]`, `used[]`) — лучший packing для AVR
+- [F] C-output: операции `tsc_hashmap_<op>_<K>_<V>` генерируются per-specialization (#364), не макросами из runtime.h
 - [R] `.set(key, value)` — добавление/обновление
 - [R] `.get(key)` → `V | null`
 - [R] `.has(key)` → bool
 - [R] `.delete(key)`
+- [R] `new HashMap<string, string>(8)` — значение любого типа, не только i32 (#364)
 - [R] djb2 hash + linear probing — корректная работа при коллизиях
+- [R] `.delete` ключа из середины кластера — backward-shift, ключи за ним остаются достижимы (#364)
 - [E] превышение capacity → runtime panic
+- [E] не-String ключ (`HashMap<i32, i32>`) → E418: HashMap supports String keys only (#364)
 - [E] `HashMap` на платформе без `std/embedded` → ошибка
 
 ### std/embedded — StaticMap
 
 - [R] `import { StaticMap } from "std/embedded"` (или глобально встроен)
 - [R] `new StaticMap({ "LDA": 0xA9, "STA": 0x8D })` — compile-time известные ключи
-- [F] C-output: `switch` с perfect hash — без поиска в runtime
+- [F] C-output: `_staticmap_N_get` — switch по бакету `djb2 % N` + точное `tsc_string_eq` (#363)
 - [R] `.get(key)` → `V | null` — обращение через switch
 - [E] ключ не строковый литерал или literal union → ошибка компилятора
 - [E] динамический ключ в StaticMap → ошибка: требуется compile-time строка
+- [E] мутатор inline-StaticMap (`.set`/`.has`/`.delete`/`.clear`) → E418: compile-time constant (#363)
 
 ### std/embedded — Tasks
 

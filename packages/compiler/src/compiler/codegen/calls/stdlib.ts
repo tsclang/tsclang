@@ -1,6 +1,7 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { Call, Argument, Param, SymbolInfo } from '@tsclang/ast';
 import { DEFAULT_CONSOLE_BAUD } from '@tsclang/shared';
+import { _ensureHashMapFn } from './embedded-collections.js';
 
 export function _dispatchStdLib(ctx: CodeGenContext, node: Call, lines: string[], depth: number) {
     const { callee, args } = node;
@@ -878,7 +879,11 @@ export function _dispatchStdHashMap(ctx: CodeGenContext, node: Call, lines: stri
         const _hmProp = callee.prop;
         const _hmSfx = _hmSym._hmSuffix;
         const _hmArg0 = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : 'STR_LIT("")';
-        if (_hmProp === 'has') return `tsc_hashmap_has_${_hmSfx}(&${_hmName}, ${_hmArg0})`;
+        const _hmVT = _hmSym._hmValType ?? 'int32_t';
+        if (_hmProp === 'has') {
+          _ensureHashMapFn(ctx, 'has', _hmSfx, _hmVT);
+          return `tsc_hashmap_has_${_hmSfx}(&${_hmName}, ${_hmArg0})`;
+        }
         if (_hmProp === 'set') {
           // #352 (W017): a map entry outlives the ring pool
           if (args[1] && ctx._isHeapStringInit(args[1].expr)) {
@@ -892,16 +897,21 @@ export function _dispatchStdHashMap(ctx: CodeGenContext, node: Call, lines: stri
             }
           }
           const _hmArg1 = args[1] ? ctx.exprToC(args[1].expr, lines, depth) : '0';
+          _ensureHashMapFn(ctx, 'set', _hmSfx, _hmVT);
           return `tsc_hashmap_set_${_hmSfx}(&${_hmName}, ${_hmArg0}, ${_hmArg1})`;
         }
         if (_hmProp === 'get') {
-          const vIdent = ctx.cTypeToIdent(_hmSym._hmValType ?? 'int32_t');
+          const vIdent = ctx.cTypeToIdent(_hmVT);
           const optName = `opt_${vIdent}`;
-          ctx._ensureOptStruct(optName, _hmSym._hmValType ?? 'int32_t');
+          ctx._ensureOptStruct(optName, _hmVT);
           ctx._lastSuppressConst = true;
+          _ensureHashMapFn(ctx, 'get', _hmSfx, _hmVT);
           return `tsc_hashmap_get_${_hmSfx}(&${_hmName}, ${_hmArg0})`;
         }
-        if (_hmProp === 'delete') return `tsc_hashmap_delete_${_hmSfx}(&${_hmName}, ${_hmArg0})`;
+        if (_hmProp === 'delete') {
+          _ensureHashMapFn(ctx, 'delete', _hmSfx, _hmVT);
+          return `tsc_hashmap_delete_${_hmSfx}(&${_hmName}, ${_hmArg0})`;
+        }
       }
     }
 

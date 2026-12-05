@@ -284,6 +284,8 @@ let m = new Map<string, i32>();
 
 Инстанциация в C: runtime.h содержит только `TscMap_string_i32` и `TscMap_string_string`; любая другая пара скалярных типов (`Map<string, number>` → `TscMap_string_f64`) генерируется в C-выводе по требованию — тем же паттерном, что `TSC_MAP_DECL` в runtime.h.
 
+На `allocator: "static"` инстанциация другая: `StaticMap_<K>_<V>` (struct-of-arrays в BSS) + операции `tsc_staticmap_<op>_<K>_<V>` — linear scan, генерируются в C-выводе per-specialization (#363). Ключи — скаляры (`==`) или `string` (`tsc_string_eq`); несравнимый ключ-класс → `E418`.
+
 Методы:
 ```typescript
 m.set(key, value)   // key: move (сложный тип) / copy (примитив); value: move — Map владеет обоими

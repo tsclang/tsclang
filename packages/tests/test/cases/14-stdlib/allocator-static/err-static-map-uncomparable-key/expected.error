@@ -1,0 +1,2 @@
+error[E418]
+StaticMap key type must be a scalar or string; 'Pt' is not comparable

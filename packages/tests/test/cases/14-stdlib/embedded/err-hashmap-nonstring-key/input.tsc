@@ -1,0 +1,3 @@
+import { HashMap } from "std/embedded";
+const m = new HashMap<i32, i32>(8);
+m.set(1, 2);

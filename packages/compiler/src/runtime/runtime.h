@@ -3529,50 +3529,10 @@ static inline int _tsc_cmp_string_asc(const void *a, const void *b) {
     for (size_t _i_ = 0; _i_ < _mf_->size; _i_++) _fn_(_mf_->_vals[_i_], _mf_->_keys[_i_]); \
 } while(0)
 
-// StaticMap: fixed-capacity map backed by parallel arrays (no heap)
-// Generated inline in .c output; these macros implement the operations.
-#define TSC_STATICMAP_IMPL(K, V, SUFFIX) \
-static inline void tsc_staticmap_set_##SUFFIX(void *_sm, K key, V val) { \
-    typedef struct { K keys[1]; V values[1]; bool used[1]; size_t capacity; size_t count; } _SM_##SUFFIX; \
-    _SM_##SUFFIX *m = (_SM_##SUFFIX*)_sm; \
-    for (size_t _i = 0; _i < m->capacity; _i++) { \
-        if (m->used[_i] && m->keys[_i] == key) { m->values[_i] = val; return; } \
-    } \
-    for (size_t _i = 0; _i < m->capacity; _i++) { \
-        if (!m->used[_i]) { m->keys[_i] = key; m->values[_i] = val; m->used[_i] = true; m->count++; return; } \
-    } \
-} \
-static inline bool tsc_staticmap_has_##SUFFIX(void *_sm, K key) { \
-    typedef struct { K keys[1]; V values[1]; bool used[1]; size_t capacity; size_t count; } _SM2_##SUFFIX; \
-    _SM2_##SUFFIX *m = (_SM2_##SUFFIX*)_sm; \
-    for (size_t _i = 0; _i < m->capacity; _i++) { \
-        if (m->used[_i] && m->keys[_i] == key) return true; \
-    } \
-    return false; \
-} \
-static inline void tsc_staticmap_delete_##SUFFIX(void *_sm, K key) { \
-    typedef struct { K keys[1]; V values[1]; bool used[1]; size_t capacity; size_t count; } _SM3_##SUFFIX; \
-    _SM3_##SUFFIX *m = (_SM3_##SUFFIX*)_sm; \
-    for (size_t _i = 0; _i < m->capacity; _i++) { \
-        if (m->used[_i] && m->keys[_i] == key) { m->used[_i] = false; m->count--; return; } \
-    } \
-} \
-static inline void tsc_staticmap_clear_##SUFFIX(void *_sm) { \
-    typedef struct { K keys[1]; V values[1]; bool used[1]; size_t capacity; size_t count; } _SM4_##SUFFIX; \
-    _SM4_##SUFFIX *m = (_SM4_##SUFFIX*)_sm; \
-    for (size_t _i = 0; _i < m->capacity; _i++) m->used[_i] = false; \
-    m->count = 0; \
-}
-
-// get is handled via statement expression to return optional
-#define tsc_staticmap_get_u8_i32(_sm, _key) ({ \
-    StaticMap_u8_i32 *_m = (StaticMap_u8_i32*)(_sm); \
-    opt_i32 _r = {false, 0}; \
-    for (size_t _i = 0; _i < _m->capacity; _i++) { \
-        if (_m->used[_i] && _m->keys[_i] == (_key)) { _r = (opt_i32){true, _m->values[_i]}; break; } \
-    } \
-    _r; \
-})
+/* StaticMap (#363): fixed-capacity map backed by parallel arrays (no heap).
+ * The StaticMap_K_V struct typedef and the tsc_staticmap_<op>_K_V operation
+ * functions are generated into the .c output per specialization by codegen
+ * (String keys compare via tsc_string_eq, scalars via '=='). */
 
 /* -------------------------------------------------------------------------
  * UTF-8 codepoint iteration
@@ -3666,8 +3626,6 @@ static inline bool tsc_graphemes_next(TscGraphemeIter *it, String *out) {
     _dbuf[_dlen] = '\0'; \
     _tsc_str_make(_dbuf, _dlen, _dlen + 1); \
 })
-
-TSC_STATICMAP_IMPL(uint8_t, int32_t, u8_i32)
 
 /* -------------------------------------------------------------------------
  * AbortController / AbortSignal
