@@ -1523,7 +1523,63 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
               ctx._markPoolVarMoved(val);
             }
             const errC = ctx.exprToC(val!, lines, depth);
-            if (ctx._usesGotoCleanup) {
+            // #375: two holes of the throw-not-new pose.
+            // (1) A borrow (Member/Index) reads the error out of a live
+            //     owner — an Arc field or a plain object field. The bitwise
+            //     copy shares the message with the owner; both the owner
+            //     cleanup and the Result free would release it. Retain-copy
+            //     into a temp so the Result owns an independent reference,
+            //     and flush the live extraction slots / Arcs before the
+            //     Result write — the early-exit contract the throw-new path
+            //     above already honors (#372).
+            // (2) Multi-error functions: `.error` is an _ErrUnion — an
+            //     inlined struct value is invalid C (`enum <- struct`).
+            //     Materialize the tagged union temp (same shape as the
+            //     throw-new path); a class not covered by `throws` raises
+            //     the same E415.
+            // Ident locals keep the historical inline move: an alias of a
+            // caught payload (`const t = e; throw t`) shares the slot's
+            // message, so any extra release here would double-release
+            // (#354 alias tracking is a later phase; the conservative
+            // slot-leak semantics for re-throws stay unchanged).
+            const isBorrow = val?.kind === 'Member' || val?.kind === 'Index';
+            if (tc.throwsNames.length > 1) {
+              const errVar = `_thrown_${ctx.tempCount++}`;
+              const errClassC = ctx.inferType(val!) || 'TscError';
+              const errSrcName = errClassC === 'TscError' ? 'Error' : errClassC;
+              const idx = tc.throwsNames.indexOf(errSrcName);
+              if (idx < 0) {
+                throw ctx.errorCode('E415', val, { detail: `TypeError: thrown class '${errSrcName}' is not covered by 'throws ${tc.throwsNames.join(' | ')}'` });
+              }
+              const errUnionName = `_ErrUnion_${tc.errKey}`;
+              p(`${errUnionName} ${errVar} = {.tag = _Err_${errSrcName}, ._${idx} = ${errC}};`);
+              if (isBorrow) {
+                p(`tsc_string_retain(${errVar}._${idx}${tc.throwsNames[idx] === 'Error' ? '.message' : '._base.message'});`);
+                ctx._emitLiveSlotFrees(lines, I);
+                ctx._emitArcLocalReleases(lines, I);
+              }
+              ctx._emitFuncCleanup(lines, I);
+              if (ctx._usesGotoCleanup) {
+                p(`_result = (${tc.resultType}){.ok = false, .error = ${errVar}};`);
+                p(`goto cleanup;`);
+              } else {
+                p(`return (${tc.resultType}){.ok = false, .error = ${errVar}};`);
+              }
+            } else if (isBorrow) {
+              const errVar = `_thrown_${ctx.tempCount++}`;
+              const errClassC = tc.throwsNames[0] === 'Error' ? 'TscError' : tc.throwsNames[0];
+              p(`${errClassC} ${errVar} = ${errC};`);
+              p(`tsc_string_retain(${errVar}${errClassC === 'TscError' ? '.message' : '._base.message'});`);
+              ctx._emitLiveSlotFrees(lines, I);
+              ctx._emitArcLocalReleases(lines, I);
+              ctx._emitFuncCleanup(lines, I);
+              if (ctx._usesGotoCleanup) {
+                p(`_result = (${tc.resultType}){.ok = false, .error = ${errVar}};`);
+                p(`goto cleanup;`);
+              } else {
+                p(`return (${tc.resultType}){.ok = false, .error = ${errVar}};`);
+              }
+            } else if (ctx._usesGotoCleanup) {
               ctx._emitFuncCleanup(lines, I);
               p(`_result = (${tc.resultType}){.ok = false, .error = ${errC}};`);
               p(`goto cleanup;`);

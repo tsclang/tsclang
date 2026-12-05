@@ -57,6 +57,7 @@ static void Result_void_AppError_free(Result_void_AppError *r) {
 
 RHS-borrow (Ident/Member/Index/Ternary) — retain-копия: источник сохраняет свою ссылку (например, catch-bind, переживший Result-слот). Fresh RHS (литерал/конкат/вызов) — move без retain. Прежнее значение освобождается всегда (кроме `x.f = x.f`).
 - **`throw t` (Ident) при живом cleanup на `t`** — move: scope-cleanup переменной подавляется, payload переезжает в Result без дублей ссылок (аналог `return e` из catch-арма).
+- **`throw <Member/Index>` — заимствованный throw (#375).** `throw a.err` читает ошибку из живого владельца (Arc-поле, поле объекта, элемент массива): temp `_thrown_N` + `tsc_string_retain(_thrown_N._base.message)` — Result владеет независимой ссылкой, владелец сохраняет свою (без retain — double-release `message`; без flush — утечка extraction-слотов/Arc'ов на раннем выходе). Перед записью в Result флашатся живые extraction-слоты и Arc'и — тот же early-exit контракт, что у `throw new` (#372). Multi-throw (`throws A | B`) материализует tagged-union temp `{.tag=_Err_X, ._i = value}` (inline-запись enum-слота struct'ом — невалидный C, раньше именно так); класс бросаемого значения вне `throws`-списка — E415. Ident-поза не тронута: алиас catch-payload (`const t = e; throw t`) шарит message слота — любой дополнительный release дал бы double-release (#354, alias-tracking — отдельная фаза).
 - **Closure-вызов, возвращающий String** — heap-init: результат вызова владеется стейтментом, после использования — `tsc_string_release(_tmp_N)`.
 - **Массивы классовых элементов.** `tsc_array_push_<T>` делает retain-копию owned-строк элемента; `tsc_array_free_<T>` гонит `X_free(&data[i])` по всем элементам. Макросы ссылаются на `X_free`, поэтому хелпер класса эмитится раньше макросов.
 
@@ -68,6 +69,7 @@ RHS-borrow (Ident/Member/Index/Ternary) — retain-копия: источник 
 | `return e` / `return e.message` | переносится в возвращаемое значение | free **не** emit'ится: единственная ссылка уезжает наверх, там её и release'ят (string-члены — после `tsc_string_retain` в return-позе) |
 | `throw new E(...)` | заменяется новой | новая ошибка материализуется в темп `_thrown_N` **до** frees (аргументы конструктора могут заимствовать у вытесняемой), затем frees, затем error-path с темпом |
 | `throw e` / `throw wrapErr(e)` (Ident/Call) | переносится вверх | free не emit'ится — консервативный перенос единственной ссылки |
+| `throw a.err` / `throw box.data[i]` (Member/Index, #375) | независимая копия: Result retain'ит `message` | `X _thrown_N = <borrow>; tsc_string_retain(_thrown_N._base.message);` затем frees живых слотов/Arc'ов, затем error-path с темпом — владелец (`a`, `box`) сохраняет свою ссылку; без retain битовая копия шарила бы `message` с владельцем → double-release |
 
 **try/finally без catch (#350):** finally выполняется первым, затем ошибка **пробрасывается**: в throws-функции `_result = <обёрнутая ошибка>; goto cleanup;`, в обычной — `return <обёрнутая>;`. `try/finally` без catch в функции без `throws` — compile error E415 («try without catch propagates its error: fn must declare 'throws'»). Молчаливое поглощение (`if (!res.ok) { }`) не генерируется.
 

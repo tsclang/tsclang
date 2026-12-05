@@ -844,6 +844,10 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
         }
         throw e;
       }
+      // #375: reuse the value-dependency graph for typedef ordering — class
+      // struct blocks are assigned to their placeholder slots along these
+      // edges at emit() time (deps before dependents).
+      ctx._valueEdges = adj;
     }
 
     // #298 s3: flush the promoted `var` loop-binding globals after the type

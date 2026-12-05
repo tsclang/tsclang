@@ -594,6 +594,19 @@ class Context {
   // drives X_new synthesis for ctor-less `extends Error` classes used outside
   // throws context (the message argument would be silently dropped by {0}).
   _ctorCallClasses!: Set<string>;
+  // #375: class struct typedefs deferred as reorderable blocks. Each class
+  // registers its struct line (plus a ctor-less synthesized `_new`, which
+  // must stay adjacent) here and leaves a `\u0000${cname}` placeholder in
+  // the typedefs sink at the source-declaration position.
+  // `_resolveClassDefBlocks()` substitutes the blocks back at emit() time,
+  // assigning them to the placeholder slots in value-dependency topological
+  // order so a by-value field type is complete before the embedding struct.
+  _classDefBlocks!: Map<string, string[]>;
+  // #375: value-field dependency edges (dependent C name → embedded dep C
+  // names) — the E129 adjacency graph stashed by the program pre-scan.
+  // Cycles are E129 errors, so this is a DAG when present; null keeps
+  // source declaration order (pre-scan did not run).
+  _valueEdges!: Map<string, string[]> | null;
   _decoratorFns!: Map<string, unknown>;
   _decoratorNames!: Set<string>;
   _hmCapViolations!: Map<string, HmCapInfo>;
@@ -810,6 +823,10 @@ class Context {
     this._resultSlotStack = [];
     this._arcLocalStack = [];
     this._switchLoopDepths = [];
+    // #375: deferred class definition blocks + value-dependency edges
+    // (edges assigned later by the program E129 pre-scan)
+    this._classDefBlocks = new Map();
+    this._valueEdges = null;
 
     // Loop depth: loop-local owned vars use _loopCleanupStack
     this._loopDepth = 0;
@@ -1690,7 +1707,58 @@ class Context {
   // ----------------------------------------------------------------
   ind(n = 1) { return ' '.repeat(this.indent * n); }
 
+  // #375: resolve deferred class definition blocks into the typedefs sink.
+  // Each `\u0000${cname}` placeholder slot receives one block; the slot
+  // assignment order is the stable topological order over the value-field
+  // dependency edges (embedded types first). When source order already
+  // satisfies every edge the assignment is the identity — the C layout
+  // stays byte-identical for unaffected programs. Lines between the
+  // placeholders (fwd typedefs, Result unions, blanks) keep their positions.
+  _resolveClassDefBlocks() {
+    if (this._classDefBlocks.size === 0) return;
+    const blocks = this._classDefBlocks;
+    const names = [...blocks.keys()]; // source declaration order
+    const order = [...names];
+    const edges = this._valueEdges;
+    if (edges) {
+      // Stable Kahn: take the first not-yet-placed name (in source order)
+      // whose in-block dependencies are all placed. E129 guarantees a DAG,
+      // so a candidate always exists; the cap is a paranoia net only —
+      // leftovers (unreachable for valid input) keep source order.
+      const depsOf = (n: string): string[] => (edges.get(n) ?? []).filter((d) => blocks.has(d));
+      const placed = new Set<string>();
+      order.length = 0;
+      const remaining = [...names];
+      let cap = names.length * names.length + names.length;
+      while (remaining.length > 0 && cap-- > 0) {
+        const idx = remaining.findIndex((n) => depsOf(n).every((d) => placed.has(d)));
+        if (idx < 0) break;
+        const [n] = remaining.splice(idx, 1);
+        placed.add(n);
+        order.push(n);
+      }
+      order.push(...remaining);
+    }
+    // Substitute slot-by-slot: the j-th placeholder gets order[j]'s block.
+    const sink = this.typedefs;
+    const out: string[] = [];
+    let slot = 0;
+    for (const line of sink) {
+      if (line.charCodeAt(0) === 0 && blocks.has(line.slice(1))) {
+        out.push(...blocks.get(order[slot++])!);
+      } else {
+        out.push(line);
+      }
+    }
+    for (let i = 0; i < out.length; i++) sink[i] = out[i];
+    sink.length = out.length;
+  }
+
   emit() {
+    // #375: substitute deferred class blocks before anything scans the
+    // typedefs sink (a `\u0000Name` placeholder would false-positive a
+    // \bName\b match in the fwd-decl pre-top scan below).
+    this._resolveClassDefBlocks();
     // Trim trailing blanks then push section with trailing blank separator
     const _pushSection = (arr: string[], parts: string[]) => {
       const trimmed = [...arr];

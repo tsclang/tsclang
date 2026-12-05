@@ -37,7 +37,10 @@ Result_void_AppError relay_string(String path) {
         AppError e = _res_2.error;
     AppError _arr_data_3[] = {e};
         Array_AppError box = (Array_AppError){.data = _arr_data_3, .length = 1, .capacity = 1};
-        return (Result_void_AppError){.ok = false, .error = box.data[0]};
+        AppError _thrown_4 = box.data[0];
+        tsc_string_retain(_thrown_4._base.message);
+        Result_void_AppError_free(&_res_2);
+        return (Result_void_AppError){.ok = false, .error = _thrown_4};
     }
     Result_void_AppError_free(&_res_2);
     return (Result_void_AppError){.ok = true};
@@ -47,13 +50,13 @@ int main(void) {
     TSC_INIT();
     (void)printf("before=%u\n", (unsigned)tsc_debug_live_strings());
     for (int32_t i = 0; i < 3; i++) {
-        Result_void_AppError _res_4 = relay_string(STR_LIT("a.txt"));
-        if (!_res_4.ok) {
-            AppError e = _res_4.error;
+        Result_void_AppError _res_5 = relay_string(STR_LIT("a.txt"));
+        if (!_res_5.ok) {
+            AppError e = _res_5.error;
             tsc_out_string(e._base.message);
             tsc_out_ch('\n');
         }
-        Result_void_AppError_free(&_res_4);
+        Result_void_AppError_free(&_res_5);
     }
     (void)printf("after=%u\n", (unsigned)tsc_debug_live_strings());
     return 0;

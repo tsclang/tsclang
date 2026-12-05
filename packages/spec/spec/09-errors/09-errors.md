@@ -70,6 +70,8 @@ function readFile(path: string): string throws IOError {
 
 > **Контракт класса throw (#355).** Класс брошенного значения обязан входить (по точному имени) в `throws`-декларацию функции: `throw new OtherErr(...)` внутри `f(): void throws AppError` — ошибка компилятора E415. Раньше чужой класс молча проваливался в Result-union как индекс -1 — невалидный C в лучшем случае, silent type confusion в худшем. Правило общее для sync-функций и worker'ов `spawn throws T` (см. [10-async-ownership.md §7.8](../10-async/10-async-ownership.md)).
 
+> **Бросание сохранённой ошибки (#375).** `throw` принимает не только свежий `new`: `throw a.err` / `throw box.data[0]` (Member/Index-заимствование из живого владельца — Arc-поля, поля объекта, элемент массива) — retain-копия в temp `_thrown_N` (`tsc_string_retain` на `message`), затем flush живых extraction-слотов/Arc'ов, затем запись в Result: владелец сохраняет свою ссылку, Result владеет независимой — без double-release и без утечки. `throw t` (Ident-локаль) — чистый move как раньше: cleanup переменной подавляется, payload переезжает без дублей ссылок (алиасы catch-payload консервативно сохраняют слот-семантику, #354). В multi-throw (`throws A | B`) обе позы материализуют tagged-union temp `{.tag = _Err_X, ._i = value}` — класс вне `throws`-списка даёт E415 (как у throw-new). Подробности — [09-cleanup.md](./09-cleanup.md), «Владение на ранних выходах».
+
 ## try / catch / finally
 
 ```typescript

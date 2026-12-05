@@ -1,0 +1,39 @@
+// #375 wound 2: throwing an error borrowed from a live Arc must retain-copy
+// the error (its message) instead of bitwise-copying it out of the Arc-owned
+// object, and the Arc itself must be released on the early exit. Target:
+// after=0 / safter=0 (no double release, no leak).
+class Node { value: i32; err: AppError; }
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function make(tag: i32): Arc<Node> throws AppError {
+    if (tag < 0) { throw new AppError("negative"); }
+    const n: Arc<Node> = new Node();
+    n.value = tag;
+    n.err = new AppError("boom");
+    return n;
+}
+function check(tag: i32): i32 throws AppError {
+    try {
+        const a = make(tag);
+        if (a.value > 5) { throw a.err; }
+        return a.value;
+    } catch (e: AppError) {
+        console.log(e.message);
+        return -1;
+    }
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_arcs());";
+native "(void)printf(\"sbefore=%u\n\", (unsigned)tsc_debug_live_strings());";
+try {
+    const r = check(9);
+    console.log(r);
+} catch (e: AppError) {
+    console.log(e.message);
+}
+try {
+    const r = check(2);
+    console.log(r);
+} catch (e: AppError) {
+    console.log(e.message);
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_arcs());";
+native "(void)printf(\"safter=%u\n\", (unsigned)tsc_debug_live_strings());";

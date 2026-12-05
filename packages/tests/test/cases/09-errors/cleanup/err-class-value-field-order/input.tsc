@@ -1,0 +1,20 @@
+// #375 wound 1: Node holds AppError by value and is declared BEFORE it —
+// the struct typedefs must be ordered by the value dependency (topo order),
+// not by source declaration order, or the C does not compile at all.
+class Node { value: i32; err: AppError; }
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function make(tag: i32): Arc<Node> throws AppError {
+    if (tag < 0) { throw new AppError("negative"); }
+    const n: Arc<Node> = new Node();
+    n.value = tag;
+    n.err = new AppError("boom");
+    return n;
+}
+function main(): void {
+    try {
+        const a = make(3);
+        console.log(a.value);
+    } catch (e: AppError) {
+        console.log(e.message);
+    }
+}

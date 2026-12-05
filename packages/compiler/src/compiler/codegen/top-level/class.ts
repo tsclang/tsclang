@@ -223,9 +223,15 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
         });
         if (isSelfRef || ctx._forwardDeclared.has(cname)) {
           ctx._ensureForwardDecl(cname);
-          ctx.addTop(`struct ${cname} { ${allArcFields.join(' ')} };`);
+          // #375: register as a deferred block + placeholder instead of a
+          // direct addTop, so emit() can reorder blocks along value deps.
+          ctx._classDefBlocks.set(cname, [`struct ${cname} { ${allArcFields.join(' ')} };`]);
+          ctx.typedefs.push(`\u0000${cname}`);
+          ctx._lastAddedToTypedefs = true;
         } else {
-          ctx.addTop(`typedef struct { ${allArcFields.join(' ')} } ${cname};`);
+          ctx._classDefBlocks.set(cname, [`typedef struct { ${allArcFields.join(' ')} } ${cname};`]);
+          ctx.typedefs.push(`\u0000${cname}`);
+          ctx._lastAddedToTypedefs = true;
           ctx._forwardDeclared.add(cname);
         }
       } else {
@@ -236,9 +242,14 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
         const fieldContent = userFieldParts.length > 0 ? userFieldParts.join(' ') : 'int _dummy;';
         if (isSelfRef || ctx._forwardDeclared.has(cname)) {
           ctx._ensureForwardDecl(cname);
-          ctx.addTop(`struct${structAttr} ${cname} { ${fieldContent} };`);
+          // #375: deferred block + placeholder (see the arc branch above).
+          ctx._classDefBlocks.set(cname, [`struct${structAttr} ${cname} { ${fieldContent} };`]);
+          ctx.typedefs.push(`\u0000${cname}`);
+          ctx._lastAddedToTypedefs = true;
         } else {
-          ctx.addTop(`typedef struct${structAttr} { ${fieldContent} } ${cname};`);
+          ctx._classDefBlocks.set(cname, [`typedef struct${structAttr} { ${fieldContent} } ${cname};`]);
+          ctx.typedefs.push(`\u0000${cname}`);
+          ctx._lastAddedToTypedefs = true;
           ctx._forwardDeclared.add(cname);
         }
       }
@@ -260,8 +271,12 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
         let newBody = `${cname} s = {0}; s._base.message = msg; tsc_string_retain(s._base.message);`;
         if (hasStack) newBody += ` s.stack = tsc_capture_stack();`;
         newBody += ` return s;`;
-        ctx.typedefs.push(`static ${cname} ${cname}_new(String msg) { ${newBody} }`);
-        ctx.typedefs.push('');  // blank after _new, before Result typedef
+        // #375: keep the synthesized _new inside the struct's deferred block
+        // — it references the struct type, so it must travel with it when
+        // the block is reordered along value deps.
+        const _blk = ctx._classDefBlocks.get(cname)!;
+        _blk.push(`static ${cname} ${cname}_new(String msg) { ${newBody} }`);
+        _blk.push('');  // blank after _new, before Result typedef
         ctx._lastAddedToTypedefs = false;  // next addTop('') won't be swallowed
       } else {
         ctx.addTop('');  // blank after struct (no _new)
