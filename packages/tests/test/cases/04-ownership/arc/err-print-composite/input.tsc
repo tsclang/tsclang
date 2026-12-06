@@ -1,0 +1,7 @@
+// [E] console.log() on Arc<T> where T is a class — the deref target is a
+// composite with no printable form; fields must be printed individually (#378)
+class Data {
+    x: i32;
+}
+let d = new Arc<Data>();
+console.log(d);

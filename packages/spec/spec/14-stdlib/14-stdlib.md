@@ -161,6 +161,7 @@ process.env    // env API: .get(key), .has(key) — не Map, итерация �
 |---------|-------|
 | closure / function | `null`, если `fn == NULL` (zero-value); иначе `[Function]` |
 | массив, экземпляр класса, интерфейс | ❌ compile error `E416` — у композитных значений нет печатной формы; выводите поля/элементы по отдельности |
+| `Arc<T>`, `Weak<T>`, `T*` на класс/интерфейс | ❌ compile error `E416` — цель разыменования композитная (#378); печатайте поля после разыменования |
 
 Полный список методов `console`: `log`, `info` (alias `log`), `warn`, `error`, `debug`, `trace`, `time`, `timeLog`, `timeEnd`, `bind`, `bindErr`. Вызов любого другого метода (`console.foo()`) — compile error `E416`: опечатка не должна молча деградировать в лог (#328).
 

@@ -1,0 +1,2 @@
+cannot print a composite value of type 'Data' (deref of a pointer): print its fields or elements individually
+error[E416]

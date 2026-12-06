@@ -196,6 +196,15 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
         } else if (derefType === 'bool') {
           pushCall(`${pfx}bool(*${cexpr})`);
         } else {
+          // The deref target is a user-defined composite (a class or interface
+          // behind Arc/Weak/T*): tsc_out_i32(*p) on a struct is not valid C.
+          // Refuse with the same E416 the direct composite path uses (#378;
+          // JS-style composite printing is #335). Enums and scalar aliases
+          // stay numeric.
+          const dd = ctx.classes.get(derefType);
+          if ((dd && !dd.isEnum && !dd.isScalarAlias) || ctx.interfaces.has(derefType)) {
+            throw ctx.errorCode('E416', expr, { detail: `console.${method}() cannot print a composite value of type '${ctx.ctypeToTsName(derefType)}' (deref of a pointer): print its fields or elements individually` });
+          }
           if (ctx._cap('bits') < 32) { pushCall(`${pfx}i32((int32_t)*${cexpr})`); }
           else { pushCall(`${pfx}i32(*${cexpr})`); }
         }

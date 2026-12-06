@@ -10,13 +10,15 @@ describe('02-syntax/02-variables — pointer-types', () => {
       `)).toThrow()
     })
 
-    test('let x: Arc<Foo> = new Arc<Foo>(foo); → OK', () => {
-      const c = run(`
+    // #378: printing an Arc whose target is a class is E416 — the deref
+    // target is a composite (the old fallback emitted tsc_out_i32(*x) on a
+    // struct, which is invalid C). JS-style composite printing is #335.
+    test('console.log(x) для Arc<Foo> → compile error E416 (композит за указателем)', () => {
+      expect(() => run(`
         class Foo {}
         let x: Arc<Foo> = new Arc<Foo>(new Foo())
         console.log(x)
-      `)
-      expect(c).toBe('1')
+      `)).toThrow()
     })
   })
 
