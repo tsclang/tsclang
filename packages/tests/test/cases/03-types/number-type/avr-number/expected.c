@@ -8,7 +8,7 @@ int main(void) {
     TSC_INIT();
     const int16_t x = 15;
     const int16_t y = 25;
-    tsc_out_i32((int32_t)add_i16_i16(x, y));
+    tsc_out_i16(add_i16_i16(x, y));
     tsc_out_ch('\n');
     return 0;
 }

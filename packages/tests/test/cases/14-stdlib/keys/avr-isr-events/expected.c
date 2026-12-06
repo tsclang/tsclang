@@ -19,7 +19,7 @@ void _tsc_main(void) {
         opt_KeyEvent ev = tsc_channel_try_receive_KeyEvent(events._inner);
         if (ev.has_value) {
             n = (int32_t)((uint32_t)n + (uint32_t)1);
-            tsc_out_u32((unsigned)ev.value.code);
+            tsc_out_u16(ev.value.code);
             tsc_out_ch(' ');
             tsc_out_bool(ev.value.down);
             tsc_out_ch('\n');

@@ -238,6 +238,8 @@ static inline void tsc_out_ch(char c) { _tsc_wout(&c, 1); }
 static inline void tsc_out_bool(bool b) { _tsc_wout(b ? "true" : "false", (size_t)(b ? 4 : 5)); }
 static inline void tsc_out_i32(int32_t v) { char b[12]; snprintf(b, sizeof(b), "%d", v); _tsc_wout(b, strlen(b)); }
 static inline void tsc_out_u32(uint32_t v) { char b[11]; snprintf(b, sizeof(b), "%u", v); _tsc_wout(b, strlen(b)); }
+static inline void tsc_out_i16(int16_t v) { char b[7]; snprintf(b, sizeof(b), "%d", v); _tsc_wout(b, strlen(b)); }
+static inline void tsc_out_u16(uint16_t v) { char b[6]; snprintf(b, sizeof(b), "%u", v); _tsc_wout(b, strlen(b)); }
 static inline void tsc_out_i64(int64_t v) { char b[22]; snprintf(b, sizeof(b), "%lld", (long long)v); _tsc_wout(b, strlen(b)); }
 static inline void tsc_out_u64(uint64_t v) { char b[21]; snprintf(b, sizeof(b), "%llu", (unsigned long long)v); _tsc_wout(b, strlen(b)); }
 static inline void tsc_out_f64(double v) { const char *s = tsc_dtoa(v); _tsc_wout(s, strlen(s)); }
@@ -252,6 +254,8 @@ static inline void tsc_err_ch(char c) { _tsc_werr(&c, 1); }
 static inline void tsc_err_bool(bool b) { _tsc_werr(b ? "true" : "false", (size_t)(b ? 4 : 5)); }
 static inline void tsc_err_i32(int32_t v) { char b[12]; snprintf(b, sizeof(b), "%d", v); _tsc_werr(b, strlen(b)); }
 static inline void tsc_err_u32(uint32_t v) { char b[11]; snprintf(b, sizeof(b), "%u", v); _tsc_werr(b, strlen(b)); }
+static inline void tsc_err_i16(int16_t v) { char b[7]; snprintf(b, sizeof(b), "%d", v); _tsc_werr(b, strlen(b)); }
+static inline void tsc_err_u16(uint16_t v) { char b[6]; snprintf(b, sizeof(b), "%u", v); _tsc_werr(b, strlen(b)); }
 static inline void tsc_err_i64(int64_t v) { char b[22]; snprintf(b, sizeof(b), "%lld", (long long)v); _tsc_werr(b, strlen(b)); }
 static inline void tsc_err_u64(uint64_t v) { char b[21]; snprintf(b, sizeof(b), "%llu", (unsigned long long)v); _tsc_werr(b, strlen(b)); }
 static inline void tsc_err_f64(double v) { const char *s = tsc_dtoa(v); _tsc_werr(s, strlen(s)); }

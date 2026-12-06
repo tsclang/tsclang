@@ -1,0 +1,12 @@
+// [F] avr (bits<32): 16-bit values print through 16-bit formatters —
+// number→i16, u8/u16 share u16 (formatters are per width, not per type);
+// an explicit i32 stays on the 32-bit path (#380)
+let n = 42;
+let a: u8 = 250;
+let b: u16 = 65535;
+let c: i8 = -5;
+let d: i32 = 100;
+console.log(n);
+console.log(a, b);
+console.log(c);
+console.log(d);

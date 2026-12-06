@@ -222,8 +222,12 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
           if ((dd && !dd.isEnum && !dd.isScalarAlias) || ctx.interfaces.has(derefType)) {
             throw ctx.errorCode('E416', expr, { detail: `console.${method}() cannot print a composite value of type '${ctx.ctypeToTsName(derefType)}' (deref of a pointer): print its fields or elements individually` });
           }
-          if (ctx._cap('bits') < 32) { pushCall(`${pfx}i32((int32_t)*${cexpr})`); }
-          else { pushCall(`${pfx}i32(*${cexpr})`); }
+          // #380: scalar derefs route by width on bits<32, same as direct values
+          if (ctx._cap('bits') < 32) {
+            if (derefType === 'int8_t' || derefType === 'int16_t') { pushCall(`${pfx}i16(*${cexpr})`); }
+            else if (derefType === 'uint8_t' || derefType === 'uint16_t') { pushCall(`${pfx}u16(*${cexpr})`); }
+            else { pushCall(`${pfx}i32((int32_t)*${cexpr})`); }
+          } else { pushCall(`${pfx}i32(*${cexpr})`); }
         }
         return;
       }
@@ -297,7 +301,12 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
       }
 
       if (ctype === 'uint8_t' || ctype === 'uint16_t') {
-        pushCall(`${pfx}u32((unsigned)${cexpr})`);
+        // #380: on bits<32 print at the value's own width — the 16-bit
+        // formatter keeps div/mod 16-bit instead of widening to 32-bit
+        // software division. u8 shares u16: formatters are per width, not
+        // per type. Desktop keeps the 32-bit call.
+        if (ctx._cap('bits') < 32) { pushCall(`${pfx}u16(${cexpr})`); }
+        else { pushCall(`${pfx}u32((unsigned)${cexpr})`); }
         return;
       }
       if (ctype === 'uint32_t') {
@@ -305,7 +314,9 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
         return;
       }
       if (ctype === 'int8_t' || ctype === 'int16_t') {
-        pushCall(`${pfx}i32((int32_t)${cexpr})`);
+        // #380: same width routing as the unsigned branch above
+        if (ctx._cap('bits') < 32) { pushCall(`${pfx}i16(${cexpr})`); }
+        else { pushCall(`${pfx}i32((int32_t)${cexpr})`); }
         return;
       }
       if (ctype === 'char') {
@@ -320,7 +331,10 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
         return;
       }
       if (ctype === 'size_t') {
-        if (ctx._cap('bits') < 32) { pushCall(`${pfx}u32((uint32_t)${cexpr})`); }
+        // #380: a 16-bit usize (avr/nes) prints at its own width; the check
+        // is on the usize cap, not bits — a 16-bit size_t is exactly u16
+        if (ctx._cap('usize') === 'u16') { pushCall(`${pfx}u16(${cexpr})`); }
+        else if (ctx._cap('bits') < 32) { pushCall(`${pfx}u32((uint32_t)${cexpr})`); }
         else { pushCall(`${pfx}u64((uint64_t)${cexpr})`); }
         return;
       }
@@ -389,7 +403,12 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
           let valCall: string;
           if (innerCType === 'double' || innerCType === 'float') { valCall = `${pfx}f64((double)(${tmp}.value))`; }
           else if (innerCType === 'int64_t') { valCall = `${pfx}i64(${tmp}.value)`; }
-          else if (innerCType === 'uint8_t' || innerCType === 'uint16_t') { valCall = `${pfx}u32((unsigned)(${tmp}.value))`; }
+          else if (innerCType === 'uint8_t' || innerCType === 'uint16_t') {
+            valCall = ctx._cap('bits') < 32 ? `${pfx}u16(${tmp}.value)` : `${pfx}u32((unsigned)(${tmp}.value))`; // #380
+          }
+          else if (innerCType === 'int8_t' || innerCType === 'int16_t') {
+            valCall = ctx._cap('bits') < 32 ? `${pfx}i16(${tmp}.value)` : `${pfx}i32((int32_t)(${tmp}.value))`; // #380
+          }
           else { valCall = `${pfx}i32((int32_t)(${tmp}.value))`; }
           pieces.push({ call: `${tmp}.has_value ? ${valCall} : ${pfx}str("null")` });
           return;
@@ -409,7 +428,11 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
           }
           pushCall(`${pfx}i64(${valExpr}.value)`);
         } else if (innerCType === 'uint8_t' || innerCType === 'uint16_t') {
-          pushCall(`${pfx}u32((unsigned)(${valExpr}.value))`);
+          if (ctx._cap('bits') < 32) { pushCall(`${pfx}u16(${valExpr}.value)`); } // #380
+          else { pushCall(`${pfx}u32((unsigned)(${valExpr}.value))`); }
+        } else if (innerCType === 'int8_t' || innerCType === 'int16_t') {
+          if (ctx._cap('bits') < 32) { pushCall(`${pfx}i16(${valExpr}.value)`); } // #380
+          else { pushCall(`${pfx}i32((int32_t)(${valExpr}.value))`); }
         } else {
           pushCall(`${pfx}i32((int32_t)(${valExpr}.value))`);
         }

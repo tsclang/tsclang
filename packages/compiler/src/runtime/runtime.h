@@ -4216,6 +4216,25 @@ static inline size_t _tsc_fmt_i64(char *buf, int64_t v) {
     return _tsc_fmt_u64(buf, uv);
 }
 
+/* --- 16-bit integer -> decimal (#380): bits<32 targets print i8/i16/u8/u16
+ * (and number→i16 defaults) at the value's own width — the div/mod stay
+ * 16-bit instead of pulling 32-bit software division into the binary.
+ * Output is byte-identical to the 32-bit formatters over the shared range. */
+static inline size_t _tsc_fmt_u16(char *buf, uint16_t v) {
+    char tmp[5];
+    size_t n = 0;
+    do { tmp[n++] = (char)('0' + (v % 10u)); v /= 10u; } while (v != 0);
+    for (size_t i = 0; i < n; i++) buf[i] = tmp[n - 1 - i];
+    buf[n] = '\0';
+    return n;
+}
+static inline size_t _tsc_fmt_i16(char *buf, int16_t v) {
+    /* Negate via unsigned accumulation: -(v+1)+1 avoids INT16_MIN UB */
+    uint16_t uv = (v < 0) ? (uint16_t)(-(v + 1)) + 1u : (uint16_t)v;
+    if (v < 0) { buf[0] = '-'; return _tsc_fmt_u16(buf + 1, uv) + 1; }
+    return _tsc_fmt_u16(buf, uv);
+}
+
 /* Fixed 3-decimals milliseconds — the printf-free replacement of
  * fprintf("%.3f") in runtime diagnostics (timers, #326). Timings only:
  * values >= 1e16 ms saturate to "inf" instead of printf's full expansion,
@@ -4367,6 +4386,8 @@ static inline void tsc_out_ch(char c) { _tsc_wout(&c, 1); }
 static inline void tsc_out_bool(bool b) { _tsc_wout(b ? "true" : "false", (size_t)(b ? 4 : 5)); }
 static inline void tsc_out_i32(int32_t v) { char b[12]; _tsc_wout(b, _tsc_fmt_i32(b, v)); }
 static inline void tsc_out_u32(uint32_t v) { char b[11]; _tsc_wout(b, _tsc_fmt_u32(b, v)); }
+static inline void tsc_out_i16(int16_t v) { char b[7]; _tsc_wout(b, _tsc_fmt_i16(b, v)); }
+static inline void tsc_out_u16(uint16_t v) { char b[6]; _tsc_wout(b, _tsc_fmt_u16(b, v)); }
 static inline void tsc_out_i64(int64_t v) { char b[22]; _tsc_wout(b, _tsc_fmt_i64(b, v)); }
 static inline void tsc_out_u64(uint64_t v) { char b[21]; _tsc_wout(b, _tsc_fmt_u64(b, v)); }
 static inline void tsc_out_f64(double v) {
@@ -4383,6 +4404,8 @@ static inline void tsc_err_ch(char c) { _tsc_werr(&c, 1); }
 static inline void tsc_err_bool(bool b) { _tsc_werr(b ? "true" : "false", (size_t)(b ? 4 : 5)); }
 static inline void tsc_err_i32(int32_t v) { char b[12]; _tsc_werr(b, _tsc_fmt_i32(b, v)); }
 static inline void tsc_err_u32(uint32_t v) { char b[11]; _tsc_werr(b, _tsc_fmt_u32(b, v)); }
+static inline void tsc_err_i16(int16_t v) { char b[7]; _tsc_werr(b, _tsc_fmt_i16(b, v)); }
+static inline void tsc_err_u16(uint16_t v) { char b[6]; _tsc_werr(b, _tsc_fmt_u16(b, v)); }
 static inline void tsc_err_i64(int64_t v) { char b[22]; _tsc_werr(b, _tsc_fmt_i64(b, v)); }
 static inline void tsc_err_u64(uint64_t v) { char b[21]; _tsc_werr(b, _tsc_fmt_u64(b, v)); }
 static inline void tsc_err_f64(double v) {

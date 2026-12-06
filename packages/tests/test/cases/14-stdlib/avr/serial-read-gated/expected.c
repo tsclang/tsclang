@@ -9,7 +9,7 @@ int main(void) {
         uint8_t b = tsc_avr_serial_read();
         (void)b;
         tsc_out_str("got ");
-        tsc_out_u32((unsigned)b);
+        tsc_out_u16(b);
         tsc_out_ch('\n');
     } else {
         tsc_out_str("empty-rx\n");

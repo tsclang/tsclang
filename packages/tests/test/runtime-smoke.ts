@@ -117,6 +117,11 @@ int main(void) {
     printf("|");
     printf("%u", 0u); printf("%u", 4294967295u);
     printf("|");
+    printf("%d", 0); printf("%d", -1); printf("%d", 42); printf("%d", -255);
+    printf("%d", 1000); printf("%d", 32767); printf("%d", -32767 - 1);
+    printf("|");
+    printf("%u", 0u); printf("%u", 1u); printf("%u", 255u); printf("%u", 1000u); printf("%u", 65535u);
+    printf("|");
     printf("%lld", 0LL); printf("%lld", -9223372036854775807LL - 1); printf("%lld", 9223372036854775807LL);
     printf("|");
     printf("%llu", 0ULL); printf("%llu", 18446744073709551615ULL);
@@ -135,6 +140,7 @@ int main(void) {
     fprintf(stderr, "err-str");
     fwrite("err\\0mem", 1, 7, stderr);
     fprintf(stderr, "%d", -2147483647 - 1);
+    fprintf(stderr, "%d", -32767 - 1); fprintf(stderr, "%u", 65535u);
     fprintf(stderr, "%s", tsc_dtoa(NAN));
     { String s = STR_LIT("err-string"); fwrite(s.data, 1, s.length, stderr); }
     return 0;
@@ -163,6 +169,11 @@ int main(void) {
     tsc_out_str("|");
     tsc_out_u32(0u); tsc_out_u32(4294967295u);
     tsc_out_str("|");
+    tsc_out_i16(0); tsc_out_i16(-1); tsc_out_i16(42); tsc_out_i16(-255);
+    tsc_out_i16(1000); tsc_out_i16(32767); tsc_out_i16(-32767 - 1);
+    tsc_out_str("|");
+    tsc_out_u16(0); tsc_out_u16(1); tsc_out_u16(255); tsc_out_u16(1000); tsc_out_u16(65535);
+    tsc_out_str("|");
     tsc_out_i64(0LL); tsc_out_i64(-9223372036854775807LL - 1); tsc_out_i64(9223372036854775807LL);
     tsc_out_str("|");
     tsc_out_u64(0ULL); tsc_out_u64(18446744073709551615ULL);
@@ -181,6 +192,7 @@ int main(void) {
     tsc_err_str("err-str");
     tsc_err_mem((const uint8_t *)"err\\0mem", 7);
     tsc_err_i32(-2147483647 - 1);
+    tsc_err_i16(-32767 - 1); tsc_err_u16(65535);
     tsc_err_f64(NAN);
     { String s = STR_LIT("err-string"); tsc_err_string(s); }
     return 0;
@@ -290,6 +302,24 @@ int main(void) {
         }
     }
 
+    /* #380: 16-bit formatters must agree with the 32-bit ones over the shared
+     * range — bits<32 console routing relies on byte-identical output */
+    {
+        char b16[8], b32[12];
+        static const int32_t iv[] = { 0, 1, -1, 42, -42, 255, -255, 1000, 32767, -32767 - 1 };
+        for (size_t i = 0; i < sizeof(iv) / sizeof(iv[0]); i++) {
+            size_t n16 = _tsc_fmt_i16(b16, (int16_t)iv[i]);
+            size_t n32 = _tsc_fmt_i32(b32, iv[i]);
+            if (n16 != n32 || strcmp(b16, b32) != 0) return 3;
+        }
+        static const uint32_t uv[] = { 0, 1, 42, 255, 1000, 32767, 65535 };
+        for (size_t i = 0; i < sizeof(uv) / sizeof(uv[0]); i++) {
+            size_t n16 = _tsc_fmt_u16(b16, (uint16_t)uv[i]);
+            size_t n32 = _tsc_fmt_u32(b32, uv[i]);
+            if (n16 != n32 || strcmp(b16, b32) != 0) return 3;
+        }
+    }
+
     Writer_vtable vt = { capture_write };
     Writer cap = { NULL, &vt };
     tsc_console_bind_err(&cap);
@@ -339,6 +369,7 @@ if (!bind.stderr.equals(Buffer.from('E!', 'utf8'))) {
 // diag: ms3 matrix passed (exit 2 otherwise), panic exits 1, and BOTH the
 // trace and the panic text land in the bound err Writer byte-identically
 const diag = results.get('diag')!;
+if (diag.status === 3) fail('diag: _tsc_fmt_i16/u16 vs i32/u32 invariant mismatch');
 if (diag.status === 2) fail('diag: _tsc_fmt_ms3 matrix mismatch');
 if (diag.status !== 1) fail(`diag: tsc_throw exited with ${diag.status} (expected 1)`);
 const diagWant = 'Trace: boot\npanic[E411]: boom\n';

@@ -20,10 +20,10 @@ int main(void) {
     tsc_channel_try_send_u8(ch._inner, 9);
     opt_u8 a = tsc_channel_try_receive_u8(ch._inner);
     if (a.has_value) {
-        tsc_out_u32((unsigned)a.value);
+        tsc_out_u16(a.value);
         tsc_out_ch('\n');
     }
-    tsc_out_u32((uint32_t)tsc_channel_length_u8(ch._inner));
+    tsc_out_u16(tsc_channel_length_u8(ch._inner));
     tsc_out_ch('\n');
     return 0;
 }
