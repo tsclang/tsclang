@@ -800,3 +800,29 @@ Docs-only, код/корпус не менялись. Готчи ревизии:
 **Границы** (закреплены тестами): Arc/@heap параметры async-фн не освобождаются (callee не владеет); await-источники — контракт слота await, не `_cleanup` (arc-new-return-move: `arcs1=1` — caller владеет перемещённой ссылкой).
 
 **Тесты**: 10-async/async-ownership/{arc-new-promoted [R gcc 0/7/0], arc-new-return-move [R gcc 0/5/1], heap-new-promoted [R gcc 7]}.
+
+## §35. #356(п.1)+#357 — multi-field throws-ctor + sync try/catch goto-модель (6908fd61)
+
+### #356 п.1 — multi-field throws-конструкторы
+
+- **Synth-ctor** (class.ts): инициализирует ВСЕ поля throws-класса (не только `_base.message`) — по `_synthCtorParams` (ClassMeta), поле `stack` исключено из параметров. Хвостовые опциональные поля zero-filled (`_zeroForCType`) на кол-сайте, дефолт для `msg` при нуле строковых аргументов — `STR_LIT("")`.
+- **Throw-эмиссия** (control-flow.ts): общий хелпер `_throwNewArgsToC` — используется и throws-веткой Throw (байт-идентично старой), и sync-try путём. Арность аргументов против synth-params → E415. String-арги — borrow + retain по контракту §31/#371 (`_arg_N` temp + release), TscError-литералы — steal без парного release.
+- **Готча**: `extends-error-nonthrows-synth-new` / `super-msg` / `extra-fields` — goldens с user-ctor классами через новую модель: классы с user-ctor НЕ попадают в `_ctorlessClasses`, их `new X(...)` идёт обычным путём (ctor-тело обязано выполниться).
+
+### #357 — sync try/catch в non-throws фн + new X(args) без регистрации
+
+**Рана**: try-тело тихо дропалось / catch становился безусловным; `new UnregisteredError(args)` → `{0}` с потерей аргументов.
+
+**Goto-модель** (control-flow.ts, TryCatch final else-ветка):
+- `ctx._syncTryInfo` (codegen.ts) — активно на время эмиссии try-тела (сохранение/восстановление в emitFuncBody — вложенная фн покидает try). Arms: `{label, varName, ctype, typeAnn, param}`; слот `_caught_<try>_<arm>` объявлен ПЕРЕД телом.
+- Throw-site (`!ctx._throwsCtx && ctx._syncTryInfo && val.kind === 'New'`): статическая диспетчеризация по имени класса (нормализация `Error`↔`TscError`), запись в слот arm + `goto _catch_<try>_<arm>`. Нет подходящего arm → E415 (тест err-sync-throw-no-matching-arm). Arm без параметра — temp `_thrown_N` + immediate free. Arm-слот free в конце arm (TscError steal-form без free).
+- Мёртвый код после top-level Throw тела — пропускается (`unreachable`-флаг); `goto _catch_end_N` только на fallthrough. finally — после end-метки, обе траектории.
+- Union catch-тип в non-throws try → E415 (нужен тег, которого нет).
+
+**Регистрация** (program.ts): pre-scan `_ctorlessClasses` — Set классов БЕЗ user-ctor; только они авто-регистрируются как throws-классы по (a) sync `throw new X(args)`, (b) `Promise.reject(new X(...))` (Member-калли: свойство в `prop`, не `name` — готча AST). Классы с user-ctor сохраняют ordinary-эмиссию.
+
+**dispatch.ts**: alias-путь Member — ранний return `${alias}.${prop}` для `sym.ctype === 'TscError'` (`catch (e: Error)` биндит сам TscError; TscError нет в `ctx.classes` → isOwnField falsy → `_base`-хоп давал `e._base.message` на структуре без `_base`).
+
+**Границы**: pool-ветка try (`_hasPoolNew`) осталась на старой inline-модели — документированное ограничение.
+
+**Тесты**: 09-errors/try-catch/sync-throw-{catch-basic, multi-arm, new-error, in-if, finally-both-paths} [R], err-sync-throw-no-matching-arm [E]; throws/multi-field-{ctor, no-message, partial-args} [R] + err-multi-field-arity [E]; throw/err-new-no-ctor-args [E]. 09-errors = 140, полный фазовый прогон зелёный.
