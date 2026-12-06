@@ -117,6 +117,14 @@ typedef struct {
 } AsyncThrowsTask;
 ```
 
+**Union throws (`throws ErrA | ErrB`) в async (#356 п.3)** использует ту же модель, что sync (§7.7): error-арм — `_ErrUnion_<key>` с tag-enum, value-часть не меняется:
+
+```c
+typedef enum { _Err_ErrA = 0, _Err_ErrB = 1 } _ErrTag_ErrA_ErrB;
+typedef struct { _ErrTag_ErrA_ErrB tag; union { ErrA _0; ErrB _1; }; } _ErrUnion_ErrA_ErrB;
+typedef struct { bool ok; union { int32_t value; _ErrUnion_ErrA_ErrB error; }; } Result_i32_ErrA_ErrB;
+```
+
 **Пример расчёта (AVR):**
 
 ```typescript

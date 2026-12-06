@@ -52,9 +52,9 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
     // throws handling: async fn that throws → _result is Result_T_Err.
     // Flatten the throws list (a TypeUnion arm contributes each member) and
     // normalize `Error` → `TscError`, mirroring the sync func.ts flatten.
-    // Union throws in async is E415 for now: the await-slot / bind-slot
-    // machinery is single-class (one throwsKey per Result) — a union key
-    // used to produce `Result_T_undefined`, invalid C (#355).
+    // Union throws share the sync model (#356 p3): errKey is the joined
+    // class list, the Result carries an `_ErrUnion_<key>` error payload,
+    // and the try/catch slot machinery repacks per-class.
     const throwsTypes = node.throwsTypes || [];
     const throwsNames: string[] = [];
     for (const t of throwsTypes) {
@@ -66,11 +66,8 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
         }
       }
     }
-    if (throwsNames.length > 1) {
-      throw ctx.errorCode('E415', node, { detail: `TypeError: union throws ('throws ${throwsNames.join(' | ')}') is not supported in async functions yet: declare a single error class` });
-    }
     const hasThrows = throwsNames.length > 0;
-    const throwsKey = hasThrows ? throwsNames[0] : null;
+    const throwsKey = hasThrows ? throwsNames.join('_') : null;
 
     const innerResultCType = ctx._asyncRetType(returnType ?? null);
     // isVoidReturn: return type is void (no meaningful return value).
@@ -89,7 +86,7 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
       emitThrowsResultTypedef(ctx, {
         resultType: resultCType,
         valCType: isVoidReturn ? null : (innerResultCType ?? 'int'),
-        errCTypes: [throwsKey!],
+        errCTypes: throwsNames,
         errKey: throwsKey!,
       }, { sink: 'topLevel', blankBefore: true });
     } else {
@@ -103,7 +100,7 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
     // (or a forward reference to a not-yet-emitted async fn) must resolve to
     // this poll fn, otherwise the await state is marked unknown and the poll
     // function is silently dropped, leaving an undeclared reference in C.
-    ctx._asyncFuncs.set(name, { stateType, pollFn, resultCType, innerResultCType: innerResultCType ?? undefined, throwsKey: throwsKey ?? null, params });
+    ctx._asyncFuncs.set(name, { stateType, pollFn, resultCType, innerResultCType: innerResultCType ?? undefined, throwsKey: throwsKey ?? null, throwsNames, params });
     ctx.define(name, {
       ctype: resultCType ?? 'int', funcName: name,
       _isAsync: true, _stateType: stateType, _pollFn: pollFn, params,
@@ -217,13 +214,18 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
     const arcFields: { name: string; freeFn: string | null }[] = [];
     const heapFields: { name: string; cname: string }[] = [];
 
-    ctx._selfCtx = { promoted, promotedTypes, inlined, inlinedTypes, resultCType, hasThrows, throwsKey, spawnInfos, spawnVarAlias, extraPollParams, stringFields, classFreeFields, arrayFields, arcFields, heapFields, hasCleanup, paramStringFields };
+    // currentFuncName: sync func.ts sets it around body emission; async needs
+    // the same so try/catch diagnostics name the function instead of '<function>'.
+    const savedFuncName = ctx.currentFuncName;
+    ctx.currentFuncName = name;
+    ctx._selfCtx = { promoted, promotedTypes, inlined, inlinedTypes, resultCType, hasThrows, throwsKey, throwsNames, spawnInfos, spawnVarAlias, extraPollParams, stringFields, classFreeFields, arrayFields, arcFields, heapFields, hasCleanup, paramStringFields };
     ctx._inAsyncFunc = true;
 
     const pollLines = ctx._buildAsyncPoll(body);
 
     ctx._inAsyncFunc = false;
     ctx._selfCtx = null;
+    ctx.currentFuncName = savedFuncName;
 
     // Extra poll params from spawn free vars
     const extraParamsStr = extraPollParams.length > 0

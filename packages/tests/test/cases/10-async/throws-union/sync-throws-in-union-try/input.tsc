@@ -1,0 +1,15 @@
+class ErrA { message: string; }
+class ErrB { message: string; }
+function syncA(): i32 throws ErrA { throw new ErrA("sync-a"); }
+async function innerB(): Promise<i32> throws ErrB { throw new ErrB("b-boom"); }
+async function main(): Promise<void> throws ErrA | ErrB {
+    try {
+        const v = syncA();
+        const b = await innerB();
+        console.log(v + b);
+    } catch (e: ErrA) {
+        console.log("A-sync");
+    } catch (e: ErrB) {
+        console.log("B-async");
+    }
+}

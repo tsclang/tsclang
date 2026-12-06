@@ -273,9 +273,13 @@ export interface AsyncFuncInfo {
   pollFn: string;
   resultCType: string | null;
   innerResultCType?: string;
-  /** Single throws error key (async fns take one error type); needed to
-   *  build the Result slot free for try/catch exits (#354 phase 2) */
+  /** Throws error key: a single class name, or the joined union key
+   *  (`ErrA_ErrB`); needed to build the Result slot free for try/catch
+   *  exits (#354 phase 2) */
   throwsKey?: string | null;
+  /** Normalized throws classes ([ErrA, ErrB, …]) — the union-aware
+   *  companion to throwsKey (#356 p3) */
+  throwsNames?: string[];
   params: unknown[];
 }
 
@@ -345,6 +349,9 @@ export interface SelfCtx {
   resultCType?: string | null;
   hasThrows?: boolean;
   throwsKey?: string | null;
+  /** Normalized throws classes of the async fn (empty when no throws) —
+   *  union-aware coverage checks and payload repacks (#356 p3) */
+  throwsNames?: string[];
   spawnInfos?: SpawnInfo[];
   spawnVarAlias?: Map<string, string>;
   extraPollParams?: FieldInfo[];
@@ -720,8 +727,9 @@ class Context {
   // throw sites, but the rewrite is conditional — the call's own Result is
   // checked, and only its error arm moves into the try's slot. resName is
   // the local `Result_* _res_N` slot the call landed in; errCls is the
-  // callee's single error class (union-error calls are rejected up front).
-  _asyncCallDivertSites!: { k: number; marker: string; resName: string; resultType: string; errCls: string; fnName: string; stmt: Stmt }[];
+  // callee's first error class; errNames is the full throws list (#356 p3
+  // union slots repack the arm per class composition).
+  _asyncCallDivertSites!: { k: number; marker: string; resName: string; resultType: string; errCls: string; fnName: string; stmt: Stmt; errNames?: string[] }[];
   _expectedType!: string | null;
 
   // Iteration / spawn

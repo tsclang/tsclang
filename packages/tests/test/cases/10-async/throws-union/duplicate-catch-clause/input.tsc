@@ -1,0 +1,12 @@
+class ErrA { message: string; }
+async function innerA(): Promise<i32> throws ErrA { throw new ErrA("a-boom"); }
+async function main(): Promise<void> {
+    try {
+        const r = await innerA();
+        console.log(r);
+    } catch (e: ErrA) {
+        console.log("A");
+    } catch (e: ErrA) {
+        console.log("A2");
+    }
+}

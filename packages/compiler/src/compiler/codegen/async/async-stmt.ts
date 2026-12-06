@@ -1,4 +1,4 @@
-﻿import type { Stmt, Expression, Switch, ObjLitProp, ArrayPatternElement, Argument, Call, Ident, Block, Throw, TypeAnn, TypeRef } from '@tsclang/ast';
+﻿import type { Stmt, Expression, Switch, ObjLitProp, ArrayPatternElement, Argument, Call, Ident, Block, Throw, TypeAnn, TypeRef, CatchClause } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import type { AsyncEmitCtx } from './async-emit.js';
 import type { SpawnInfo } from './scan.js';
@@ -54,6 +54,49 @@ function _containsAwaitHost(stmts: (Stmt | null | undefined)[]): boolean {
   return false;
 }
 
+// ── union throws helpers (#356 p3) ─────────────────────────────────────────
+// Async coverage is exact-membership: `cls` must appear verbatim in the
+// destination's throws list. Inheritance-aware upcasting (the `_base` slice
+// of #356 p2) is a sync-only contract for now — the async payload moves are
+// whole-struct slot assignments, and slicing through them is not modeled.
+function _errNamesOf(sub: { throwsNames?: string[]; throwsKey?: string | null }): string[] {
+  return sub.throwsNames ?? (sub.throwsKey ? [sub.throwsKey] : []);
+}
+
+function _coversAll(dstNames: string[], srcNames: string[]): boolean {
+  return srcNames.every((c) => dstNames.includes(c));
+}
+
+// C expression for a `.error = …` initializer that moves a source error
+// payload (srcNames classes, the payload expression) into a destination
+// Result whose error arm is typed by dstNames. Returns null when the move
+// cannot be expressed: union→union of a different composition needs a
+// per-tag remap that has no inline form (E415 at the call site instead).
+//   single→single  : plain payload
+//   single→union   : (_ErrUnion_K){.tag = _Err_Cls, ._i = payload}
+//   union→union    : plain payload when the keys match
+function _repackErrFor(srcNames: string[], payload: string, dstNames: string[]): string | null {
+  if (dstNames.length <= 1) return payload;
+  const dstKey = dstNames.join('_');
+  if (srcNames.length > 1) return srcNames.join('_') === dstKey ? payload : null;
+  const cls = srcNames[0];
+  const idx = dstNames.indexOf(cls);
+  if (idx < 0) return null;
+  return `(_ErrUnion_${dstKey}){.tag = _Err_${cls}, ._${idx} = ${payload}}`;
+}
+
+// Thrown class of a `throw` expression in async context: a New names its
+// class directly; anything else goes through inferType (normalized
+// `Error` → `TscError`). Null when the class cannot be determined.
+function _thrownClassOf(ctx: CodeGenContext, value: Expression | null): string | null {
+  if (value?.kind === 'New' && typeof value.name === 'string') {
+    return value.name === 'Error' ? 'TscError' : value.name;
+  }
+  const inferred = value ? ctx.inferType(value) : null;
+  if (!inferred) return null;
+  return inferred === 'Error' ? 'TscError' : inferred;
+}
+
 // Auto-propagation for an awaited Result outside any try/catch (#351): copy
 // the error payload into our own Result BEFORE leaving — the old emission
 // jumped to _cleanup with a zero-filled _result, so the caller's catch saw an
@@ -69,10 +112,10 @@ function _emitAsyncAutoprop(ctx: CodeGenContext, awaitIdx: number, lines: string
   const sub = calleeName ? ctx._asyncFuncs.get(calleeName) : null;
   if (sub?.throwsKey) {
     if (!sctx?.hasThrows || !sctx.resultCType) {
-      throw ctx.errorCode('E415', stmt, { detail: `TypeError: awaited function '${calleeName}' throws ${sub.throwsKey} but '${ctx.currentFuncName ?? '<function>'}' does not declare 'throws': handle it with try/catch or declare a compatible throws` });
+      throw ctx.errorCode('E415', stmt, { detail: `TypeError: awaited function '${calleeName}' throws ${_errNamesOf(sub).join(' | ')} but '${ctx.currentFuncName ?? '<function>'}' does not declare 'throws': handle it with try/catch or declare a compatible throws` });
     }
-    if (sctx.throwsKey !== sub.throwsKey) {
-      throw ctx.errorCode('E415', stmt, { detail: `TypeError: awaited function '${calleeName}' throws ${sub.throwsKey} which is not covered by '${ctx.currentFuncName ?? '<function>'}'s 'throws ${sctx.throwsKey}': catch it with try/catch or declare a compatible throws` });
+    if (!_coversAll(sctx.throwsNames ?? [sctx.throwsKey!], _errNamesOf(sub))) {
+      throw ctx.errorCode('E415', stmt, { detail: `TypeError: awaited function '${calleeName}' throws ${_errNamesOf(sub).join(' | ')} which is not covered by '${ctx.currentFuncName ?? '<function>'}'s 'throws ${(sctx.throwsNames ?? [sctx.throwsKey!]).join(' | ')}': catch it with try/catch or declare a compatible throws` });
     }
   }
   if (!sctx?.hasThrows || !sctx.resultCType) {
@@ -85,8 +128,17 @@ function _emitAsyncAutoprop(ctx: CodeGenContext, awaitIdx: number, lines: string
     }
     return;
   }
+  const dstNames = sctx.throwsNames ?? [sctx.throwsKey!];
+  const payload = _repackErrFor(
+    sub ? _errNamesOf(sub) : dstNames,
+    `self->_await_${awaitIdx}._result.error`,
+    dstNames,
+  );
+  if (payload === null) {
+    throw ctx.errorCode('E415', stmt, { detail: `TypeError: the error union of '${calleeName}' cannot be repacked into '${ctx.currentFuncName ?? '<function>'}'s 'throws ${dstNames.join(' | ')}' (differently-composed unions): declare matching error classes` });
+  }
   lines.push(`${I}if (!self->_await_${awaitIdx}._result.ok) {`);
-  lines.push(`${I}    self->_result = (${sctx.resultCType}){.ok = false, .error = self->_await_${awaitIdx}._result.error};`);
+  lines.push(`${I}    self->_result = (${sctx.resultCType}){.ok = false, .error = ${payload}};`);
   if (sctx.hasCleanup) {
     lines.push(`${I}    goto _cleanup;`);
   } else {
@@ -129,7 +181,7 @@ export function _emitAsyncThrowStmt(ctx: CodeGenContext, s: Throw, lines: string
     for (const l of pre) lines.push(I + l);
     const K = ctx._asyncTryCatchK;
     const marker = `__TSC_ASYNC_THROW_${K}_${ctx.tempCount++}__`;
-    ctx._asyncThrowSites.push({ k: K, marker, errC, stmt: s, value: s.value, errCls: null });
+    ctx._asyncThrowSites.push({ k: K, marker, errC, stmt: s, value: s.value, errCls: _thrownClassOf(ctx, s.value) });
     lines.push(`${I}${marker}`);
     // #371: the ctor retained the message — drop the _arg_N temp's floating
     // ref between the marker and the divert (the slot rewrite consumes the
@@ -140,11 +192,20 @@ export function _emitAsyncThrowStmt(ctx: CodeGenContext, s: Throw, lines: string
   }
   const sctx = ctx._selfCtx;
   if (sctx?.hasThrows && sctx.resultCType) {
+    const dstNames = sctx.throwsNames ?? [sctx.throwsKey!];
+    const cls = _thrownClassOf(ctx, s.value);
+    if (!cls || !dstNames.includes(cls)) {
+      // Closes a silent hole: the thrown class used to be written into
+      // self->_result verbatim — a foreign struct for single-class throws,
+      // invalid C for unions (assigning e.g. `ErrA` to `_ErrUnion_K`).
+      throw ctx.errorCode('E415', s, { detail: `TypeError: thrown class '${cls ?? '<unknown>'}' is not covered by '${ctx.currentFuncName ?? '<function>'}'s 'throws ${dstNames.join(' | ')}'` });
+    }
     const pre: string[] = [];
     const post: string[] = [];
     const errC = ctx._selfE(s.value, { pre, post });
     for (const l of pre) lines.push(I + l);
-    lines.push(`${I}self->_result = (${sctx.resultCType}){.ok = false, .error = ${errC}};`);
+    const payload = _repackErrFor([cls], errC, dstNames)!;
+    lines.push(`${I}self->_result = (${sctx.resultCType}){.ok = false, .error = ${payload}};`);
     // #371: same release as above — after the result write, before the
     // cleanup goto/return takes the flow away.
     for (const l of post) lines.push(I + l);
@@ -213,10 +274,7 @@ export function _emitAsyncSyncThrowsCall(ctx: CodeGenContext, stmt: Stmt, lines:
   const isVoid = sym._resultIsVoid ?? true;
   const valType = sym._resultValueType ?? null;
   const errTypes = (sym._resultErrTypes ?? []) as string[];
-  if (errTypes.length !== 1) {
-    throw ctx.errorCode('E415', stmt, { detail: `TypeError: throws calls with union error types are not supported inside async functions yet: '${callee.name}()' throws ${errTypes.join(' | ')}` });
-  }
-  const errCls = errTypes[0];
+  const errCls = errTypes[0] ?? '';
 
   // The call itself into a local Result slot
   const resName = `_res_${ctx.tempCount++}`;
@@ -230,14 +288,19 @@ export function _emitAsyncSyncThrowsCall(ctx: CodeGenContext, stmt: Stmt, lines:
   if (ctx._inAsyncTryCatch && ctx._asyncTryCatchDivert !== null && ctx._asyncTryCatchK !== null) {
     const K = ctx._asyncTryCatchK;
     const marker = `__TSC_ASYNC_CALLDIVERT_${K}_${ctx.tempCount++}__`;
-    ctx._asyncCallDivertSites.push({ k: K, marker, resName, resultType, errCls, fnName: callee.name, stmt });
+    ctx._asyncCallDivertSites.push({ k: K, marker, resName, resultType, errCls, fnName: callee.name, stmt, errNames: errTypes });
     lines.push(`${I}${marker}`);
   } else if (sctx?.hasThrows && sctx.resultCType) {
-    if (errCls !== sctx.throwsKey) {
-      throw ctx.errorCode('E415', stmt, { detail: `TypeError: '${callee.name}()' throws '${errCls}' but '${ctx.currentFuncName ?? '<function>'}' declares 'throws ${sctx.throwsKey}': error conversion inside async functions is not supported yet` });
+    const dstNames = sctx.throwsNames ?? [sctx.throwsKey!];
+    if (!_coversAll(dstNames, errTypes)) {
+      throw ctx.errorCode('E415', stmt, { detail: `TypeError: '${callee.name}()' throws ${errTypes.join(' | ')} which is not covered by '${ctx.currentFuncName ?? '<function>'}'s 'throws ${dstNames.join(' | ')}': catch it with try/catch or declare a compatible throws` });
+    }
+    const payload = _repackErrFor(errTypes, `${resName}.error`, dstNames);
+    if (payload === null) {
+      throw ctx.errorCode('E415', stmt, { detail: `TypeError: the error union of '${callee.name}()' cannot be repacked into '${ctx.currentFuncName ?? '<function>'}'s 'throws ${dstNames.join(' | ')}' (differently-composed unions): declare matching error classes` });
     }
     lines.push(`${I}if (!${resName}.ok) {`);
-    lines.push(`${I}    self->_result = (${sctx.resultCType}){.ok = false, .error = ${resName}.error};`);
+    lines.push(`${I}    self->_result = (${sctx.resultCType}){.ok = false, .error = ${payload}};`);
     // The error is materialized in self->_result — flush live try slots
     ctx._emitLiveSlotFrees(lines, I + '    ');
     if (sctx.hasCleanup) {
@@ -546,7 +609,12 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           } else {
             let et;
             if (needsUnwrap) {
-              const valIdent = sub.resultCType!.slice(7, sub.resultCType!.lastIndexOf('_'));
+              // The value type identifier — from innerResultCType, not by
+              // slicing the Result name: union keys (Result_v_ErrA_ErrB)
+              // contain extra underscores and slice wrong (#356 p3).
+              const valIdent = sub.innerResultCType
+                ? ctx.cTypeToIdent(sub.innerResultCType)
+                : sub.resultCType!.slice(7, sub.resultCType!.lastIndexOf('_'));
               et = ctx._arrIdentToCType(valIdent);
             } else {
               et = sub.resultCType || 'int32_t';
@@ -599,11 +667,13 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
             }
             const sctx = ctx._selfCtx;
             if (sctx?.hasThrows && sctx.resultCType) {
-              if (sctx.throwsKey !== errCls) {
-                throw ctx.errorCode('E415', s, { detail: `TypeError: cannot observe the '${errCls}' thrown by this spawn in a function declared 'throws ${sctx.throwsKey}': the payload cannot move into a differently-typed Result — declare matching error classes` });
+              const dstNames = sctx.throwsNames ?? [sctx.throwsKey!];
+              if (!dstNames.includes(errCls)) {
+                throw ctx.errorCode('E415', s, { detail: `TypeError: cannot observe the '${errCls}' thrown by this spawn in a function declared 'throws ${dstNames.join(' | ')}': the payload cannot move into a differently-typed Result — declare matching error classes` });
               }
+              const payload = _repackErrFor([errCls], `${envPtr}->result.error`, dstNames)!;
               lines.push(`${I}if (!${envPtr}->result.ok) {`);
-              lines.push(`${I}    self->_result = (${sctx.resultCType}){.ok = false, .error = ${envPtr}->result.error};`);
+              lines.push(`${I}    self->_result = (${sctx.resultCType}){.ok = false, .error = ${payload}};`);
               lines.push(`${I}    free(${envPtr});`);
               if (sctx.hasCleanup) {
                 lines.push(`${I}    goto _cleanup;`);
@@ -747,7 +817,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       }
 
       // Same for this try's sync throws-call sites (#374c)
-      const callSites: { marker: string; resName: string; resultType: string; errCls: string; fnName: string; stmt: Stmt }[] = [];
+      const callSites: { marker: string; resName: string; resultType: string; errCls: string; fnName: string; stmt: Stmt; errNames?: string[] }[] = [];
       for (let i = ctx._asyncCallDivertSites.length - 1; i >= 0; i--) {
         if (ctx._asyncCallDivertSites[i].k !== K) continue;
         callSites.unshift(ctx._asyncCallDivertSites[i]);
@@ -777,8 +847,36 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         return;
       }
 
-      // Slot free for the caught error: while the arm runs, the last await's
-      // Result owns the payload (#354 phase 2). Exits out of the arm flush it
+      // ── The try's error classes (#356 p3) ──
+      // Collected from every source the try can fail through: awaited throws
+      // subs (their full throws lists), sync throw sites (the class recorded
+      // at emission), sync throws-calls (callee error classes — spawn joins
+      // record theirs on the throw-site list). One class keeps the legacy
+      // slot shapes (bind await / single-class local slot); more than one
+      // synthesizes a union slot with per-class catch dispatch.
+      const collected: string[] = [];
+      const collectCls = (names: string[]): void => {
+        for (const n of names) if (n && !collected.includes(n)) collected.push(n);
+      };
+      for (const m of actx.awaitMeta.slice(metaBefore)) {
+        const ms = m.name ? ctx._asyncFuncs.get(m.name) : null;
+        if (ms?.resultCType?.startsWith('Result_') && ms.throwsKey) collectCls(_errNamesOf(ms));
+      }
+      for (const t of throwSites) if (t.errCls) collectCls([t.errCls]);
+      for (const c of callSites) collectCls(c.errNames ?? (c.errCls ? [c.errCls] : []));
+      if (collected.length === 0) {
+        // Every inference failed (untyped throw of an unknown local): the
+        // typed catch param, else the fn's own throws classes.
+        if (hasCatch && catchClause!.param && catchClause!.typeAnn) {
+          const annRaw = ctx.resolveType(catchClause!.typeAnn);
+          collectCls([annRaw === 'Error' ? 'TscError' : annRaw]);
+        } else if (ctx._selfCtx?.throwsNames?.length) {
+          collectCls(ctx._selfCtx.throwsNames);
+        }
+      }
+
+      // Slot free for the caught error: while the arm runs, the slot Result
+      // owns the payload (#354 phase 2). Exits out of the arm flush it
       // through the live-slot stack; a fall-through arm releases it here.
       // The bound slot is the try's LAST THROWS await, not merely its last
       // await: a trailing non-Result await (timer, non-throws Promise.all
@@ -792,58 +890,57 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           bindSub = ms;
         }
       }
-      // Error class carried by the catch slot — used for throws-contract
-      // checks on catch params and throw sites (#355).
-      let slotErrCls: string | null = bindSub?.throwsKey ?? null;
+      // slotErrCls: the single-class slot's class (null for union slots);
+      // slotErrNames: the union slot's class composition (empty for single).
+      let slotErrCls: string | null = null;
+      let slotErrNames: string[] = [];
       let localSlot = false;
       let freeFn: string | null = null;
       let slotRes: string;
-      if (bindSub?.resultCType?.startsWith('Result_') && bindSub.throwsKey) {
+      let slotType: string;
+      if (collected.length > 1) {
+        // ── Union slot (#356 p3): heterogeneous failure sources ──
+        // A synthesized local Result_void_<key> — no await slot has the
+        // right composition. Class order follows the fn's throws declaration
+        // when every collected class is declared there: an awaited sub with
+        // the same composition then moves its whole error union as one plain
+        // struct assignment, and the no-catch propagation into self->_result
+        // is a plain move too. Otherwise discovery order.
+        const sctxNames = ctx._selfCtx?.throwsNames ?? [];
+        slotErrNames = sctxNames.length > 1 && collected.every((c) => sctxNames.includes(c))
+          ? sctxNames.filter((c) => collected.includes(c))
+          : collected;
+        localSlot = true;
+        const errKey = slotErrNames.join('_');
+        slotType = `Result_void_${errKey}`;
+        emitThrowsResultTypedef(ctx, { resultType: slotType, valCType: null, errCTypes: slotErrNames, errKey }, { sink: 'topLevel', blankBefore: true });
+        freeFn = ensureResultFree(ctx, { resultType: slotType, valCType: null, errCTypes: slotErrNames, errKey });
+        slotRes = `_try_err_${K}`;
+      } else if (bindSub?.resultCType?.startsWith('Result_') && bindSub.throwsKey) {
         freeFn = ensureResultFree(ctx, {
           resultType: bindSub.resultCType,
           valCType: bindSub.innerResultCType ?? null,
           errCTypes: [bindSub.throwsKey],
           errKey: bindSub.throwsKey,
         });
+        slotErrCls = bindSub.throwsKey;
         slotRes = `self->_await_${bindIdx}._result`;
+        slotType = bindSub.resultCType;
       } else {
         // No throws await bound: a throw-only try carries its error in a
         // synthesized local Result slot — the throw site and the catch label
         // live in the same switch case, so no state field is needed (#355).
-        // Slot class: typed catch param (Error → TscError), else the thrown
-        // class, else the fn's own throws class.
-        let cls: string | null = null;
-        if (hasCatch && catchClause!.param && catchClause!.typeAnn) {
-          const annRaw = ctx.resolveType(catchClause!.typeAnn);
-          cls = annRaw === 'Error' ? 'TscError' : annRaw;
-        } else {
-          for (const t of throwSites) {
-            if (t.value?.kind === 'New' && typeof t.value.name === 'string') {
-              cls = t.value.name === 'Error' ? 'TscError' : t.value.name;
-              break;
-            }
-          }
-          // Join sites carry no throw expression — their spawn's throws
-          // class is the slot class candidate (#355 p.13).
-          if (!cls) {
-            for (const t of throwSites) {
-              if (t.errCls) { cls = t.errCls; break; }
-            }
-          }
-          // Sync throws-calls carry the callee's error class (#374c)
-          if (!cls) {
-            for (const c of callSites) { cls = c.errCls; break; }
-          }
-          if (!cls && ctx._selfCtx?.throwsKey) cls = ctx._selfCtx.throwsKey;
-        }
+        // Slot class: the collected class (throw / call site, catch param,
+        // fn throws — the collection fallbacks above already tried each).
+        const cls = collected[0] ?? null;
         if (!cls) {
           throw ctx.errorCode('E415', s, { detail: `TypeError: cannot determine the error type thrown inside this try: add a typed catch clause or a 'throws' declaration` });
         }
         slotErrCls = cls;
         localSlot = true;
-        const resultType = `Result_void_${cls}`;
-        emitThrowsResultTypedef(ctx, { resultType, valCType: null, errCTypes: [cls], errKey: cls }, { sink: 'topLevel', blankBefore: true });
-        freeFn = ensureResultFree(ctx, { resultType, valCType: null, errCTypes: [cls], errKey: cls });
+        slotType = `Result_void_${cls}`;
+        emitThrowsResultTypedef(ctx, { resultType: slotType, valCType: null, errCTypes: [cls], errKey: cls }, { sink: 'topLevel', blankBefore: true });
+        freeFn = ensureResultFree(ctx, { resultType: slotType, valCType: null, errCTypes: [cls], errKey: cls });
         slotRes = `_try_err_${K}`;
       }
 
@@ -863,6 +960,18 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         ctx._asyncDivertSites.splice(i, 1);
         const sub = site.name ? ctx._asyncFuncs.get(site.name) : null;
         if (!(sub?.resultCType?.startsWith('Result_') && sub.throwsKey)) continue;
+        if (slotErrNames.length > 1) {
+          // Union slot: every throws await (the would-be bind one included)
+          // moves its error into the synthesized slot — a plain whole-union
+          // move for a same-composition sub, a tagged compound literal for a
+          // single-class sub (#356 p3).
+          const payload = _repackErrFor(_errNamesOf(sub), `self->_await_${site.idx}._result.error`, slotErrNames);
+          if (payload === null) {
+            throw ctx.errorCode('E415', site.stmt, { detail: `TypeError: the error union of '${site.name}' (${_errNamesOf(sub).join(' | ')}) cannot be repacked into this try's slot (${slotErrNames.join(' | ')}): differently-composed unions need matching declarations` });
+          }
+          lines[site.lineIdx] = `${site.indent}if (!self->_await_${site.idx}._result.ok) { ${slotRes} = (${slotType}){.ok = false, .error = ${payload}}; goto ${errLabel}; }`;
+          continue;
+        }
         if (site.idx === bindIdx) continue;
         if (!bindSub || sub.resultCType !== bindSub.resultCType) {
           throw ctx.errorCode('E415', site.stmt, { detail: `TypeError: throws awaits with differently-typed Result values cannot share one catch slot yet: homogeneous throws awaits are required inside try/catch` });
@@ -874,36 +983,51 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       // moves (#374c): unlike a `throw`, the call has a happy path — the
       // move runs only when the call's own Result failed, then diverts to
       // the catch; the `.value` extraction sitting right after the marker
-      // line stays on the happy path. Throws-contract as everywhere: the
-      // callee's single error class must equal the slot's class.
+      // line stays on the happy path. Throws-contract as everywhere: every
+      // callee error class must fit the slot (union slots repack per arm,
+      // #356 p3).
       for (const site of callSites) {
         const mi = lines.findIndex((l) => l.includes(site.marker));
         if (mi < 0) continue;
-        if (slotErrCls && site.errCls !== slotErrCls) {
-          throw ctx.errorCode('E415', site.stmt, { detail: `TypeError: '${site.fnName}()' throws '${site.errCls}' but this try's error slot is '${slotErrCls}': catch it with a matching clause or declare a compatible throws` });
+        const siteNames = site.errNames ?? (site.errCls ? [site.errCls] : []);
+        const dstNames = slotErrNames.length > 1 ? slotErrNames : [slotErrCls!];
+        if (siteNames.length === 0 || !_coversAll(dstNames, siteNames)) {
+          throw ctx.errorCode('E415', site.stmt, { detail: `TypeError: '${site.fnName}()' throws ${siteNames.join(' | ') || '<unknown>'} but this try's error slot is (${dstNames.join(' | ')}): catch it with matching clauses or declare a compatible throws` });
         }
-        const slotType = localSlot ? `Result_void_${slotErrCls}` : bindSub!.resultCType!;
+        const payload = _repackErrFor(siteNames, `${site.resName}.error`, dstNames);
+        if (payload === null) {
+          throw ctx.errorCode('E415', site.stmt, { detail: `TypeError: the error union of '${site.fnName}()' cannot be repacked into this try's slot (${dstNames.join(' | ')}): differently-composed unions need matching declarations` });
+        }
         const indent = lines[mi].slice(0, lines[mi].indexOf(site.marker));
-        lines[mi] = `${indent}if (!${site.resName}.ok) { ${slotRes} = (${slotType}){.ok = false, .error = ${site.resName}.error}; goto ${errLabel}; }`;
+        lines[mi] = `${indent}if (!${site.resName}.ok) { ${slotRes} = (${slotType}){.ok = false, .error = ${payload}}; goto ${errLabel}; }`;
       }
 
       // Rewrite this try's throw-site markers into slot assignments (#355).
       // Throws-contract: the class a site carries (its thrown expression, or
-      // the spawn's throws class for a join site, #355 p.13) must match the
-      // slot's class — a foreign class would be written raw into a
-      // mismatched Result union.
+      // the spawn's throws class for a join site, #355 p.13) must fit the
+      // slot — a foreign class would be written raw into a mismatched Result
+      // union (single slots) or an invalid one (union slots).
       for (const site of throwSites) {
         const mi = lines.findIndex((l) => l.includes(site.marker));
         if (mi < 0) continue;
-        const siteCls = site.value?.kind === 'New' && typeof site.value.name === 'string'
-          ? (site.value.name === 'Error' ? 'TscError' : site.value.name)
-          : site.errCls;
-        if (siteCls && slotErrCls && siteCls !== slotErrCls) {
-          throw ctx.errorCode('E415', site.stmt, { detail: `TypeError: 'throw new ${siteCls}()' inside this try does not match its error slot '${slotErrCls}': catch it with a matching clause or declare a compatible throws` });
+        const dstNames = slotErrNames.length > 1 ? slotErrNames : [slotErrCls!];
+        let payload: string;
+        if (site.errCls) {
+          if (!dstNames.includes(site.errCls)) {
+            throw ctx.errorCode('E415', site.stmt, { detail: `TypeError: 'throw new ${site.errCls}()' inside this try does not match its error slot (${dstNames.join(' | ')}): catch it with a matching clause or declare a compatible throws` });
+          }
+          payload = _repackErrFor([site.errCls], site.errC, dstNames)!;
+        } else {
+          // Class unknown (untyped local): only a single-class slot can hold
+          // the raw struct; a union slot would get an untagged union write —
+          // invalid C — so refuse instead of emitting it.
+          if (dstNames.length > 1) {
+            throw ctx.errorCode('E415', site.stmt, { detail: `TypeError: cannot determine the class of the value thrown inside this try (slot ${dstNames.join(' | ')}): throw a class instance directly` });
+          }
+          payload = site.errC;
         }
-        const slotType = localSlot ? `Result_void_${slotErrCls}` : bindSub!.resultCType!;
         const indent = lines[mi].slice(0, lines[mi].indexOf(site.marker));
-        lines[mi] = `${indent}${slotRes} = (${slotType}){.ok = false, .error = ${site.errC}};`;
+        lines[mi] = `${indent}${slotRes} = (${slotType}){.ok = false, .error = ${payload}};`;
       }
 
       // Declare the synthesized local slot before the try body (#355). The
@@ -916,7 +1040,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         // (gcc accepts it as an extension, strict compilers do not) — a bare
         // `;` statement keeps the slot legal as the block's first line.
         const prevIsCase = /^ *case \d+: ?\{?$/.test(lines[bodyStart - 1] ?? '');
-        const decl = `${I}Result_void_${slotErrCls} _try_err_${K} = {0};`;
+        const decl = `${I}${slotType} _try_err_${K} = {0};`;
         lines.splice(bodyStart, 0, ...(prevIsCase ? [`${I};`, decl] : [decl]));
       }
 
@@ -927,45 +1051,119 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         lines.push(`${I}goto ${afterLabel};`);
       }
       if (hasCatch) {
-        const { param, body: catchBody } = catchClause!;
-        if (param && !catchClause!.typeAnn) {
-          throw ctx.errorCode('E111', catchClause!);
-        }
+        // Normalize every clause up front (#356 p3): E111 for untyped
+        // params, Error → TscError, and E415 for a class this try cannot
+        // throw — later clauses used to be silently dropped (only
+        // catches[0] was ever emitted).
+        const clauses = (s.catches ?? []).map((cc: CatchClause) => {
+          if (cc.param && !cc.typeAnn) throw ctx.errorCode('E111', cc);
+          let cpct: string | null = null;
+          if (cc.param) {
+            const annRaw = ctx.resolveType(cc.typeAnn!);
+            cpct = annRaw === 'Error' ? 'TscError' : annRaw;
+            const dstNames = slotErrNames.length > 1 ? slotErrNames : [slotErrCls!];
+            if (cpct !== 'void *' && !dstNames.includes(cpct)) {
+              throw ctx.errorCode('E415', cc, { detail: `TypeError: catch clause type '${annRaw}' does not match the errors (${dstNames.join(' | ')}) thrown in this try` });
+            }
+          }
+          return { cc, cpct };
+        });
+        const allCatchParams = (s.catches ?? []).map((c2: CatchClause) => c2.param).filter((pn): pn is string => !!pn);
+        // One arm's emission: bind (borrow), body with live-slot
+        // registration, and the fall-through free.
+        const emitArm = (cc: CatchClause, cpct: string | null, errExpr: string): void => {
+          const paramUsed = cc.param ? JSON.stringify(cc.body).includes(`"name":"${cc.param}"`) : false;
+          if (cc.param && cpct && cpct !== 'void *') {
+            lines.push(`${I}    ${paramUsed ? `${cpct} ${cc.param} = ${errExpr};` : `(void)${errExpr};`}`);
+          }
+          // Define the catch param in scope so member access on it (e.message)
+          // resolves through the Ident route (inherited `._base` fix), not as
+          // a bare unknown symbol.
+          ctx.pushScope();
+          if (cc.param && cpct && cpct !== 'void *') ctx.define(cc.param, { ctype: cpct });
+          if (freeFn) ctx._resultSlotStack.push({ res: slotRes, freeFn, catchParams: allCatchParams });
+          for (const cs of cc.body?.body || []) ctx._emitAsyncRegStmt(cs, lines, actx, I + '    ');
+          ctx._resultSlotStack.pop();
+          ctx.popScope();
+          const armEndsControl = (cc.body?.body || []).some((cs: Stmt) => cs.kind === 'Return' || cs.kind === 'Break' || cs.kind === 'Continue' || cs.kind === 'Throw');
+          if (!armEndsControl && freeFn) {
+            // Arm fell through: the error is consumed here — release it and
+            // RESUME after the try (was: goto _cleanup ending the whole state
+            // machine after one iteration, #354)
+            lines.push(`${I}    ${freeFn}(&${slotRes});`);
+          }
+        };
         lines.push(`${I}${errLabel}: {`);
-        let pct: string | null = null;
-        if (param) {
-          const annRaw = catchClause!.typeAnn ? ctx.resolveType(catchClause!.typeAnn) : 'void *';
-          // Normalize `Error` → `TscError` (the emitted C type name) and
-          // validate the clause against the bind slot's throws class (#355):
-          // a mistyped param used to bind the raw payload into an
-          // undeclared/wrong C type silently.
-          pct = annRaw === 'Error' ? 'TscError' : annRaw;
-          if (slotErrCls && pct !== 'void *' && pct !== slotErrCls) {
-            throw ctx.errorCode('E415', catchClause!, { detail: `TypeError: catch clause type '${annRaw}' does not match the error '${slotErrCls}' thrown in this try` });
+        if (slotErrNames.length > 1) {
+          // ── Union slot: tag dispatch over the clauses (#356 p3). TS catch
+          // order — first matching arm wins; a class no clause names is NOT
+          // caught: it propagates out of the try exactly like a catch-less
+          // try. (Async deliberately diverges from the sync chain, which
+          // silently swallows unmatched classes.)
+          const matchedCls = new Set<string>();
+          let chainOpened = false;
+          let sawWildcard = false;
+          for (const { cc, cpct } of clauses) {
+            if (sawWildcard) continue; // dead after the catch-all arm (TS order)
+            const isWildcard = !cc.param || cpct === 'void *';
+            const guard = isWildcard
+              ? `${chainOpened ? '} else' : 'if (1)'} {`
+              : `${chainOpened ? '} else if' : 'if'} (${slotRes}.error.tag == _Err_${cpct}) {`;
+            lines.push(`${I}    ${guard}`);
+            chainOpened = true;
+            if (isWildcard) {
+              sawWildcard = true;
+            } else {
+              matchedCls.add(cpct!);
+            }
+            const errExpr = isWildcard ? `${slotRes}.error._0` : `${slotRes}.error._${slotErrNames.indexOf(cpct!)}`;
+            emitArm(cc, cpct, errExpr);
           }
-          const bodyStr = JSON.stringify(catchBody);
-          const paramUsed = bodyStr.includes(`"name":"${param}"`);
-          if (paramUsed) {
-            lines.push(`${I}    ${pct} ${param} = ${slotRes}.error;`);
-          } else {
-            lines.push(`${I}    (void)${slotRes}.error;`);
+          const unmatched = slotErrNames.filter((c) => !matchedCls.has(c));
+          if (!sawWildcard && unmatched.length > 0) {
+            // No clause catches these classes — propagate (finally runs
+            // first, same as the catch-less path below).
+            lines.push(`${I}    } else {`);
+            const sctxU = ctx._selfCtx!;
+            if (!sctxU.hasThrows || !sctxU.resultCType) {
+              throw ctx.errorCode('E415', s, { detail: `TypeError: catch clauses cover only (${slotErrNames.filter((c) => matchedCls.has(c)).join(' | ') || 'none'}) of the errors (${slotErrNames.join(' | ')}) this try can throw, and '${ctx.currentFuncName ?? '<function>'}' does not declare 'throws' to propagate the rest: add a catch clause for ${unmatched.join(' | ')} or declare 'throws'` });
+            }
+            const dstNamesU = sctxU.throwsNames ?? [sctxU.throwsKey!];
+            if (!_coversAll(dstNamesU, unmatched)) {
+              throw ctx.errorCode('E415', s, { detail: `TypeError: catch clauses cover only (${slotErrNames.filter((c) => matchedCls.has(c)).join(' | ') || 'none'}) of the errors (${slotErrNames.join(' | ')}) this try can throw, and '${ctx.currentFuncName ?? '<function>'}'s 'throws ${dstNamesU.join(' | ')}' does not cover ${unmatched.join(' | ')}: add a catch clause or declare a compatible throws` });
+            }
+            // The unmatched error lives in the slot's union — a single
+            // unmatched class selects its arm directly; several unmatched
+            // classes move as a whole union (plain when the keys match, E415
+            // otherwise — no inline per-tag remap exists).
+            const payloadU = unmatched.length === 1
+              ? _repackErrFor([unmatched[0]], `${slotRes}.error._${slotErrNames.indexOf(unmatched[0])}`, dstNamesU)
+              : _repackErrFor(unmatched, `${slotRes}.error`, dstNamesU);
+            if (payloadU === null) {
+              throw ctx.errorCode('E415', s, { detail: `TypeError: the unmatched errors (${unmatched.join(' | ')}) cannot be repacked into '${ctx.currentFuncName ?? '<function>'}'s 'throws ${dstNamesU.join(' | ')}': differently-composed unions need matching declarations` });
+            }
+            lines.push(`${I}        self->_result = (${sctxU.resultCType}){.ok = false, .error = ${payloadU}};`);
+            const savedAwaitIdxU = actx.awaitIdx;
+            const savedMetaLenU = actx.awaitMeta.length;
+            if (s.finally) {
+              for (const fs of s.finally.body || []) ctx._emitAsyncStmt(fs, lines, actx, I + '        ');
+            }
+            if (sctxU.hasCleanup) {
+              lines.push(`${I}        goto _cleanup;`);
+            } else {
+              lines.push(`${I}        self->_done = true;`);
+              lines.push(`${I}        return;`);
+            }
+            actx.awaitIdx = savedAwaitIdxU;
+            actx.awaitMeta.length = savedMetaLenU;
           }
-        }
-        // Define the catch param in scope so member access on it (e.message)
-        // resolves through the Ident route (inherited `._base` fix), not as a
-        // bare unknown symbol.
-        ctx.pushScope();
-        if (param && pct) ctx.define(param, { ctype: pct });
-        if (freeFn) ctx._resultSlotStack.push({ res: slotRes, freeFn, catchParams: param ? [param] : [] });
-        for (const cs of catchBody?.body || []) ctx._emitAsyncRegStmt(cs, lines, actx, I + '    ');
-        ctx._resultSlotStack.pop();
-        ctx.popScope();
-        const catchEndsControl = (catchBody?.body || []).some((cs: Stmt) => cs.kind === 'Return' || cs.kind === 'Break' || cs.kind === 'Continue' || cs.kind === 'Throw');
-        if (!catchEndsControl && freeFn) {
-          // Arm fell through: the error is consumed here — release it and
-          // RESUME after the try (was: goto _cleanup ending the whole state
-          // machine after one iteration, #354)
-          lines.push(`${I}    ${freeFn}(&${slotRes});`);
+          lines.push(`${I}    }`);
+        } else {
+          // Single-class slot: the first clause catches everything the try
+          // throws; later clauses of the same class are unreachable per TS
+          // catch order (all clauses were validated above).
+          const { cc, cpct } = clauses[0];
+          emitArm(cc, cpct, `${slotRes}.error`);
         }
         lines.push(`${I}}`);
       } else {
@@ -982,13 +1180,20 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         if (!sctx0.hasThrows || !sctx0.resultCType) {
           throw ctx.errorCode('E415', s, { detail: `TypeError: try without catch propagates its error: '${ctx.currentFuncName ?? '<function>'}' must declare 'throws'` });
         }
-        // Throws-contract check (#355): the propagated payload belongs to the
-        // catch slot's class — a foreign class would be copied raw into a
-        // mismatched Result type.
-        if (slotErrCls && sctx0.throwsKey && slotErrCls !== sctx0.throwsKey) {
-          throw ctx.errorCode('E415', s, { detail: `TypeError: try without catch propagates '${slotErrCls}' but '${ctx.currentFuncName ?? '<function>'}' declares 'throws ${sctx0.throwsKey}': catch it with a matching catch clause or declare a compatible throws` });
+        // Throws-contract check (#355, #356 p3): every class the slot can
+        // carry must be covered by the fn's throws declaration — the payload
+        // moves (plain for a matching composition, repacked per class
+        // otherwise), but an uncovered class has nowhere to go.
+        const slotNames0 = slotErrNames.length > 1 ? slotErrNames : [slotErrCls!];
+        const dstNames0 = sctx0.throwsNames ?? [sctx0.throwsKey!];
+        if (!_coversAll(dstNames0, slotNames0)) {
+          throw ctx.errorCode('E415', s, { detail: `TypeError: try without catch propagates ${slotNames0.join(' | ')} but '${ctx.currentFuncName ?? '<function>'}' declares 'throws ${dstNames0.join(' | ')}': catch it with matching catch clauses or declare a compatible throws` });
         }
-        lines.push(`${I}    self->_result = (${sctx0.resultCType}){.ok = false, .error = ${slotRes}.error};`);
+        const payload0 = _repackErrFor(slotNames0, `${slotRes}.error`, dstNames0);
+        if (payload0 === null) {
+          throw ctx.errorCode('E415', s, { detail: `TypeError: the errors (${slotNames0.join(' | ')}) cannot be repacked into '${ctx.currentFuncName ?? '<function>'}'s 'throws ${dstNames0.join(' | ')}': differently-composed unions need matching declarations` });
+        }
+        lines.push(`${I}    self->_result = (${sctx0.resultCType}){.ok = false, .error = ${payload0}};`);
         const savedAwaitIdx = actx.awaitIdx;
         const savedMetaLen = actx.awaitMeta.length;
         if (s.finally) {

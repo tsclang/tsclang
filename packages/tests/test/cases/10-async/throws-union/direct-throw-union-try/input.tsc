@@ -1,0 +1,19 @@
+class ErrA { message: string; }
+class ErrB { message: string; }
+async function innerA(fail: boolean): Promise<i32> throws ErrA {
+    if (fail) { throw new ErrA("a-boom"); }
+    return 1;
+}
+async function main(): Promise<void> {
+    try {
+        const r = await innerA(false);
+        console.log(r);
+        throw new ErrB("direct-b");
+    } catch (e: ErrA) {
+        console.log("A");
+    } catch (e: ErrB) {
+        console.log("B-direct");
+    } finally {
+        console.log("fin");
+    }
+}

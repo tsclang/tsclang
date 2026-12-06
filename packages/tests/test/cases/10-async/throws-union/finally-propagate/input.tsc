@@ -1,0 +1,23 @@
+class ErrA { message: string; }
+class ErrB { message: string; }
+async function innerA(): Promise<i32> throws ErrA { throw new ErrA("a-boom"); }
+async function innerB(): Promise<i32> throws ErrB { throw new ErrB("b-boom"); }
+async function f(): Promise<i32> throws ErrA | ErrB {
+    try {
+        const a = await innerA();
+        const b = await innerB();
+        return a + b;
+    } finally {
+        console.log("fin-f");
+    }
+}
+async function main(): Promise<void> {
+    try {
+        const r = await f();
+        console.log(r);
+    } catch (e: ErrA) {
+        console.log("A");
+    } catch (e: ErrB) {
+        console.log("B");
+    }
+}
