@@ -1,0 +1,5 @@
+let a: u8 = 5;
+let b = a as u16;
+let c: i16 = -3;
+let d = c as i32;
+console.log(b, d);

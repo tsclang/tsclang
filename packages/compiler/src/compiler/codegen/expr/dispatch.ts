@@ -884,20 +884,31 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
         }
         if (srcType === ct) return exprC;
         if (ctx._strictRules?.has('no-lossy-cast') && srcType && ct && srcType !== ct) {
-          const LOSSY = [
-            ['int64_t','int32_t'],['int64_t','float'],['uint64_t','double'],
-            ['int32_t','float'],['double','float'],['double','int32_t'],['double','int64_t'],
-            ['float','int32_t'],['float','int64_t'],
-            ['int64_t','int8_t'],['int64_t','int16_t'],['int64_t','uint8_t'],['int64_t','uint16_t'],['int64_t','uint32_t'],
-            ['int32_t','int8_t'],['int32_t','int16_t'],['int32_t','uint8_t'],['int32_t','uint16_t'],
-            ['int32_t','uint32_t'],['uint32_t','int32_t'],
-            ['uint64_t','int32_t'],['uint64_t','int64_t'],
-            ['uint32_t','int16_t'],['uint32_t','int8_t'],
-            ['uint16_t','int8_t'],['uint16_t','uint8_t'],
-            ['size_t','int32_t'],['size_t','int16_t'],['size_t','int8_t'],
-          ];
+          // #381: lossiness is computed by width/category, not a hand-listed
+          // pair table — the old table missed float→narrow ints entirely
+          // (300 as u8 compiled silently: a bare literal's infer type is
+          // double) and several int narrowings (u32→u8/u16, u64→u8/16/32…).
+          // Spec rule: "any wider → any narrower" is forbidden.
+          const lossyCast = (s: string, t: string): boolean => {
+            // size_t width is profile-dependent: keep the legacy point pairs
+            if (s === 'size_t') return ['int32_t','int16_t','int8_t'].includes(t);
+            const INT_BITS: Record<string, number> = { int8_t: 8, uint8_t: 8, int16_t: 16, uint16_t: 16, int32_t: 32, uint32_t: 32, int64_t: 64, uint64_t: 64 };
+            const isInt = (c: string) => c in INT_BITS;
+            const isFloat = (c: string) => c === 'double' || c === 'float';
+            if (isInt(s) && isInt(t)) {
+              if (INT_BITS[t] < INT_BITS[s]) return true; // narrowing
+              // same-size sign flip: kept lossy for 32/64 as the old table had
+              // it (negative values change meaning); 8/16 stay allowed
+              if (INT_BITS[t] === INT_BITS[s] && s.startsWith('int') !== t.startsWith('int')) return INT_BITS[s] >= 32;
+              return false;
+            }
+            if (isFloat(s) && isInt(t)) return true; // fraction loss at any width
+            if (isInt(s) && isFloat(t)) return INT_BITS[s] > (t === 'float' ? 24 : 53); // mantissa bits
+            if (s === 'double' && t === 'float') return true;
+            return false;
+          };
           const tsName = (c: string) => c === 'double' ? 'f64' : c === 'float' ? 'f32' : c === 'size_t' ? 'usize' : c.replace(/_t$/,'').replace(/^u/,'u').replace(/^int/,'i');
-          if (LOSSY.some(([s,t]) => srcType === s && ct === t)) {
+          if (lossyCast(srcType, ct)) {
             throw ctx.errorCode('E204', node, { from: tsName(srcType), to: tsName(ct) });
           }
           // Decimal lossy casts: narrowing, decimal→integer (fractional loss), float→decimal (precision loss)
