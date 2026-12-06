@@ -40,7 +40,7 @@ int main(void) {
     TSC_INIT();
     tsc_unknown x = tsc_unknown_from_f64(42);
     if (x.type_id != 1) {
-        tsc_out_f64(99.0);
+        tsc_out_i32(99);
         tsc_out_ch('\n');
     } else {
         tsc_out_f64((double)(tsc_unknown_get_i32(&x) + 1));

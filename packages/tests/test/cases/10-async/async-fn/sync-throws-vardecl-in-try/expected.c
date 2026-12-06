@@ -44,7 +44,7 @@ static void main_poll(main_state *self) {
                 Result_void_AppError_free(&_try_err_0);
             }
             _after_0: ;
-            tsc_out_f64(999.0);
+            tsc_out_i32(999);
             tsc_out_ch('\n');
             self->_done = true;
             return;

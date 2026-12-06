@@ -70,8 +70,8 @@ console.log("x =", x)
     expect(c).toContain("tsc_string_release(name);")
   })
 
-  // 00.4.7:51 — i32 prints via tsc_out_i32 (untyped number literal would use
-  // tsc_out_f64 → tsc_dtoa inside, see 00.4.3 `console.log("count:", 3)` in 03-arch.test.ts)
+  // 00.4.7:51 — i32 prints via tsc_out_i32; an untyped integer literal also
+  // routes to an integer formatter since #379 (see 00.4.3 in 03-arch.test.ts)
   test("00.4.7 console.log(\"x =\", x) с i32 → tsc_out_str + tsc_out_i32", () => {
     const c = compile(topLevel)
     expect(c).toContain('tsc_out_str("x = ");')

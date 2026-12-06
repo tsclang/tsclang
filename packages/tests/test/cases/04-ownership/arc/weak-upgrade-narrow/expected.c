@@ -13,7 +13,7 @@ int main(void) {
         tsc_out_ch('\n');
         tsc_arc_release(strong);
     } else {
-        tsc_out_f64(-1.0);
+        tsc_out_i32(-1);
         tsc_out_ch('\n');
     }
     tsc_weak_release(w);

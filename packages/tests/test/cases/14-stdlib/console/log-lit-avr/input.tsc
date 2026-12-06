@@ -1,0 +1,4 @@
+// [F] avr (fpu:false): bare integer literals must not drag software-float
+// tsc_out_f64 into the binary — integer formatter, same C as on desktop (#379)
+console.log(42);
+console.log("n:", 3);

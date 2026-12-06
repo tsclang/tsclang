@@ -1,0 +1,4 @@
+// [R] literals beyond u32 and -0 stay on the f64 path (#379): tsc_dtoa
+// prints integers up to 2^53 exactly and JS prints -0 as "-0"
+console.log(4294967296);
+console.log(-0);

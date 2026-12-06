@@ -155,8 +155,25 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
       }
 
       if (ctx.isBareLiteralNumber(expr)) {
+        // Integer literals print through an integer formatter (#379): the old
+        // unconditional f64 forced software-float dtoa on fpu:false profiles
+        // (avr/nes/spectrum) just to print "42". Routing is by value, not by
+        // defaultNumber, so console.log(2147483647) still compiles on i16
+        // profiles (a print position is not a variable declaration — no E101).
+        // Profile-independent on purpose: the same C on every target keeps
+        // the portable-C invariant. stdout stays byte-identical to JS: an
+        // integer within i32/u32 prints the same via _tsc_fmt_* as via dtoa;
+        // -0 must stay f64 (JS console prints "-0"); anything wider falls
+        // back to f64 (dtoa prints integers up to 2^53 exactly, like JS).
         const v = ctx.bareNumberValue(expr);
-        pushCall(`${pfx}f64(${v})`);
+        const nv = Number(v);
+        if (Number.isInteger(nv) && !Object.is(nv, -0) && nv >= -2147483648 && nv <= 2147483647) {
+          pushCall(`${pfx}i32(${nv})`);
+        } else if (Number.isInteger(nv) && nv >= 2147483648 && nv <= 4294967295) {
+          pushCall(`${pfx}u32(${nv}u)`);
+        } else {
+          pushCall(`${pfx}f64(${v})`);
+        }
         return;
       }
 

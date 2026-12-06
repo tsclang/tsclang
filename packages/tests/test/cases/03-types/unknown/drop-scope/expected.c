@@ -47,7 +47,7 @@ int main(void) {
         }
         tsc_unknown_drop(&y);
     }
-    tsc_out_f64(99.0);
+    tsc_out_i32(99);
     tsc_out_ch('\n');
     return 0;
 }

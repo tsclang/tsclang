@@ -99,13 +99,14 @@ let a: Arc<Box> = new Arc<Box>(new Box())
 `, { target: "avr" })).toThrow()
   })
 
-  // 00.5.4:8-18 — numbers go through tsc_out_f64 (tsc_dtoa runs inside the
-  // runtime helper), never through printf — no %f dependency at all
-  test("00.5.4 console.log(\"count:\", 3) на avr → tsc_out_f64, не %f", () => {
+  // 00.5.4:8-18 — integer literals print via an integer formatter (#379):
+  // no tsc_out_f64 (software-float dtoa on fpu:false), never printf/%f
+  test("00.5.4 console.log(\"count:\", 3) на avr → tsc_out_i32, не software-float", () => {
     const c = compile('console.log("count:", 3);', { target: "avr" })
     expect(c).toContain('tsc_out_str("count: ");')
-    expect(c).toContain("tsc_out_f64(3.0);")
+    expect(c).toContain("tsc_out_i32(3);")
     expect(c).toContain("tsc_out_ch('\\n');")
+    expect(c).not.toContain("tsc_out_f64")
     expect(c).not.toContain("%f")
     expect(c).not.toContain("printf")
   })

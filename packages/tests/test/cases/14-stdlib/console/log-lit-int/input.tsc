@@ -1,0 +1,6 @@
+// [R] bare integer literals print via an integer formatter, not software
+// float: f64 was forced on fpu:false profiles just to print "42" (#379)
+console.log(42);
+console.log(0);
+console.log(-42);
+console.log(2147483647);

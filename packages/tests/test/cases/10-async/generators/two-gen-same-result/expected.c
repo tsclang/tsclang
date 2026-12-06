@@ -34,7 +34,7 @@ static second_result second_next(second_state *self) {
 
 int main(void) {
     TSC_INIT();
-    tsc_out_f64(1.0);
+    tsc_out_i32(1);
     tsc_out_ch('\n');
     return 0;
 }

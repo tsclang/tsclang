@@ -191,15 +191,19 @@ console.log(a.v)`)).toThrow(Error, "use of moved value")
     expect(compile('console.log("hello world")')).toContain('tsc_out_str("hello world\\n");')
   })
 
-  test("00.3.5/00.4.3 console.log(42) → tsc_out_f64 (tsc_dtoa внутри, JS-стиль)", () => {
-    expect(compile("console.log(42)")).toContain("tsc_out_f64(42.0);")
+  // #379: bare integer literals print via an integer formatter (profile-
+  // independent — same C everywhere). The old unconditional tsc_out_f64
+  // forced software-float dtoa on fpu:false profiles just to print "42".
+  test("00.3.5/00.4.3 console.log(42) → tsc_out_i32 (целочисленный форматтер, #379)", () => {
+    expect(compile("console.log(42)")).toContain("tsc_out_i32(42);")
     expect(compile("console.log(42)")).toContain("tsc_out_ch('\\n');")
+    expect(compile("console.log(42)")).not.toContain("tsc_out_f64")
   })
 
   test("00.3.5/00.4.3 несколько аргументов — типизированная последовательность, соседние литералы мержатся", () => {
     const c = compile('console.log("count:", 3)')
     expect(c).toContain('tsc_out_str("count: ");')
-    expect(c).toContain("tsc_out_f64(3.0);")
+    expect(c).toContain("tsc_out_i32(3);")
     expect(c).toContain("tsc_out_ch('\\n');")
     // adjacent string literals merge with separators + trailing \n folded in
     expect(compile('console.log("a", "b")')).toContain('tsc_out_str("a b\\n");')

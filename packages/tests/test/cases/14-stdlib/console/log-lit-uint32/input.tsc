@@ -1,0 +1,3 @@
+// [R] literals above INT32_MAX but within u32 print via tsc_out_u32 (#379)
+console.log(2147483648);
+console.log(4294967295);

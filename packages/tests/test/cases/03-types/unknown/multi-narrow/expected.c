@@ -49,7 +49,7 @@ int main(void) {
         tsc_out_f64((double)(tsc_unknown_get_f64(&y) * 2));
         tsc_out_ch('\n');
     } else {
-        tsc_out_f64(0.0);
+        tsc_out_i32(0);
         tsc_out_ch('\n');
     }
     tsc_unknown_drop(&y);

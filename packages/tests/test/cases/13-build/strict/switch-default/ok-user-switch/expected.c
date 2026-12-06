@@ -5,11 +5,11 @@ int main(void) {
     int32_t x = 1;
     switch (x) {
         case 1:
-            tsc_out_f64(1.0);
+            tsc_out_i32(1);
             tsc_out_ch('\n');
             break;
         case 2:
-            tsc_out_f64(2.0);
+            tsc_out_i32(2);
             tsc_out_ch('\n');
             break;
         default: break;

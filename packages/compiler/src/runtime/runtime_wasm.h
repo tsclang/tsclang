@@ -205,6 +205,9 @@ static inline int tsc_format_double(char *buf, size_t sz, double v) {
 // Single rotating buffer is enough: every tsc_out_f64 call writes before returning
 static inline const char *tsc_dtoa(double v) {
     static char buf[32];
+    /* JS console prints negative zero as "-0" (Node inspect); String(-0)
+     * stays "0", so this lives here, not in tsc_format_double */
+    if (v == 0 && signbit(v)) { memcpy(buf, "-0", 3); return buf; }
     tsc_format_double(buf, 32, v);
     return buf;
 }
