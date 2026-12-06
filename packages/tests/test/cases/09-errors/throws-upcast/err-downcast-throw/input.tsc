@@ -1,0 +1,2 @@
+class MyErr { message: string; }
+function f(): i32 throws MyErr { throw new Error("boom"); }

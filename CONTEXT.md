@@ -801,7 +801,7 @@ Docs-only, код/корпус не менялись. Готчи ревизии:
 
 **Тесты**: 10-async/async-ownership/{arc-new-promoted [R gcc 0/7/0], arc-new-return-move [R gcc 0/5/1], heap-new-promoted [R gcc 7]}.
 
-## §35. #356(п.1)+#357 — multi-field throws-ctor + sync try/catch goto-модель (6908fd61)
+## §35. #356(п.1-2)+#357 — multi-field throws-ctor + наследуемое покрытие throws + sync try/catch goto-модель (6908fd61 + 2026-12-06)
 
 ### #356 п.1 — multi-field throws-конструкторы
 
@@ -825,4 +825,19 @@ Docs-only, код/корпус не менялись. Готчи ревизии:
 
 **Границы**: pool-ветка try (`_hasPoolNew`) осталась на старой inline-модели — документированное ограничение.
 
-**Тесты**: 09-errors/try-catch/sync-throw-{catch-basic, multi-arm, new-error, in-if, finally-both-paths} [R], err-sync-throw-no-matching-arm [E]; throws/multi-field-{ctor, no-message, partial-args} [R] + err-multi-field-arity [E]; throw/err-new-no-ctor-args [E]. 09-errors = 140, полный фазовый прогон зелёный.
+**Тесты**: 09-errors/try-catch/sync-throw-{catch-basic, multi-arm, new-error, in-if, finally-both-paths} [R], err-sync-throw-no-matching-arm [E]; throws/multi-field-{ctor, no-message, partial-args} [R] + err-multi-field-arity [E]; throw/err-new-no-ctor-args [E].
+
+### #356 п.2 — наследуемое покрытие throws (upcast к Error)
+
+**Рана**: покрытие throws/throw/catch матчилось только по точному имени — `throws Error` + `throw new MyErr(...)`, `catch (e: Error)` против подкласса, union `throws A | Error` с plain-Error и апкастом — всё падало или молча портило C.
+
+- **Ядро** (control-flow.ts): `_coversErrClass(ctx, site, errClass)` — иерархический матчинг (вся плоская модель: любой throws-класс есть подкласс Error); `_upcastReleases(ctx, errClass, varC)` — release-строки для String-полей сверх `_base.message`; `null` = owned composite (Array_/Map_/value-класс/Arc) → E415 «would drop its owned fields» / «in catch would leak them».
+- **Propagate** (`_wrapErrForCaller`): callee-класс покрывается site'ом → апкаст: single `.error = errExpr._base`, union `(_ErrUnion_K){.tag=_Err_TscError, ._<idx> = base}`; plain `throw new Error` в union — тег `_Err_TscError`.
+- **Throw-not-new**: `actualC` — нормализация IIFE над `ctx.inferType` (`'Error'`↔`'TscError'` — готча: inferType отдаёт source-имя). Три режима по владению источником: **fresh/move** (New, owned local с `_suppressCleanupFor`, fresh expr) — материализация `X _up_N = ctor/errC;` + rels; **borrow** (Member/Index) — `TscError up = errC._base; tsc_string_retain(up.message);` + funcCleanup владельца; **alias** (catch-param re-throw) — плоский срез `errC._base` без retain (консервативный slot-leak, документированная граница).
+- **Catch base-arm** (match.ts): `isBaseArm` (TscError при callee-классах без TscError) — bind `baseBindExpr()` (single: `res.error._base`; union: тернарная цепочка по тегу), закрывает цепочку простым `else`, arm'ы после — deadAfterBase skip (TS catch-порядок). `msgOwned` на arm: слот получил ctor-retained message → arm-end `tsc_string_release(slot.message)` (STR_LIT-литералы — no-op, `_refcount = NULL`, безопасно).
+- **Sync try**: `_emitSyncTryThrow` матчит arm'ы через `_coversErrClass`; апкаст-ветка: `MyErr _up_N = ctor; release argTmps; rels; slot = _up_N._base; msgOwned`. Pool-ветка try: borrow-bind `_alias: errVar._base` без E415 (весь struct жив в `_err_N` до конца catch).
+- **Готча emit-порядка**: emit-callback `_wrapErrForCaller` срабатывает ВО ВРЕМЯ оценки аргументов — пуш release-строк из него кладёт их ДО guard-строки `if (!ok)` → happy-path UB. Паттерн: `const rels: string[] = []` в callback → `p('if (!ok) {')` → rels → return, принудительная block-form (`_hasBlock ||= rels.length > 0`). Сайты: control-flow ~446/~590, dispatch ~1066, match ~287/~586 (vardecl проверен — guard уже раньше).
+- **dispatch.ts Ident**: `sym?._alias` — catch-arm биндинг подменяет голое имя на хранилище (payload-слот или `._base`-срез); без этого `er` в re-throw не существовал в C.
+- **Попутно закрытые старые дыры**: union + plain `throw new Error` (обе ветки New/not-New — exact idx считался по 'Error' и не совпадал с нормализованными именами); isBorrow retain-suffix ветвился по `throwsNames[idx] === 'Error'` (никогда true → невалидный `._base.message` на TscError-слотах); single-isBorrow писал слот типом throwsNames[0] без учёта 'Error'.
+- **Границы**: п.3 (#356) — async union throws ещё не сделан; alias re-throw без retain — раз/double-free невозможен (slice без владельца), но refcount message может остаться +1 при переприсвоении слота — сознательная консервативность.
+- **Тесты**: 09-errors/throws-upcast/ — 16 кейсов: 12 [R] (propagate-callee-subclass, throw-new-subclass, throw-owned-local, throw-borrowed-member, throw-subclass-into-union, throw-plain-error-union, catch-base-{single,multiarm,sync-try}, mixed-throws-base-arm, rethrow-alias-upcast, no-message-subclass-empty) + 4 [E] (err-downcast-throw, err-foreign-class-throw, err-owned-fields-upcast, err-sync-try-owned-fields). 09-errors = 156, полный фазовый прогон (16 фаз) зелёный, typecheck чистый.

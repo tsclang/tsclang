@@ -1,0 +1,2 @@
+class Big { message: string; items: Array<i32>; }
+function f(): i32 throws Error { throw new Big("x"); }

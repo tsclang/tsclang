@@ -1,0 +1,4 @@
+class Big { message: string; items: Array<i32>; }
+function main(): void {
+    try { throw new Big("x"); } catch (e: Error) { console.log(e.message); }
+}

@@ -1,0 +1,8 @@
+class MyErr extends Error { message: string; url: string; }
+function f(): i32 throws Error {
+    const e = new MyErr("boom", "srv");
+    throw e;
+}
+function main(): void {
+    try { const r = f(); console.log(r); } catch (e: Error) { console.log(e.message); }
+}

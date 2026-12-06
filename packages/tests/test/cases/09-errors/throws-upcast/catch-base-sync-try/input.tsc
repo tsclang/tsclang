@@ -1,0 +1,8 @@
+class MyErr { message: string; code: i32; }
+function main(): void {
+    try {
+        throw new MyErr("boom", 7);
+    } catch (e: Error) {
+        console.log(e.message);
+    }
+}

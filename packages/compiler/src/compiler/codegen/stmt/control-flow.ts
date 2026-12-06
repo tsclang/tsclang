@@ -1,5 +1,5 @@
 import type { CodeGenContext } from '../../codegen.js';
-import type { Assign, Expression, SymbolInfo, Stmt, Switch, Block, New } from '@tsclang/ast';
+import type { Assign, Expression, SymbolInfo, Stmt, Switch, Block, New, TypeAnn } from '@tsclang/ast';
 import type { ThrowsCtx } from '../top-level/decorators.js';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { _CELLABLE, _collectArrowCaptures } from '../misc/nested-fns.js';
@@ -38,13 +38,45 @@ export function _errTypeName(t: string | { name?: string } | undefined): string 
     return _normErrName(typeof t === 'string' ? t : (t?.name ?? ''));
 }
 
-export function _wrapErrForCaller(ctx: CodeGenContext, throwsCtx: ThrowsCtx, errExpr: string, calleeSym: SymbolInfo | null) {
+// #356 p2: inheritance-aware coverage. Every throws class embeds TscError as
+// its leading `_base` member (top-level/class.ts forces `extends Error` on
+// the whole family), so a `throws Error` / `catch (e: Error)` site covers any
+// throws class via a `_base` slice. The reverse (a subclass site covering the
+// base) stays an error: the C payload has no fields to fill.
+export function _coversErrClass(ctx: CodeGenContext, site: string, errClass: string): boolean {
+    if (site === errClass) return true;
+    if (site !== 'TscError') return false;
+    return errClass !== 'TscError' && ctx.classes.get(errClass)?._isThrowsClass === true;
+}
+
+// Owned fields a `_base` upcast slice would drop on the floor. String fields
+// are released by hand; POD fields are plain values and just vanish; anything
+// else owning memory (Array_, Map_, value classes, `T *` Arc slots) makes the
+// upcast unsafe → null (the caller raises E415).
+export function _upcastReleases(ctx: CodeGenContext, errClass: string, varC: string): string[] | null {
+    const cls = ctx.classes.get(errClass);
+    const out: string[] = [];
+    for (const f of cls?.fields ?? []) {
+        const fname = typeof f === 'string' ? f : (f.name ?? f);
+        const ftype = (f as { typeAnn?: TypeAnn }).typeAnn ? ctx.resolveType((f as { typeAnn: TypeAnn }).typeAnn) : 'int32_t';
+        if (ftype === 'String') { out.push(`tsc_string_release(${varC}.${fname});`); continue; }
+        if (ftype === 'bool' || ftype === 'f32' || ftype === 'f64' || ftype === 'd32_t') continue;
+        if (/^(u?int(8|16|32|64)_t|size_t|ptrdiff_t|intptr_t|uintptr_t)$/.test(ftype)) continue;
+        return null; // owned composite — the slice would leak it
+    }
+    return out;
+}
+
+// #356 p2: the `x._base` upcast expression for a propagated callee error,
+// with the subclass's owned String fields released on the error path only
+// (the happy path zero-fills the error arm, and tsc_string_release on a NULL
+// string would still be a pointless read). `emit` receives each guard line.
+export function _wrapErrForCaller(ctx: CodeGenContext, throwsCtx: ThrowsCtx, errExpr: string, calleeSym: SymbolInfo | null, emit?: (s: string) => void) {
     // Throws-contract check (#355): a propagated error must be covered by the
     // caller's own throws list. Without this a foreign class used to fall
     // through as a raw struct copy — invalid C at best, a silently mistyped
-    // payload at worst. Coverage is by exact name for now; inheritance-aware
-    // coverage (a `throws Error` caller covering subclass callees) is a
-    // follow-up.
+    // payload at worst. #356 p2: coverage is inheritance-aware — `throws
+    // Error` covers subclass callees through a `_base` slice.
     const callerErrs = throwsCtx.throwsNames.map(_normErrName);
     const calleeErrs = (calleeSym?._resultErrTypes ?? []).map(_errTypeName).filter(Boolean);
     if (calleeErrs.length > 1) {
@@ -61,13 +93,35 @@ export function _wrapErrForCaller(ctx: CodeGenContext, throwsCtx: ThrowsCtx, err
     }
     const errType = calleeErrs[0];
     if (!errType) return errExpr;
-    if (!callerErrs.includes(errType)) {
+    const exact = callerErrs.includes(errType);
+    if (!exact && !callerErrs.some((site) => _coversErrClass(ctx, site, errType))) {
         throw ctx.errorCode('E415', null, { detail: `TypeError: call throws ${errType} which is not covered by the enclosing 'throws ${callerErrs.join(' | ')}': catch it with try/catch or declare a compatible throws` });
     }
-    if (throwsCtx.throwsNames.length <= 1) return errExpr;
-    const idx = throwsCtx.throwsNames.indexOf(errType);
-    if (idx === -1) return errExpr;
-    return `(_ErrUnion_${throwsCtx.errKey}){.tag = _Err_${errType}, ._${idx} = ${errExpr}}`;
+    if (exact) {
+        if (throwsCtx.throwsNames.length <= 1) return errExpr;
+        const idx = throwsCtx.throwsNames.indexOf(errType);
+        if (idx === -1) return errExpr;
+        return `(_ErrUnion_${throwsCtx.errKey}){.tag = _Err_${errType}, ._${idx} = ${errExpr}}`;
+    }
+    // Inheritance coverage: slice the leading `_base` off the subclass
+    // payload. The Result slot dies without a free on this path (the error
+    // moves into the caller's Result), so the dropped String fields must be
+    // released here; owned composite fields cannot be dropped at all.
+    if (errType !== 'TscError' && !ctx.classes.get(errType)?._isThrowsClass) {
+        throw ctx.errorCode('E415', null, { detail: `TypeError: call throws ${errType} which is not covered by the enclosing 'throws ${callerErrs.join(' | ')}': catch it with try/catch or declare a compatible throws` });
+    }
+    const rels = _upcastReleases(ctx, errType, errExpr);
+    if (rels === null) {
+        throw ctx.errorCode('E415', null, { detail: `TypeError: propagating '${errType}' into 'throws ${callerErrs.join(' | ')}' would drop its owned fields in the upcast to Error: repack the error or release them before propagating` });
+    }
+    if (rels.length > 0 && emit) {
+        for (const r of rels) emit(r);
+    }
+    const base = `${errExpr}._base`;
+    if (throwsCtx.throwsNames.length <= 1) return base;
+    const idx = throwsCtx.throwsNames.indexOf('TscError');
+    if (idx === -1) return base;
+    return `(_ErrUnion_${throwsCtx.errKey}){.tag = _Err_TscError, ._${idx} = ${base}}`;
 }
 
 // Emit `if (!_res.ok) { ... }` routing the stored error out of the current
@@ -87,12 +141,12 @@ export function _emitPropagateOnFail(ctx: CodeGenContext, sym: SymbolInfo, resNa
         // evaluated into resName above)
         ctx._emitArcLocalReleases(lines, I + '    ');
         ctx._emitFuncCleanup(lines, I + '    ');
-        p(`    _result = (${tc!.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc!, `${resName}.error`, sym)}};`);
+        p(`    _result = (${tc!.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc!, `${resName}.error`, sym, (s) => lines.push(I + '    ' + s))}};`);
         p(`    goto cleanup;`);
     } else if (tc) {
         ctx._emitArcLocalReleases(lines, I + '    ');
         ctx._emitFuncCleanup(lines, I + '    ');
-        p(`    return (${tc.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc, `${resName}.error`, sym)}};`);
+        p(`    return (${tc.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc, `${resName}.error`, sym, (s) => lines.push(I + '    ' + s))}};`);
     } else {
         const calleeName = callee.kind === 'Ident' ? callee.name : 'unknown';
         const errTypes = sym._resultErrTypes?.map((t: string | { name: string }) => typeof t === 'string' ? t : t?.name).join(' | ') ?? 'unknown';
@@ -163,15 +217,38 @@ export function _emitSyncTryThrow(
 ): void {
     const errClass = val.name === 'Error' ? 'TscError' : val.name;
     const arms = ctx._syncTryInfo!.arms;
-    const armIdx = arms.findIndex(
-        (a) => !a.typeAnn || a.typeAnn.name === errClass || (a.typeAnn.name === 'Error' && errClass === 'TscError'),
-    );
+    // #356 p2: a `catch (e: Error)` arm covers any throws class (its `_base`
+    // slice); a subclass arm never covers the base or a sibling.
+    const armIdx = arms.findIndex((a) => {
+        if (!a.typeAnn) return true;
+        return _coversErrClass(ctx, a.typeAnn.name === 'Error' ? 'TscError' : a.typeAnn.name, errClass);
+    });
     if (armIdx < 0) {
         throw ctx.errorCode('E415', val, { detail: `TypeError: thrown class '${val.name}' is not caught by any catch clause — add a matching arm or declare "throws" on the enclosing function` });
     }
     const arm = arms[armIdx];
     const { argCs, argTmps } = _throwNewArgsToC(ctx, val, errClass, lines, depth, p);
     const errCtor = errClass === 'TscError' ? `(TscError){ .message = ${argCs[0]} }` : `${errClass}_new(${argCs.join(', ')})`;
+    // Base-arm binding: the slot is TscError, the ctor builds a subclass —
+    // slice off `_base` and hand the slot the single ownership of the message
+    // (released at the arm end via msgOwned; String literals release as no-ops).
+    // A bare arm takes no payload — the whole struct is freed right below, so
+    // owned composite fields are fine there and only the binding path guards.
+    const armSite = arm.typeAnn ? (arm.typeAnn.name === 'Error' ? 'TscError' : arm.typeAnn.name) : null;
+    if (armSite === 'TscError' && errClass !== 'TscError' && arm.param) {
+        const upVar = `_up_${ctx.tempCount++}`;
+        const rels = _upcastReleases(ctx, errClass, upVar);
+        if (rels === null) {
+            throw ctx.errorCode('E415', val, { detail: `TypeError: '${errClass}' has owned composite fields — upcasting it to 'Error' in catch would leak them; catch '${errClass}' itself or drop the owned fields` });
+        }
+        p(`${errClass} ${upVar} = ${errCtor};`);
+        for (const t of argTmps) p(`tsc_string_release(${t});`);
+        for (const r of rels) p(r);
+        p(`${arm.varName} = ${upVar}._base;`);
+        arm.msgOwned = true;
+        p(`goto ${arm.label};`);
+        return;
+    }
     if (arm.param) {
         // The slot was declared ({0}) before the try body — assigning the
         // ctor value hands it exactly one owner: the arm frees it at the end
@@ -363,14 +440,28 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             } else if (ctx._usesGotoCleanup) {
               // #372: both paths below leave the function — live extraction
               // Arcs from an enclosing happy block die here (resName already
-              // holds the fully evaluated call result)
+              // holds the fully evaluated call result). The upcast releases
+              // are captured first: the emit callback fires while the wrapper
+              // expression is being built, so pushing them straight would
+              // land the lines before this if-guard (happy-path UB).
+              const rels: string[] = [];
+              const wrapped = ctx._wrapErrForCaller(tc!, `${resName}.error`, sym, (s) => rels.push(s));
               ctx._emitArcLocalReleases(lines, I);
               ctx._emitFuncCleanup(lines, I);
-              p(`if (!${resName}.ok) { _result = (${tc!.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc!, `${resName}.error`, sym)}}; goto cleanup; }`);
+              p(`if (!${resName}.ok) {`);
+              for (const r of rels) p(`    ${r}`);
+              p(`    _result = (${tc!.resultType}){.ok = false, .error = ${wrapped}};`);
+              p(`    goto cleanup;`);
+              p(`}`);
             } else {
+              const rels: string[] = [];
+              const wrapped = ctx._wrapErrForCaller(tc, `${resName}.error`, sym, (s) => rels.push(s));
               ctx._emitArcLocalReleases(lines, I);
               ctx._emitFuncCleanup(lines, I);
-              p(`if (!${resName}.ok) { return (${tc.resultType}){.ok = false, .error = ${ctx._wrapErrForCaller(tc, `${resName}.error`, sym)}}; }`);
+              p(`if (!${resName}.ok) {`);
+              for (const r of rels) p(`    ${r}`);
+              p(`    return (${tc.resultType}){.ok = false, .error = ${wrapped}};`);
+              p(`}`);
             }
             if (sym._resultIsVoid) {
               if (ctx._usesGotoCleanup) {
@@ -1525,8 +1616,10 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             // function's `throws` declaration. A foreign class used to fall
             // through into the Result union unchecked — invalid C at best,
             // a silent type confusion at worst (#355 item 6; mirrors the
-            // async throw-slot contract).
-            if (!tc.throwsNames.includes(errClass)) {
+            // async throw-slot contract). #356 p2: coverage is
+            // inheritance-aware — `throws Error` covers subclass throws
+            // classes through a `_base` slice.
+            if (!tc.throwsNames.some((site) => _coversErrClass(ctx, site, errClass))) {
               throw ctx.errorCode('E415', val, { detail: `TypeError: thrown class '${val.name}' is not covered by 'throws ${tc.throwsNames.join(' | ')}'` });
             }
             // #356/#371: arity checks, _arg_N materialization of fresh heap
@@ -1535,6 +1628,46 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             const { argCs, argTmps } = _throwNewArgsToC(ctx, val, errClass, lines, depth, p);
             const hasMsgTmp = argTmps.length > 0;
             const errCtor = errClass === 'TscError' ? `(TscError){ .message = ${argCs[0]} }` : `${errClass}_new(${argCs.join(', ')})`;
+            // #356 p2: inheritance coverage — the payload enters the Result
+            // as its TscError `_base` slice. The ctor hands the temp a fresh
+            // owner, so the subclass's dropped String fields are released by
+            // hand; owned composite fields cannot be dropped at all.
+            const upcast = errClass !== 'TscError' && !tc.throwsNames.includes(errClass) && tc.throwsNames.includes('TscError');
+            if (upcast) {
+              const upVar = `_up_${ctx.tempCount++}`;
+              const rels = _upcastReleases(ctx, errClass, upVar);
+              if (rels === null) {
+                throw ctx.errorCode('E415', val, { detail: `TypeError: throwing '${val.name}' into 'throws ${tc.throwsNames.join(' | ')}' would drop its owned fields in the upcast to Error: repack the error or release them before throwing` });
+              }
+              p(`${errClass} ${upVar} = ${errCtor};`);
+              for (const t of argTmps) p(`tsc_string_release(${t});`);
+              for (const r of rels) p(r);
+              ctx._emitLiveSlotFrees(lines, I);
+              ctx._emitArcLocalReleases(lines, I);
+              ctx._emitFuncCleanup(lines, I);
+              const payload = `${upVar}._base`;
+              if (tc.throwsNames.length === 1) {
+                if (ctx._usesGotoCleanup) {
+                  p(`_result = (${tc.resultType}){.ok = false, .error = ${payload}};`);
+                  p(`goto cleanup;`);
+                } else {
+                  p(`return (${tc.resultType}){.ok = false, .error = ${payload}};`);
+                }
+              } else {
+                const idx = tc.throwsNames.indexOf('TscError');
+                const errUnionName = `_ErrUnion_${tc.errKey}`;
+                p(`${errUnionName} _err = {.tag = _Err_TscError, ._${idx} = ${payload}};`);
+                if (ctx._usesGotoCleanup) {
+                  ctx._emitFuncCleanup(lines, I);
+                  p(`_result = (${tc.resultType}){.ok = false, .error = _err};`);
+                  p(`goto cleanup;`);
+                } else {
+                  ctx._emitFuncCleanup(lines, I);
+                  p(`return (${tc.resultType}){.ok = false, .error = _err};`);
+                }
+              }
+              break;
+            }
             // Materialize the new error into a temp when live Result slots
             // are around: the ctor args may borrow from the caught error
             // being displaced, so the slot release must come after the ctor
@@ -1597,8 +1730,12 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           } else {
             // Throwing an owned local moves its payload into the Result —
             // suppress the scope cleanup of that variable, or the free after
-            // the move would release the transferred ownership (#354)
-            if (val?.kind === 'Ident' && ctx._hasCleanupFor(val.name)) {
+            // the move would release the transferred ownership (#354).
+            // #356 p2: remember ownership before suppressing it — an upcast
+            // slice must release the dropped extras only when this site
+            // actually owned them (aliases keep the slot-leak semantics).
+            const wasOwnedLocal = val?.kind === 'Ident' && ctx._hasCleanupFor(val.name);
+            if (wasOwnedLocal) {
               ctx._suppressCleanupFor(val.name);
               ctx._markPoolVarMoved(val);
             }
@@ -1623,18 +1760,81 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             // (#354 alias tracking is a later phase; the conservative
             // slot-leak semantics for re-throws stay unchanged).
             const isBorrow = val?.kind === 'Member' || val?.kind === 'Index';
-            if (tc.throwsNames.length > 1) {
+            // #356 p2: what actually flies out vs what the contract site
+            // declares — an exact match keeps the historical emission, a
+            // covered subclass enters as its `_base` slice. inferType speaks
+            // source names, so normalize Error → TscError before comparing
+            // with the (already normalized) throwsNames.
+            const actualC = (() => { const r = ctx.inferType(val!) || 'TscError'; return r === 'Error' ? 'TscError' : r; })();
+            const upcastSite = tc.throwsNames.length === 1 ? tc.throwsNames[0] : null;
+            const isUpcast = actualC !== 'TscError' && !tc.throwsNames.includes(actualC) && (
+              (upcastSite !== null && _coversErrClass(ctx, upcastSite, actualC))
+              || (upcastSite === null && tc.throwsNames.includes('TscError') && _coversErrClass(ctx, 'TscError', actualC))
+            );
+            if (!isUpcast && !tc.throwsNames.some((site) => actualC === 'TscError' ? site === 'TscError' : _coversErrClass(ctx, site, actualC))) {
+              throw ctx.errorCode('E415', val, { detail: `TypeError: thrown class '${actualC === 'TscError' ? 'Error' : actualC}' is not covered by 'throws ${tc.throwsNames.join(' | ')}'` });
+            }
+            if (isUpcast) {
+              // Upcast payload: a borrow retains an independent message and
+              // leaves the extras with the owner; a moved value (owned local
+              // with suppressed cleanup, or a fresh expr) releases the dropped
+              // String extras by hand — owned composite fields are E415.
+              let payload: string;
+              if (isBorrow) {
+                const upVar = `_up_${ctx.tempCount++}`;
+                p(`TscError ${upVar} = ${errC}._base;`);
+                p(`tsc_string_retain(${upVar}.message);`);
+                ctx._emitLiveSlotFrees(lines, I);
+                ctx._emitArcLocalReleases(lines, I);
+                payload = upVar;
+              } else if (wasOwnedLocal || val?.kind !== 'Ident') {
+                const upVar = `_up_${ctx.tempCount++}`;
+                const rels = _upcastReleases(ctx, actualC, upVar);
+                if (rels === null) {
+                  throw ctx.errorCode('E415', val, { detail: `TypeError: throwing '${actualC}' into 'throws ${tc.throwsNames.join(' | ')}' would drop its owned fields in the upcast to Error: repack the error or release them before throwing` });
+                }
+                p(`${actualC} ${upVar} = ${errC};`);
+                for (const r of rels) p(r);
+                payload = `${upVar}._base`;
+              } else {
+                // Alias of a live slot: the message moves with the slice, the
+                // extras stay with the slot (conservative slot-leak re-throw).
+                payload = `${errC}._base`;
+              }
+              if (tc.throwsNames.length === 1) {
+                ctx._emitFuncCleanup(lines, I);
+                if (ctx._usesGotoCleanup) {
+                  p(`_result = (${tc.resultType}){.ok = false, .error = ${payload}};`);
+                  p(`goto cleanup;`);
+                } else {
+                  p(`return (${tc.resultType}){.ok = false, .error = ${payload}};`);
+                }
+              } else {
+                const errVar = `_thrown_${ctx.tempCount++}`;
+                const errUnionName = `_ErrUnion_${tc.errKey}`;
+                p(`${errUnionName} ${errVar} = {.tag = _Err_TscError, ._${tc.throwsNames.indexOf('TscError')} = ${payload}};`);
+                ctx._emitFuncCleanup(lines, I);
+                if (ctx._usesGotoCleanup) {
+                  p(`_result = (${tc.resultType}){.ok = false, .error = ${errVar}};`);
+                  p(`goto cleanup;`);
+                } else {
+                  p(`return (${tc.resultType}){.ok = false, .error = ${errVar}};`);
+                }
+              }
+            } else if (tc.throwsNames.length > 1) {
               const errVar = `_thrown_${ctx.tempCount++}`;
-              const errClassC = ctx.inferType(val!) || 'TscError';
-              const errSrcName = errClassC === 'TscError' ? 'Error' : errClassC;
-              const idx = tc.throwsNames.indexOf(errSrcName);
+              // Both sides normalized: throwsNames at construction, actualC above.
+              const idx = tc.throwsNames.indexOf(actualC);
               if (idx < 0) {
-                throw ctx.errorCode('E415', val, { detail: `TypeError: thrown class '${errSrcName}' is not covered by 'throws ${tc.throwsNames.join(' | ')}'` });
+                throw ctx.errorCode('E415', val, { detail: `TypeError: thrown class '${actualC === 'TscError' ? 'Error' : actualC}' is not covered by 'throws ${tc.throwsNames.join(' | ')}'` });
               }
               const errUnionName = `_ErrUnion_${tc.errKey}`;
-              p(`${errUnionName} ${errVar} = {.tag = _Err_${errSrcName}, ._${idx} = ${errC}};`);
+              p(`${errUnionName} ${errVar} = {.tag = _Err_${actualC}, ._${idx} = ${errC}};`);
               if (isBorrow) {
-                p(`tsc_string_retain(${errVar}._${idx}${tc.throwsNames[idx] === 'Error' ? '.message' : '._base.message'});`);
+                // The payload's own class decides the message path — a plain
+                // TscError has no `_base` (the old throwsNames[idx] probe
+                // always missed the normalized 'TscError' entry).
+                p(`tsc_string_retain(${errVar}._${idx}${actualC === 'TscError' ? '.message' : '._base.message'});`);
                 ctx._emitLiveSlotFrees(lines, I);
                 ctx._emitArcLocalReleases(lines, I);
               }
@@ -1647,9 +1847,8 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
               }
             } else if (isBorrow) {
               const errVar = `_thrown_${ctx.tempCount++}`;
-              const errClassC = tc.throwsNames[0] === 'Error' ? 'TscError' : tc.throwsNames[0];
-              p(`${errClassC} ${errVar} = ${errC};`);
-              p(`tsc_string_retain(${errVar}${errClassC === 'TscError' ? '.message' : '._base.message'});`);
+              p(`${upcastSite} ${errVar} = ${errC};`);
+              p(`tsc_string_retain(${errVar}${upcastSite === 'TscError' ? '.message' : '._base.message'});`);
               ctx._emitLiveSlotFrees(lines, I);
               ctx._emitArcLocalReleases(lines, I);
               ctx._emitFuncCleanup(lines, I);
@@ -1815,9 +2014,15 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
                 // error (the old flow dropped it into an unrelated stmt).
                 ctx._flushPostStmtCleanups(lines);
                 for (const c of catches) {
-                  if (!c.typeAnn || (c.typeAnn?.kind === 'TypeRef' && c.typeAnn.name === errClass) || (errClass === 'TscError' && c.typeAnn?.kind === 'TypeRef' && c.typeAnn.name === 'Error')) {
+                  const cSite = c.typeAnn?.kind === 'TypeRef' ? (c.typeAnn.name === 'Error' ? 'TscError' : c.typeAnn.name) : null;
+                  // #356 p2: `catch (e: Error)` covers any throws class; the
+                  // temp _err_N owns the whole struct and frees it after the
+                  // arms, so the `_base` slice the arm sees is a plain borrow.
+                  const matches = !c.typeAnn || _coversErrClass(ctx, cSite!, errClass);
+                  if (matches) {
+                    const upcast = cSite === 'TscError' && errClass !== 'TscError';
                     ctx.pushScope();
-                    ctx.define(c.param!, { ctype: errClass, _alias: errVarName });
+                    ctx.define(c.param!, { ctype: upcast ? 'TscError' : errClass, _alias: upcast ? `${errVarName}._base` : errVarName });
                     ctx.visitBlock(c.body, lines, depth);
                     ctx.popScope();
                   }
@@ -1884,6 +2089,7 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
                 ctype: armType,
                 typeAnn: c.typeAnn?.kind === 'TypeRef' ? c.typeAnn : null,
                 param: c.param ?? null,
+                msgOwned: false,
               };
             });
             for (const a of arms) p(`${a.ctype} ${a.varName} = {0};`);
@@ -1912,6 +2118,10 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
                 ctx._ensureClassFree(a.ctype);
                 const freeFn = ctx.classes.get(a.ctype)?._classFreeFn;
                 if (freeFn) p(`${freeFn}(&${a.varName});`);
+              } else if (a.param && a.msgOwned) {
+                // #356 p2: an upcast slice moved the ctor-retained message
+                // into this TscError slot — release it (literals no-op).
+                p(`tsc_string_release(${a.varName}.message);`);
               }
               p(`goto ${endLabel};`);
             }

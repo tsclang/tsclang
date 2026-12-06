@@ -1,0 +1,3 @@
+class A { message: string; }
+class B { message: string; }
+function f(): i32 throws A { throw new B("x"); }

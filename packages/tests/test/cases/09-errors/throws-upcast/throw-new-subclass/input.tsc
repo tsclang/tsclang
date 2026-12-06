@@ -1,0 +1,5 @@
+class MyErr { message: string; }
+function outer(): i32 throws Error { throw new MyErr("boom"); }
+function main(): void {
+    try { const r = outer(); console.log(r); } catch (e: Error) { console.log(e.message); }
+}

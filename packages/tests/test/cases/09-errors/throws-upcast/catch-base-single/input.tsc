@@ -1,0 +1,5 @@
+class MyErr { url: string; code: i32; }
+function inner(): i32 throws MyErr { throw new MyErr("boom", 7); }
+function main(): void {
+    try { const r = inner(); console.log(r); } catch (e: Error) { console.log(e.message); }
+}

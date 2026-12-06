@@ -743,7 +743,7 @@ class Context {
   // into the matching slot and jumps to the arm (static dispatch — the class
   // is known at the throw site).
   _syncTryInfo!: {
-    arms: { label: string; varName: string; ctype: string; typeAnn: TypeRef | null; param: string | null }[];
+    arms: { label: string; varName: string; ctype: string; typeAnn: TypeRef | null; param: string | null; msgOwned?: boolean }[];
     endLabel: string;
   } | null;
   _inUnsafe!: boolean;
@@ -2101,7 +2101,7 @@ class Context {
   _visitVarDecl(node: VarDecl, lines: string[], depth: number) { return stmtSubFns._visitVarDecl(this, node, lines, depth); }
   _visitVarDestruct(node: Parameters<typeof stmtSubFns._visitVarDestruct>[1], lines: string[], depth: number) { return stmtSubFns._visitVarDestruct(this, node, lines, depth); }
   _emitRetainIfNeeded(valC: string, valNode: Expression, p: (s: string) => void) { return stmtSubFns._emitRetainIfNeeded(this, valC, valNode, p); }
-  _wrapErrForCaller(throwsCtx: Parameters<typeof stmtSubFns._wrapErrForCaller>[1], errExpr: string, calleeSym: SymbolInfo | null) { return stmtSubFns._wrapErrForCaller(this, throwsCtx, errExpr, calleeSym); }
+  _wrapErrForCaller(throwsCtx: Parameters<typeof stmtSubFns._wrapErrForCaller>[1], errExpr: string, calleeSym: SymbolInfo | null, emit?: (s: string) => void) { return stmtSubFns._wrapErrForCaller(this, throwsCtx, errExpr, calleeSym, emit); }
   _visitControlFlow(node: Stmt, lines: string[], depth: number) { return stmtSubFns._visitControlFlow(this, node, lines, depth); }
   _validateSwitchFallthrough(node: Switch) { return stmtSubFns._validateSwitchFallthrough(this, node); }
   _isSimpleCType(ct: string) { return stmtSubFns._isSimpleCType(this, ct); }

@@ -1,0 +1,11 @@
+class HttpErr extends Error { message: string; status: i32; }
+class NetErr extends Error { url: string; }
+function main(): void {
+    try {
+        const c: i32 = 1;
+        if (c == 0) throw new HttpErr("bad", 404);
+        throw new NetErr("http://x");
+    } catch (e: Error) {
+        console.log(e.message);
+    }
+}

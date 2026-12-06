@@ -1,0 +1,2 @@
+TypeError: 'Big' has owned composite fields — upcasting it to 'Error' in catch would leak them; catch 'Big' itself or drop the owned fields
+error[E415]

@@ -71,6 +71,9 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
           throw ctx.errorCode('E022', node, { name: node.name });
         }
         if (sym?._cAlias) return sym._cAlias;
+        // Catch-arm bindings alias the payload slot (or its `_base` slice) —
+        // a bare use must name the storage, not the source-level parameter.
+        if (sym?._alias) return sym._alias;
         if (sym?.funcName && !sym.funcPtr) return sym.funcName;
         // Async/generator self context: inlined consts → literal, promoted vars → self->name
         if (ctx._selfCtx) {
@@ -1063,12 +1066,25 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
         const resName = `_res_${ctx.tempCount++}`;
         const callC = ctx.exprToC(innerExpr!, lines, depth);
         lines.push(`${I}${calleeSym._resultType} ${resName} = ${callC};`);
-        const _wrappedErr = ctx._wrapErrForCaller(throwsData, `${resName}.error`, calleeSym);
+        // Upcast releases are captured, not pushed: the emit callback fires
+        // while the wrapper expression is built, so pushing straight would
+        // print a separate guard line before this block's own guard.
+        const rels: string[] = [];
+        const _wrappedErr = ctx._wrapErrForCaller(throwsData, `${resName}.error`, calleeSym, (s) => rels.push(s));
         if (ctx._usesGotoCleanup) {
-          lines.push(`${I}if (!${resName}.ok) { _result = (${throwsData.resultType}){.ok = false, .error = ${_wrappedErr}}; goto cleanup; }`);
-        } else if (ctx._hasPendingCleanups()) {
+          if (rels.length === 0) {
+            lines.push(`${I}if (!${resName}.ok) { _result = (${throwsData.resultType}){.ok = false, .error = ${_wrappedErr}}; goto cleanup; }`);
+          } else {
+            lines.push(`${I}if (!${resName}.ok) {`);
+            for (const r of rels) lines.push(`${I}    ${r}`);
+            lines.push(`${I}    _result = (${throwsData.resultType}){.ok = false, .error = ${_wrappedErr}};`);
+            lines.push(`${I}    goto cleanup;`);
+            lines.push(`${I}}`);
+          }
+        } else if (ctx._hasPendingCleanups() || rels.length > 0) {
           lines.push(`${I}if (!${resName}.ok) {`);
-          ctx._emitFuncCleanup(lines, I + ' '.repeat(ctx.indent));
+          for (const r of rels) lines.push(`${I}    ${r}`);
+          if (ctx._hasPendingCleanups()) ctx._emitFuncCleanup(lines, I + ' '.repeat(ctx.indent));
           lines.push(`${I}    return (${throwsData.resultType}){.ok = false, .error = ${_wrappedErr}};`);
           lines.push(`${I}}`);
         } else {

@@ -1,0 +1,13 @@
+class ErrA extends Error { message: string; tag: i32; }
+class MyErr extends Error { message: string; url: string; }
+function inner(): i32 throws ErrA | MyErr { throw new MyErr("http://x"); }
+function main(): void {
+    try {
+        const r = inner();
+        console.log(r);
+    } catch (e: ErrA) {
+        console.log(e.tag);
+    } catch (e: Error) {
+        console.log(e.message);
+    }
+}

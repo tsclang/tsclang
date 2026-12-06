@@ -1,0 +1,12 @@
+class MyErr extends Error { message: string; url: string; }
+function inner(): i32 throws MyErr { throw new MyErr("boom", "srv"); }
+function f(): i32 throws Error {
+    try {
+        return inner();
+    } catch (er: MyErr) {
+        throw er;
+    }
+}
+function main(): void {
+    try { const r = f(); console.log(r); } catch (e: Error) { console.log(e.message); }
+}

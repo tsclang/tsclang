@@ -284,8 +284,12 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
         ctx.popScope();
         p('}');
       }
-      const wrapped0 = ctx._wrapErrForCaller(tc0, `${resName}.error`, calleeSym);
+      // Upcast releases are captured first — pushing them from inside the
+      // wrapper would print a stray guard line before this block's own guard.
+      const rels0: string[] = [];
+      const wrapped0 = ctx._wrapErrForCaller(tc0, `${resName}.error`, calleeSym, (s) => rels0.push(s));
       p(`if (!${resName}.ok) {`);
+      for (const r of rels0) p(`    ${r}`);
       ctx._emitFuncCleanup(lines, I + '    ');
       if (ctx._usesGotoCleanup) {
         p(`    _result = (${tc0.resultType}){.ok = false, .error = ${wrapped0}};`);
@@ -428,13 +432,27 @@ export function _emitCatchBodies(ctx: CodeGenContext, catches: CatchClause[], re
 
     // Throws-contract check (#355): every catch clause must name a class the
     // try actually throws — an unknown class used to emit a bind into an
-    // undeclared (or mistyped) C variable silently.
+    // undeclared (or mistyped) C variable silently. #356 p2: `catch (e:
+    // Error)` is inheritance-aware — it matches any throws class the callee
+    // throws (every one embeds TscError as `_base`); the payload binds as a
+    // borrow of the `_base` slice.
     const validateCatchClass = (c: CatchClause, errClassRaw: string): string => {
         const errClass = errClassRaw === 'Error' ? 'TscError' : errClassRaw;
-        if (errClass !== 'void' && calleeErrs.length > 0 && !calleeErrs.includes(errClass)) {
+        if (errClass !== 'void' && errClass !== 'TscError' && calleeErrs.length > 0 && !calleeErrs.includes(errClass)) {
             throw ctx.errorCode('E415', c, { detail: `TypeError: catch clause type '${errClassRaw}' does not match the error thrown here (throws ${calleeErrs.join(' | ')})` });
         }
         return errClass;
+    };
+    // #356 p2: a `catch (e: Error)` arm binds the TscError `_base` slice of
+    // whichever class the callee actually threw — the ternary picks the arm
+    // payload by tag for union callees (single-class callees have no tag).
+    const baseBindExpr = (): string => {
+        if (!isUnion) return `${resName}.error._base`;
+        const errs = calleeErrs;
+        const arm = (i: number) => `${resName}.error._${i}${errs[i] === 'TscError' ? '' : '._base'}`;
+        return errs.slice(0, -1)
+            .map((e: string, i: number) => `${resName}.error.tag == _Err_${e} ? ${arm(i)} : `)
+            .join('') + arm(errs.length - 1);
     };
 
     if (catches.length === 0) return;
@@ -473,9 +491,13 @@ export function _emitCatchBodies(ctx: CodeGenContext, catches: CatchClause[], re
       } else {
         const errClassRaw = (c.typeAnn?.kind === 'TypeRef' ? c.typeAnn.name : null) ?? 'void';
         const errClass = validateCatchClass(c, errClassRaw);
-        const errExpr = isUnion
-          ? `${resName}.error._${calleeErrs.indexOf(errClass)}`
-          : `${resName}.error`;
+        // #356 p2: `catch (e: Error)` binds the `_base` slice of whatever the
+        // callee threw (no-op when Error itself is in the throws list).
+        const isBaseArm = errClass === 'TscError' && calleeErrs.length > 0 && !calleeErrs.includes('TscError');
+        const errExpr = isBaseArm ? baseBindExpr()
+          : isUnion
+            ? `${resName}.error._${calleeErrs.indexOf(errClass)}`
+            : `${resName}.error`;
         const bodyStr = JSON.stringify(c.body);
         const paramUsed = bodyStr.includes(`"name":"${c.param}"`);
         if (paramUsed) {
@@ -489,21 +511,30 @@ export function _emitCatchBodies(ctx: CodeGenContext, catches: CatchClause[], re
         ctx.popScope();
       }
     } else {
-      // Multiple catch clauses → union tag dispatch (if/else if chain)
+      // Multiple catch clauses → union tag dispatch (if/else if chain).
+      // #356 p2: a `catch (e: Error)` arm is the base-class fallback — it
+      // binds the `_base` slice and closes the chain as a plain `else`; any
+      // clause after it is dead per TS catch ordering and is skipped.
+      let deadAfterBase = false;
       for (let i = 0; i < catches.length; i++) {
         const c = catches[i];
         const errClassRaw = (c.typeAnn?.kind === 'TypeRef' ? c.typeAnn.name : null) ?? 'void';
         const errClass = validateCatchClass(c, errClassRaw);
+        const isBaseArm = errClass === 'TscError' && calleeErrs.length > 0 && !calleeErrs.includes('TscError');
+        if (deadAfterBase) continue; // unreachable after the base-class arm
+        if (isBaseArm) deadAfterBase = true;
         // Arm payload index = position of the class in the throws union, NOT
         // the catch-clause position: a reversed catch order used to bind
         // `error._0` as ErrB — invalid C ("invalid initializer") (#355).
         const armIdx = calleeErrs.length > 0 ? calleeErrs.indexOf(errClass) : i;
         if (i === 0) {
-          lines.push(`${I}if (${resName}.error.tag == _Err_${errClass}) {`);
+          lines.push(`${I}if (${isBaseArm ? '1' : `${resName}.error.tag == _Err_${errClass}`}) {`);
+        } else if (isBaseArm) {
+          lines.push(`${I}} else {`);
         } else {
           lines.push(`${I}} else if (${resName}.error.tag == _Err_${errClass}) {`);
         }
-        const errExpr = isUnion ? `${resName}.error._${armIdx}` : `${resName}.error`;
+        const errExpr = isBaseArm ? baseBindExpr() : (isUnion ? `${resName}.error._${armIdx}` : `${resName}.error`);
         const bodyStr = JSON.stringify(c.body);
         const paramUsed = bodyStr.includes(`"name":"${c.param}"`);
         if (paramUsed) {
@@ -556,13 +587,18 @@ export function emitPropagateVarDecl(ctx: CodeGenContext, node: VarDecl, lines: 
     p(`${resultType} ${resName} = ${callC};`);
 
     if (ctx._throwsCtx) {
-        const _wrappedErr = ctx._wrapErrForCaller(ctx._throwsCtx, `${resName}.error`, calleeSym);
+        // Capture the upcast releases first — the emit callback fires while
+        // the wrapper expression is built, so pushing straight would land
+        // them before the guard line below (happy-path UB).
+        const rels: string[] = [];
+        const _wrappedErr = ctx._wrapErrForCaller(ctx._throwsCtx, `${resName}.error`, calleeSym, (s) => rels.push(s));
         if (ctx._usesGotoCleanup) {
         // #372: a live extraction Arc from an enclosing happy block must be
         // released on the propagate path — force the block form for it too
-        const _hasBlock = ctx._hasPendingCleanups() || ctx._arcLocalStack.length > 0;
+        const _hasBlock = ctx._hasPendingCleanups() || ctx._arcLocalStack.length > 0 || rels.length > 0;
         if (_hasBlock) {
             p(`if (!${resName}.ok) {`);
+            for (const r of rels) p(`    ${r}`);
             ctx._emitArcLocalReleases(lines, I + ' '.repeat(ctx.indent));
             ctx._emitFuncCleanup(lines, I + ' '.repeat(ctx.indent));
             p(`    _result = (${ctx._throwsCtx.resultType}){.ok = false, .error = ${_wrappedErr}};`);
@@ -571,8 +607,9 @@ export function emitPropagateVarDecl(ctx: CodeGenContext, node: VarDecl, lines: 
         } else {
             p(`if (!${resName}.ok) { _result = (${ctx._throwsCtx.resultType}){.ok = false, .error = ${_wrappedErr}}; goto cleanup; }`);
         }
-      } else if (ctx._hasPendingCleanups() || ctx._arcLocalStack.length > 0) {
+      } else if (ctx._hasPendingCleanups() || ctx._arcLocalStack.length > 0 || rels.length > 0) {
         p(`if (!${resName}.ok) {`);
+        for (const r of rels) p(`    ${r}`);
         ctx._emitArcLocalReleases(lines, I + ' '.repeat(ctx.indent));
         ctx._emitFuncCleanup(lines, I + ' '.repeat(ctx.indent));
         p(`    return (${ctx._throwsCtx.resultType}){.ok = false, .error = ${_wrappedErr}};`);

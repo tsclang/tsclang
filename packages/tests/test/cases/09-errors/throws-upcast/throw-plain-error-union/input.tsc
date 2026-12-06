@@ -1,0 +1,7 @@
+class FileError { message: string; }
+function fetch(): string throws FileError | Error { throw new Error("timeout"); }
+function g(): string throws FileError | Error { const e = new Error("boom"); throw e; }
+function main(): void {
+    try { const s = fetch(); console.log(s); } catch (e: Error) { console.log(e.message); }
+    try { const s = g(); console.log(s); } catch (e: Error) { console.log(e.message); }
+}
