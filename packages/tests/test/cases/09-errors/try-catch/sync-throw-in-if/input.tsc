@@ -1,0 +1,11 @@
+class ErrA { message: string; }
+
+function main(): void {
+    let n: i32 = 0;
+    try {
+        if (n === 0) throw new ErrA("null");
+        console.log("no");
+    } catch (e: ErrA) {
+        console.log(e.message);
+    }
+}

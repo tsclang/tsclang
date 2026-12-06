@@ -1,0 +1,17 @@
+class ErrA { message: string; }
+
+function step(n: i32): void {
+    try {
+        if (n === 0) throw new ErrA("zero");
+        console.log("ok");
+    } catch (e: ErrA) {
+        console.log(e.message);
+    } finally {
+        console.log("fin");
+    }
+}
+
+function main(): void {
+    step(1);
+    step(0);
+}

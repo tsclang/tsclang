@@ -1,0 +1,10 @@
+class HttpError { message: string; code: i32; }
+function fail(): void throws HttpError {
+    throw new HttpError("not found");
+}
+try {
+    fail();
+} catch (e: HttpError) {
+    console.log(e.message);
+    console.log(e.code.toString());
+}

@@ -1,0 +1,7 @@
+function main(): void {
+    try {
+        throw new Error("oops");
+    } catch (e: Error) {
+        console.log(e.message);
+    }
+}

@@ -3,6 +3,7 @@ import type { ClassDecl, Method, Field, Decorator, TypeRef, MethodSig, TypeAnn }
 import type { ClassDecField, ClassDecInit, DecoratorFn } from './decorators.js';
 // class.ts
 import { DEFAULT_TARGET } from '@tsclang/shared';
+import { _warnedFieldInits } from '../misc/new-expr.js';
 
 function _implName(iface: TypeRef | string): string {
     return typeof iface === 'string' ? iface : iface.name;
@@ -118,6 +119,23 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
     // invalid C (`X` has no member `message` — it is `_base.message`).
     const isThrowsClass = !!throwsInfo || superClass === 'Error';
     const ctor = methods.find((m) => m.name === 'constructor');
+
+    // #356: synthesized ctor parameters of a ctor-less throws class — every
+    // declared field without an initializer becomes a parameter in declaration
+    // order; the message slot leads when the class carries one (declared as a
+    // `message` field or inherited through `extends Error`). Fields with
+    // defaults keep their default; the `stack` field is system-managed
+    // (tsc_capture_stack) and never a parameter.
+    const _synthCtorParams: { name: string; ctype: string }[] = [];
+    if (isThrowsClass && !ctor) {
+      if (throwsInfo?.hasMessage || superClass === 'Error') {
+        _synthCtorParams.push({ name: 'msg', ctype: 'String' });
+      }
+      for (const f of allFields_) {
+        if (f.name === 'message' || f.name === 'stack' || f.init) continue;
+        _synthCtorParams.push({ name: f.name as string, ctype: f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t' });
+      }
+    }
 
     // For throws classes: replace 'message' field with TscError _base
     let fields = allFields_;
@@ -268,16 +286,43 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
       const _needsSynthNew = throwsInfo?.needsNew || !!ctx._ctorCallClasses?.has(name);
       if (isThrowsClass && _needsSynthNew && !ctor) {
         const hasStack = throwsInfo?.hasStack ?? false;
-        let newBody = `${cname} s = {0}; s._base.message = msg; tsc_string_retain(s._base.message);`;
+        // #356: the synthesized ctor takes every parameterless field — not
+        // just the message. String params are borrows the ctor retains into
+        // the owned slots (same contract as the old single-message form).
+        let newBody = `${cname} s = {0};`;
+        if (throwsInfo?.hasMessage || superClass === 'Error') {
+          newBody += ` s._base.message = msg; tsc_string_retain(s._base.message);`;
+        }
+        for (const f of allFields_) {
+          if (f.name === 'message' || f.name === 'stack') continue;
+          const ftype = f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t';
+          if (f.init) {
+            // Field default applies at construction (TS semantics): literal
+            // inits inline; a heap string default gets the transient warning
+            if (ftype === 'String' && ctx._isHeapStringInit(f.init) && !_warnedFieldInits.has(f.init)) {
+              _warnedFieldInits.add(f.init);
+              ctx._warnTransientStringStore(f.init, typeof f.name === 'string' ? f.name : 'field');
+            }
+            newBody += ` s.${f.name} = ${ctx.exprToC(f.init, [], 0)};`;
+          } else {
+            newBody += ` s.${f.name} = ${f.name};`;
+            if (ftype === 'String') newBody += ` tsc_string_retain(s.${f.name});`;
+          }
+        }
         if (hasStack) newBody += ` s.stack = tsc_capture_stack();`;
         newBody += ` return s;`;
+        const _paramList = _synthCtorParams.map((pp) => `${pp.ctype === 'String *' ? 'String *' : pp.ctype} ${pp.name}`).join(', ');
         // #375: keep the synthesized _new inside the struct's deferred block
-        // — it references the struct type, so it must travel with it when
-        // the block is reordered along value deps.
+        // — it references the struct type, so it must travel with it when the
+        // block is reordered along value deps.
         const _blk = ctx._classDefBlocks.get(cname)!;
-        _blk.push(`static ${cname} ${cname}_new(String msg) { ${newBody} }`);
+        _blk.push(`static ${cname} ${cname}_new(${_paramList}) { ${newBody} }`);
         _blk.push('');  // blank after _new, before Result typedef
         ctx._lastAddedToTypedefs = false;  // next addTop('') won't be swallowed
+        // Publish the signature for call-site arity checks (throw emission,
+        // newToC): only valid once the _new above is actually emitted
+        const _entry = ctx.classes.get(cname);
+        if (_entry) _entry._synthCtorParams = _synthCtorParams;
       } else {
         ctx.addTop('');  // blank after struct (no _new)
       }

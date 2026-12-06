@@ -1,8 +1,9 @@
 import type { CodeGenContext } from '../../codegen.js';
-import type { Assign, Expression, SymbolInfo, Stmt, Switch, Block } from '@tsclang/ast';
+import type { Assign, Expression, SymbolInfo, Stmt, Switch, Block, New } from '@tsclang/ast';
 import type { ThrowsCtx } from '../top-level/decorators.js';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { _CELLABLE, _collectArrowCaptures } from '../misc/nested-fns.js';
+import { _zeroForCType } from '../misc/new-expr.js';
 import { _emitAsyncThrowStmt } from '../async/async-stmt.js';
 export function _emitRetainIfNeeded(ctx: CodeGenContext, valC: string, valNode: Expression, p: (s: string) => void) {
     if (valNode.kind === 'Ident') {
@@ -98,6 +99,95 @@ export function _emitPropagateOnFail(ctx: CodeGenContext, sym: SymbolInfo, resNa
         throw ctx.errorCode('E415', callee, { detail: `TypeError: '${calleeName}()' throws ${errTypes} which cannot be caught by 'math try/catch' (only MathError is catchable); use regular try/catch or declare 'throws' on the enclosing function` });
     }
     p(`}`);
+}
+
+// #356/#371: shared ctor-argument assembly for `throw new X(...)`. Runs the
+// arity checks (TscError takes a single message; a synthesized throws ctor
+// takes at most its field params), materializes fresh heap-string rvalues
+// into _arg_N temps (X_new takes its String params by borrow and retains
+// them — a floating ref inlined into the call would leak) and zero-fills
+// missing trailing params like TS field defaults. Returns the ready argument
+// list plus the temps the caller must release once the ctor has consumed
+// them. Plain TscError literals keep the steal form: no ctor, no release.
+export function _throwNewArgsToC(
+    ctx: CodeGenContext, val: New, errClass: string, lines: string[], depth: number,
+    p: (s: string) => void,
+): { argCs: string[]; argTmps: string[] } {
+    if (errClass === 'TscError' && (val.args?.length ?? 0) > 1) {
+        throw ctx.errorCode('E415', val, { detail: `TypeError: 'new Error(...)' takes a single message argument: extra constructor arguments are not supported` });
+    }
+    const synthParams = ctx.classes.get(errClass)?._synthCtorParams;
+    const nArgs = val.args?.length ?? 0;
+    if (synthParams && nArgs > synthParams.length) {
+        throw ctx.errorCode('E415', val, { detail: `TypeError: throws class constructor '${val.name}' takes at most ${synthParams.length} argument(s) (${synthParams.map((pp) => pp.name).join(', ')}), but got ${nArgs}` });
+    }
+    const argCs: string[] = [];
+    const argTmps: string[] = [];
+    for (const a of val.args ?? []) {
+        const argExpr = a.expr ?? a;
+        if (errClass !== 'TscError' && ctx._isHeapStringInit(argExpr)) {
+            const t = `_arg_${ctx.tempCount++}`;
+            p(`String ${t} = ${ctx.exprToC(argExpr, lines, depth)};`);
+            argCs.push(t);
+            argTmps.push(t);
+        } else {
+            argCs.push(ctx.exprToC(argExpr, lines, depth));
+        }
+    }
+    if (errClass === 'TscError') {
+        argCs.length = Math.min(argCs.length, 1);
+        if (argCs.length === 0) argCs.push('STR_LIT("")');
+    } else if (synthParams && argCs.length < synthParams.length) {
+        // Trailing fields left out of the throw zero-init like TS field
+        // defaults; an empty message keeps the historical "" form for
+        // message-only classes (#356)
+        for (let i = argCs.length; i < synthParams.length; i++) {
+            argCs.push(i === 0 && synthParams[0].name === 'msg' && argCs.length === 0 ? 'STR_LIT("")' : _zeroForCType(synthParams[i].ctype));
+        }
+    } else if (argCs.length === 0) {
+        argCs.push('STR_LIT("")');
+    }
+    return { argCs, argTmps };
+}
+
+// #357: sync `throw new X(...)` inside a try of a non-throws function — the
+// try registered its catch arms in ctx._syncTryInfo; materialize the payload
+// into the matching arm's slot and jump to its label (static dispatch: the
+// class is known at the throw site). A bare arm takes no payload slot, so the
+// value is materialized into a temp, freed right away and the jump follows.
+// No matching arm is a compile error — the throw would escape a function
+// that declares no throws.
+export function _emitSyncTryThrow(
+    ctx: CodeGenContext, val: New, lines: string[], depth: number,
+    p: (s: string) => void,
+): void {
+    const errClass = val.name === 'Error' ? 'TscError' : val.name;
+    const arms = ctx._syncTryInfo!.arms;
+    const armIdx = arms.findIndex(
+        (a) => !a.typeAnn || a.typeAnn.name === errClass || (a.typeAnn.name === 'Error' && errClass === 'TscError'),
+    );
+    if (armIdx < 0) {
+        throw ctx.errorCode('E415', val, { detail: `TypeError: thrown class '${val.name}' is not caught by any catch clause — add a matching arm or declare "throws" on the enclosing function` });
+    }
+    const arm = arms[armIdx];
+    const { argCs, argTmps } = _throwNewArgsToC(ctx, val, errClass, lines, depth, p);
+    const errCtor = errClass === 'TscError' ? `(TscError){ .message = ${argCs[0]} }` : `${errClass}_new(${argCs.join(', ')})`;
+    if (arm.param) {
+        // The slot was declared ({0}) before the try body — assigning the
+        // ctor value hands it exactly one owner: the arm frees it at the end
+        p(`${arm.varName} = ${errCtor};`);
+        for (const t of argTmps) p(`tsc_string_release(${t});`);
+    } else {
+        const tmp = `_thrown_${ctx.tempCount++}`;
+        p(`${errClass} ${tmp} = ${errCtor};`);
+        for (const t of argTmps) p(`tsc_string_release(${t});`);
+        if (errClass !== 'TscError') {
+            ctx._ensureClassFree(errClass);
+            const freeFn = ctx.classes.get(errClass)?._classFreeFn;
+            if (freeFn) p(`${freeFn}(&${tmp});`);
+        }
+    }
+    p(`goto ${arm.label};`);
 }
 
 export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string[], depth: number) {
@@ -1412,6 +1502,14 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           _emitAsyncThrowStmt(ctx, node, lines, I);
           break;
         }
+        // #357: sync throw inside a try of a non-throws function (or of the
+        // top-level program) — route it into the matching catch arm (static
+        // dispatch over the arm labels) instead of falling through to
+        // tsc_throw/E415.
+        if (!ctx._throwsCtx && ctx._syncTryInfo && val?.kind === 'New' && typeof val.name === 'string') {
+          _emitSyncTryThrow(ctx, val, lines, depth, p);
+          break;
+        }
         // Error: throw in function without throws declaration
         // (never-return functions are exempt тАФ they are expected to throw/abort)
         if (!ctx._throwsCtx && ctx.inFunction && !ctx._currentFuncIsNever) {
@@ -1431,30 +1529,12 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             if (!tc.throwsNames.includes(errClass)) {
               throw ctx.errorCode('E415', val, { detail: `TypeError: thrown class '${val.name}' is not covered by 'throws ${tc.throwsNames.join(' | ')}'` });
             }
-            // Throws classes get a synthesized `_new(String msg)` — extra
-            // constructor arguments have nowhere to go and used to be
-            // silently dropped (#355).
-            if ((val.args?.length ?? 0) > 1) {
-              throw ctx.errorCode('E415', val, { detail: `TypeError: throws class constructor '${val.name}' currently takes a single message argument: extra constructor arguments are not supported yet` });
-            }
-            const msgArg = val.args?.[0];
-            // #371: X_new takes its message by borrow and retains it into
-            // the owned _base.message slot. A fresh heap rvalue inlined into
-            // the ctor call would leak its floating ref (nobody releases it
-            // after the retain) — materialize it into an _arg_N temp and
-            // release it once the ctor has consumed it. Plain TscError
-            // literals keep the steal form: no ctor, no release anywhere.
-            const msgIsHeap = errClass !== 'TscError' && msgArg ? ctx._isHeapStringInit(msgArg.expr ?? msgArg) : false;
-            let msgC: string;
-            let msgTmp: string | null = null;
-            if (msgIsHeap) {
-              msgTmp = `_arg_${ctx.tempCount++}`;
-              p(`String ${msgTmp} = ${ctx.exprToC(msgArg!.expr ?? msgArg, lines, depth)};`);
-              msgC = msgTmp;
-            } else {
-              msgC = msgArg ? ctx.exprToC(msgArg.expr ?? msgArg, lines, depth) : 'STR_LIT("")';
-            }
-            const errCtor = errClass === 'TscError' ? `(TscError){ .message = ${msgC} }` : `${errClass}_new(${msgC})`;
+            // #356/#371: arity checks, _arg_N materialization of fresh heap
+            // strings and zero-fill of missing trailing params live in the
+            // shared helper (also used by the sync try/catch goto form, #357).
+            const { argCs, argTmps } = _throwNewArgsToC(ctx, val, errClass, lines, depth, p);
+            const hasMsgTmp = argTmps.length > 0;
+            const errCtor = errClass === 'TscError' ? `(TscError){ .message = ${argCs[0]} }` : `${errClass}_new(${argCs.join(', ')})`;
             // Materialize the new error into a temp when live Result slots
             // are around: the ctor args may borrow from the caught error
             // being displaced, so the slot release must come after the ctor
@@ -1464,11 +1544,11 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             // #372: live extraction Arcs force it too — their release flush
             // must not precede the ctor's last read out of the Arc.
             const liveSlots = ctx._resultSlotStack.length > 0;
-            const needErrVar = liveSlots || msgTmp !== null || ctx._arcLocalStack.length > 0;
+            const needErrVar = liveSlots || hasMsgTmp || ctx._arcLocalStack.length > 0;
             const errVar = needErrVar ? `_thrown_${ctx.tempCount++}` : null;
             if (needErrVar && tc.throwsNames.length === 1) {
               p(`${errClass} ${errVar} = ${errCtor};`);
-              if (msgTmp) p(`tsc_string_release(${msgTmp});`);
+              for (const t of argTmps) p(`tsc_string_release(${t});`);
               ctx._emitLiveSlotFrees(lines, I);
               ctx._emitArcLocalReleases(lines, I);
               ctx._emitFuncCleanup(lines, I);
@@ -1482,7 +1562,7 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
               const idx = tc.throwsNames.indexOf(errClass);
               const errUnionName = `_ErrUnion_${tc.errKey}`;
               p(`${errUnionName} ${errVar} = {.tag = _Err_${errClass}, ._${idx} = ${errCtor}};`);
-              if (msgTmp) p(`tsc_string_release(${msgTmp});`);
+              for (const t of argTmps) p(`tsc_string_release(${t});`);
               ctx._emitLiveSlotFrees(lines, I);
               ctx._emitArcLocalReleases(lines, I);
               ctx._emitFuncCleanup(lines, I);
@@ -1779,40 +1859,63 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
               ctx._inFinallyBlock = false;
             }
           } else {
-            for (const s of tryStmts) {
-              const isThrowNew = s.kind === 'Throw' && s.value?.kind === 'New';
-              if (isThrowNew) {
-                const val = s.value;
-                const valName = val?.kind === 'New' ? val.name : '';
-                const errClass = valName === 'Error' ? 'TscError' : valName;
-                const errVarName = `_err_${ctx.tempCount++}`;
-                const errC = ctx.exprToC(val!, lines, depth);
-                p(`${errClass} ${errVarName} = ${errC};`);
-                // #371: the ctor retained the message — fire the pending
-                // _arg_N release right here, before the catch arm reads the
-                // error (the old flow dropped it into an unrelated stmt).
-                ctx._flushPostStmtCleanups(lines);
-                for (const c of node.catches) {
-                  if (!c.typeAnn || (c.typeAnn?.kind === 'TypeRef' && c.typeAnn.name === errClass) || (errClass === 'TscError' && c.typeAnn?.kind === 'TypeRef' && c.typeAnn.name === 'Error')) {
-                    ctx.pushScope();
-                    ctx.define(c.param!, { ctype: errClass, _alias: errVarName });
-                    ctx.visitBlock(c.body, lines, depth);
-                    ctx.popScope();
-                  }
-                }
-                // #371: the ctor retained the message into _err_N — the
-                // temp owns it now and must be freed once every catch arm
-                // (aliased to it) is done reading. TscError literals keep
-                // the steal form and no one releases them (existing contract).
-                if (errClass !== 'TscError') {
-                  ctx._ensureClassFree(errClass);
-                  const _errFreeFn = ctx.classes.get(errClass)?._classFreeFn;
-                  if (_errFreeFn) p(`${_errFreeFn}(&${errVarName});`);
-                }
-              } else {
-                ctx.visitStmt(s, lines, depth);
+            // #357: honest control flow for a sync try/catch in a function
+            // without a throws contract (no throws calls in the body — those
+            // took the Result path above). Each catch arm owns a label and a
+            // payload slot declared before the body; a `throw new X(...)`
+            // routes into the matching slot and jumps to the arm (_emitSyncTryThrow,
+            // static dispatch — the class is known at the throw site). Statements
+            // after a top-level unconditional throw are unreachable and skipped.
+            const catches = node.catches ?? [];
+            const tryIdx = ctx.tempCount++;
+            const endLabel = `_catch_end_${tryIdx}`;
+            const arms = catches.map((c, i) => {
+              const armType = !c.typeAnn
+                ? 'TscError'
+                : c.typeAnn.kind === 'TypeRef'
+                  ? (c.typeAnn.name === 'Error' ? 'TscError' : c.typeAnn.name)
+                  : null;
+              if (armType === null) {
+                throw ctx.errorCode('E415', c, { detail: 'TypeError: a union catch type requires a throws function — declare "throws" on the enclosing function or catch a single class' });
               }
+              return {
+                label: `_catch_${tryIdx}_${i}`,
+                varName: `_caught_${tryIdx}_${i}`,
+                ctype: armType,
+                typeAnn: c.typeAnn?.kind === 'TypeRef' ? c.typeAnn : null,
+                param: c.param ?? null,
+              };
+            });
+            for (const a of arms) p(`${a.ctype} ${a.varName} = {0};`);
+            const prevSyncTry = ctx._syncTryInfo;
+            ctx._syncTryInfo = { arms, endLabel };
+            let unreachable = false;
+            for (const s of tryStmts) {
+              if (unreachable) break; // dead code after a top-level throw
+              ctx.visitStmt(s, lines, depth);
+              if (s.kind === 'Throw') unreachable = true;
             }
+            ctx._syncTryInfo = prevSyncTry;
+            if (!unreachable) p(`goto ${endLabel};`);
+            for (let i = 0; i < catches.length; i++) {
+              const c = catches[i];
+              const a = arms[i];
+              p(`${a.label}:;`);
+              ctx.pushScope();
+              if (c.param) ctx.define(c.param, { ctype: a.ctype, _alias: a.varName });
+              ctx.visitBlock(c.body, lines, depth);
+              ctx.popScope();
+              // #371: the throw site stored the ctor payload in the slot —
+              // free it once the arm is done reading. TscError literals keep
+              // the steal form and no one releases them (existing contract).
+              if (a.param && a.ctype !== 'TscError') {
+                ctx._ensureClassFree(a.ctype);
+                const freeFn = ctx.classes.get(a.ctype)?._classFreeFn;
+                if (freeFn) p(`${freeFn}(&${a.varName});`);
+              }
+              p(`goto ${endLabel};`);
+            }
+            p(`${endLabel}:;`);
             if (node.finally) {
               ctx._inFinallyBlock = true;
               ctx.visitBlock(node.finally, lines, depth);

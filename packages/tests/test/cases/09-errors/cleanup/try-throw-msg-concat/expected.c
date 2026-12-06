@@ -10,12 +10,17 @@ static void AppErr_free(AppErr *self) {
 
 int main(void) {
     TSC_INIT();
+    AppErr _caught_0_0 = {0};
     String _arg_1 = tsc_string_concat(STR_LIT("a"), STR_LIT("b"));
-    AppErr _err_0 = AppErr_new(_arg_1);
+    _caught_0_0 = AppErr_new(_arg_1);
     tsc_string_release(_arg_1);
-    tsc_out_string(_err_0._base.message);
+    goto _catch_0_0;
+    _catch_0_0:;
+    tsc_out_string(_caught_0_0._base.message);
     tsc_out_ch('\n');
-    AppErr_free(&_err_0);
+    AppErr_free(&_caught_0_0);
+    goto _catch_end_0;
+    _catch_end_0:;
     (void)printf("after=%u\n", (unsigned)tsc_debug_live_strings());
     return 0;
 }

@@ -1,0 +1,10 @@
+class ErrA { message: string; }
+class ErrB { message: string; }
+
+function main(): void {
+    try {
+        throw new ErrA("a");
+    } catch (e: ErrB) {
+        console.log("B");
+    }
+}

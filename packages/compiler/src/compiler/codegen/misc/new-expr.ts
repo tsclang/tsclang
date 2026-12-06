@@ -11,7 +11,7 @@ interface RtTypeParam { name: string; }
 // TS semantics: field defaults apply at instantiation even without a constructor.
 // #352 (W017): field defaults are long-lived storage (every instance carries
 // them) — warn once per field-init node, not per `new` site.
-const _warnedFieldInits = new WeakSet<object>();
+export const _warnedFieldInits = new WeakSet<object>();
 function classInitLiteral(ctx: CodeGenContext, cls: { fields?: RtClassField[] }, lines: string[], depth: number): string {
     const inited = (cls.fields ?? []).filter((f) => f.init);
     if (inited.length === 0) return '{0}';
@@ -31,6 +31,21 @@ function classInitLiteral(ctx: CodeGenContext, cls: { fields?: RtClassField[] },
 }
 
 // new-expr.ts
+
+// Zero value for a synthesized ctor parameter the call site left out
+// (#356): trailing fields are optional like TS field defaults — the missing
+// ones get the type's zero. Strings use the NULL string ({0} matches the
+// `{0}` struct-init pose and retain/release safely on it).
+export function _zeroForCType(ct: string): string {
+  if (ct === 'String') return '(String){0}';
+  if (ct === 'bool') return 'false';
+  if (ct === 'f32' || ct === 'f64' || ct === 'd32_t') return '0';
+  if (ct.endsWith(' *')) return 'NULL';
+  if (/^(u?int(8|16|32|64)_t|size_t|ptrdiff_t|intptr_t|uintptr_t)$/.test(ct)) return '0';
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(ct)) return `(${ct}){0}`;
+  return '0';
+}
+
 export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: number): string {
     const { name, args } = node;
     for (const a of args ?? []) ctx._checkNoBareThrows(a.expr ?? a);
@@ -237,23 +252,41 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
         cls.fields?.every((f) => f.modifiers?.includes('readonly'));
       if (!allReadonly) ctx._lastSuppressConst = true;
       if (hasCtor) return `${cname}_new(${argsC})`;
-      // Throws classes have a synthesized _new(String msg) function
+      // Throws classes have a synthesized _new over their fields (#356):
+      // message first when present, then every parameterless payload field.
+      // Trailing fields are optional — a call with fewer arguments zeroes
+      // the rest (TS field-default semantics); more arguments is an error.
       if (cls._isThrowsClass) {
-        // Extra args would be passed to a single-parameter C function and
-        // silently dropped by the compiler — refuse instead (#355).
-        if ((node.args?.length ?? 0) > 1) {
-          throw ctx.errorCode('E415', node, { detail: `TypeError: throws class constructor '${name}' currently takes a single message argument: extra constructor arguments are not supported yet` });
-        }
-        // Zero-arg construction has no message for X_new(String): a zero-init
-        // literal is the correct form (message becomes the NULL string, which
-        // X_free releases safely). Calling X_new() would be invalid C (#369).
-        if ((node.args?.length ?? 0) === 0) {
-          return ctx._inReturnContext ? `(${cname}){0}` : `{0}`;
+        const synth = cls._synthCtorParams;
+        if (synth) {
+          const n = node.args?.length ?? 0;
+          if (n > synth.length) {
+            throw ctx.errorCode('E415', node, { detail: `TypeError: throws class constructor '${name}' takes at most ${synth.length} argument(s) (${synth.map((p2) => p2.name).join(', ')}), but got ${n}` });
+          }
+          // Zero-arg construction has no values for the fields: a zero-init
+          // literal is the correct form (String slots become the NULL
+          // string, which X_free releases safely). Calling X_new() would be
+          // invalid C for a multi-field signature (#369).
+          if (n === 0) {
+            return ctx._inReturnContext ? `(${cname}){0}` : `{0}`;
+          }
+          if (n < synth.length) {
+            const parts = (node.args ?? []).map((a: Argument) => ctx.exprToC(a.expr ?? a, lines, depth));
+            for (let i = n; i < synth.length; i++) parts.push(_zeroForCType(synth[i].ctype));
+            return `${cname}_new(${parts.join(', ')})`;
+          }
         }
         return `${cname}_new(${argsC})`;
       }
       // Class decorator inits: flag for injection after VarDecl emit
       if (cls._decoratorInits?.length) ctx._pendingDecoratorInits = cls._decoratorInits;
+      // #357: a ctor-less class outside the throws contract has no function
+      // to receive arguments — they used to be silently dropped by the {0}
+      // initializer (TS: "Expected 0 arguments, but got N"). @struct is the
+      // documented aggregate-literal escape hatch (#235).
+      if ((node.args?.length ?? 0) > 0 && !cls._isInline) {
+        throw ctx.errorCode('E415', node, { detail: `TypeError: class '${name}' has no constructor: 'new ${name}(...)' with arguments has nowhere to go — declare a constructor or a 'throws' signature (Expected 0 arguments, but got ${node.args!.length})` });
+      }
       // Field defaults (plain, readonly modifier or @readonly decorator) →
       // designated initializer literal; `{0}` when no field has a default.
       // In return context, compound literal syntax is required; in declarations, {0} works too

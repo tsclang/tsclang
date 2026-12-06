@@ -311,6 +311,10 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
         }
         // Error subclass: e.message → _err_0._base.message (parent fields via _base)
         if (sym?._alias && sym?.ctype) {
+          // `catch (e: Error)` binds the TscError itself — message is its own
+          // direct field and TscError is not a user class in ctx.classes, so
+          // the _base hop below must not apply (#357)
+          if (sym.ctype === 'TscError') return `${sym._alias}.${node.prop}`;
           const errClass = ctx.classes.get(sym.ctype);
           const isOwnField = errClass?.fields?.some((f: { name: string }) => f.name === node.prop);
           if (!isOwnField) {

@@ -1,0 +1,10 @@
+class DbError { table: string; row: i32; }
+function fail(): void throws DbError {
+    throw new DbError("users", 7);
+}
+try {
+    fail();
+} catch (e: DbError) {
+    console.log(e.table);
+    console.log(e.row.toString());
+}

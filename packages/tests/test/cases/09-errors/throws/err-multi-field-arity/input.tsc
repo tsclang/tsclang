@@ -1,0 +1,9 @@
+class E2 { message: string; code: i32; }
+function fail(): void throws E2 {
+    throw new E2("boom", 1, 2);
+}
+try {
+    fail();
+} catch (e: E2) {
+    console.log(e.message);
+}

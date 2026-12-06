@@ -1,0 +1,13 @@
+class ErrA { message: string; }
+
+function main(): void {
+    let out: string = "before";
+    try {
+        throw new ErrA("boom");
+        out = "after";
+    } catch (e: ErrA) {
+        console.log(e.message);
+        out = "caught";
+    }
+    console.log(out);
+}

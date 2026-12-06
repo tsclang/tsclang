@@ -16,11 +16,16 @@ static void MyError_free(MyError *self) {
 
 int main(void) {
     TSC_INIT();
-    MyError _err_0 = MyError_new(STR_LIT("oops"));
-    tsc_out_string(_err_0._base.message);
+    MyError _caught_0_0 = {0};
+    _caught_0_0 = MyError_new(STR_LIT("oops"));
+    goto _catch_0_0;
+    _catch_0_0:;
+    tsc_out_string(_caught_0_0._base.message);
     tsc_out_ch('\n');
-    tsc_out_i32(_err_0.code);
+    tsc_out_i32(_caught_0_0.code);
     tsc_out_ch('\n');
-    MyError_free(&_err_0);
+    MyError_free(&_caught_0_0);
+    goto _catch_end_0;
+    _catch_end_0:;
     return 0;
 }

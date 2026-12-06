@@ -1,0 +1,12 @@
+class ErrA { message: string; }
+class ErrB { message: string; }
+
+function main(): void {
+    try {
+        throw new ErrB("bee");
+    } catch (e: ErrA) {
+        console.log("A");
+    } catch (e: ErrB) {
+        console.log(e.message);
+    }
+}

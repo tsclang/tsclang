@@ -478,7 +478,7 @@ export function visitFuncDecl(ctx: CodeGenContext, node: FuncDecl, isTopLevel = 
 
 export function emitFuncBody(ctx: CodeGenContext, funcName: string, body: Block | null, params: Param[], retType: string, className: string | null = null, isMoveMethod = false, isMut = false, throwsCtx: ThrowsCtx | null = null, isNever = false) {
     const saved = { inFunction: ctx.inFunction, funcName: ctx.currentFuncName, retType: ctx.currentFuncReturnType, throwsCtx: ctx._throwsCtx, isNever: ctx._currentFuncIsNever,
-      inMathTry: ctx._inMathTry, mathCatchLabel: ctx._mathCatchLabel, mathErrVar: ctx._mathErrVar };
+      inMathTry: ctx._inMathTry, mathCatchLabel: ctx._mathCatchLabel, mathErrVar: ctx._mathErrVar, syncTryInfo: ctx._syncTryInfo };
     // W014 (#320): per-function '.ok'-read set + warn dedup, restored on exit
     // (monomorphization can pull a function mid-emission of another one).
     const savedOkReads = ctx._fnOkReads;
@@ -495,6 +495,7 @@ export function emitFuncBody(ctx: CodeGenContext, funcName: string, body: Block 
     ctx.currentFuncReturnType = retType;
     ctx._throwsCtx = throwsCtx; // null for non-throws, ctx object for throws functions
     ctx._currentFuncIsNever = isNever;
+    ctx._syncTryInfo = null; // a nested function emission leaves the enclosing try (#357)
     const lines: string[] = [];
     ctx._currentFuncLines = lines;
     ctx._funcDepth = 0;
@@ -698,6 +699,7 @@ export function emitFuncBody(ctx: CodeGenContext, funcName: string, body: Block 
     ctx._inMathTry = saved.inMathTry;
     ctx._mathCatchLabel = saved.mathCatchLabel;
     ctx._mathErrVar = saved.mathErrVar;
+    ctx._syncTryInfo = saved.syncTryInfo;
     ctx._fnOkReads = savedOkReads;
     ctx._resultUnwrapWarned = savedUnwrapWarned;
     ctx._fnMemberReads = savedMemberReads;

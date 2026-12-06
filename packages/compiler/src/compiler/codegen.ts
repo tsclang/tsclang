@@ -226,6 +226,12 @@ export interface ClassMeta {
 
   // Throws
   _isThrowsClass?: boolean;
+  // Synthesized ctor parameter list of a ctor-less throws class (#356):
+  // every declared field without an initializer becomes a parameter, in
+  // declaration order — the message slot first when the class carries one
+  // (declared, or inherited through `extends Error`). Call sites use this
+  // for the arity check and the argument list of X_new.
+  _synthCtorParams?: { name: string; ctype: string }[];
 
   // Decorator
   _decoratorInits?: { fieldName: string; cVal: string | boolean | number }[];
@@ -731,6 +737,15 @@ class Context {
   _inTryBlock!: boolean;
   _inMathTry!: boolean;
   _tryCatchInfo!: TryCatchInfo | null;
+  // #357: sync try/catch in a function without a throws contract — active
+  // while emitting the try body. Each catch arm owns a label and a payload
+  // slot declared before the body; a Throw statement materializes the value
+  // into the matching slot and jumps to the arm (static dispatch — the class
+  // is known at the throw site).
+  _syncTryInfo!: {
+    arms: { label: string; varName: string; ctype: string; typeAnn: TypeRef | null; param: string | null }[];
+    endLabel: string;
+  } | null;
   _inUnsafe!: boolean;
   _selectCount!: number;
   _inWeakUpgrade!: boolean;

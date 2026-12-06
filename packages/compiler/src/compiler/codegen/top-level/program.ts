@@ -332,13 +332,14 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
       const n = node.kind === 'Export' ? node.decl : node;
       if (n) _walkSpawnThrows(n, 0);
     }
-    // `throw new X(...)` and `catch (e: X)` make X a throws class too — but only
-    // in async context: a direct throw inside an async try stores the payload in
-    // a Result slot and the catch binds it, so the class needs _base/_new/_free
-    // like a throws signature class (#355). In synchronous code the class keeps
-    // its ordinary emission (full constructor body) — switching it to the throws
-    // model there would silently drop constructor field assignments. `Error`
-    // normalizes to TscError — never registered.
+    // `throw new X(...)` and `catch (e: X)` make X a throws class too — in async
+    // context unconditionally (a direct throw inside an async try stores the
+    // payload in a Result slot and the catch binds it, so the class needs
+    // _base/_new/_free like a throws signature class, #355); synchronously only
+    // for a ctor-less class thrown with arguments (#357) — classes with a
+    // constructor keep their ordinary emission (full constructor body);
+    // switching those to the throws model would silently drop constructor field
+    // assignments. `Error` normalizes to TscError — never registered.
     const _FN_KINDS = new Set(['FuncDecl', 'FuncExpr', 'Arrow', 'Method']);
     // Top level counts as async context when the program itself awaits (the
     // whole main becomes an async state machine in that case).
@@ -363,6 +364,16 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
       const n = node.kind === 'Export' ? node.decl : node;
       if (n && _hasTopLevelAwait(n, 0)) { _topLevelAsync = true; break; }
     }
+    // Ctor-less top-level classes: only those may be auto-registered as
+    // throws classes by a synchronous throw — a class with a constructor
+    // keeps its ordinary emission (its ctor body must keep running).
+    const _ctorlessClasses = new Set<string>();
+    for (const node of ast.body) {
+      const n = node.kind === 'Export' ? node.decl : node;
+      if (n?.kind === 'ClassDecl' && !(n.members ?? []).some((m: ClassMember) => m.kind === 'Method' && m.name === 'constructor')) {
+        _ctorlessClasses.add(n.name);
+      }
+    }
     const _walkThrowCatchClasses = (n: unknown, depth: number, inAsync: boolean) => {
       if (!n || typeof n !== 'object' || depth > 14) return;
       const nd = n as Record<string, unknown>;
@@ -382,6 +393,31 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
           const v = nd.value as { kind?: string; name?: unknown } | undefined;
           if (v?.kind === 'New' && typeof v.name === 'string' && v.name !== 'Error') {
             _collectThrows([{ kind: 'TypeRef', name: v.name } as TypeRef]);
+          }
+        }
+      } else if (nd.kind === 'Throw') {
+        // #357: a synchronous `throw new X(args...)` with arguments also needs
+        // X registered — a ctor-less class would otherwise hit the "no
+        // constructor" error with nowhere for the args to go. Only ctor-less
+        // classes: a class with a constructor keeps its ordinary emission.
+        const v = nd.value as { kind?: string; name?: unknown; args?: unknown[] } | undefined;
+        if (
+          v?.kind === 'New' && typeof v.name === 'string' && v.name !== 'Error' &&
+          Array.isArray(v.args) && v.args.length > 0 && _ctorlessClasses.has(v.name)
+        ) {
+          _collectThrows([{ kind: 'TypeRef', name: v.name } as TypeRef]);
+        }
+      }
+      // `Promise.reject(new X(...))` makes X a throws class in any context —
+      // the rejection payload flows through the Promise error slot exactly
+      // like a thrown value (same _base/_new/_free machinery).
+      if (nd.kind === 'Call') {
+        const callee = nd.callee as { kind?: string; prop?: unknown; object?: unknown } | undefined;
+        if (callee?.kind === 'Member' && callee.prop === 'reject' && (callee.object as { name?: unknown } | undefined)?.name === 'Promise') {
+          const a0 = (nd.args as unknown[] | undefined)?.[0];
+          const first = (a0 && typeof a0 === 'object' ? ((a0 as { expr?: unknown }).expr ?? a0) : undefined) as { kind?: string; name?: unknown } | undefined;
+          if (first?.kind === 'New' && typeof first.name === 'string' && first.name !== 'Error' && _ctorlessClasses.has(first.name)) {
+            _collectThrows([{ kind: 'TypeRef', name: first.name } as TypeRef]);
           }
         }
       }

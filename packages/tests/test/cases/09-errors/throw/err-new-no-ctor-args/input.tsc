@@ -1,0 +1,5 @@
+class Plain { message: string; }
+function main(): void {
+    const e = new Plain("boom");
+    console.log(e.message);
+}
