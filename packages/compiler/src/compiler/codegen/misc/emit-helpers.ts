@@ -400,6 +400,67 @@ export function _emitSpawnBlock(ctx: CodeGenContext, varName: string | null, bod
     return walk(ct, new Set());
   }
 
+  // #359: is `prop` a declared member of class `clsName`? Own fields, methods,
+  // the discriminated-union tag and enum members count; the superclass chain is
+  // walked with a cycle guard. Builtin bases the compiler does not register in
+  // ctx.classes (TscError/Error for throws classes) contribute their runtime
+  // fields ('message'). Returns true for classes unknown to the registry —
+  // E130 must only fire where the class IS known, never as a false positive.
+  export function _classMemberKnown(ctx: CodeGenContext, clsName: string, prop: string): boolean {
+    let name = clsName;
+    const guard = new Set<string>();
+    while (name && !guard.has(name)) {
+      guard.add(name);
+      if (name === 'TscError' || name === 'Error') return prop === 'message';
+      const cls = ctx.classes.get(name);
+      if (!cls) return true;
+      if (cls.fields?.some((f) => f.name === prop)) return true;
+      if (cls.methods?.some((m) => m.name === prop)) return true;
+      if (cls.tagField === prop) return true;
+      if (cls.members?.some((m) => (typeof m === 'string' ? m === prop : m.name === prop))) return true;
+      name = cls._isThrowsClass ? 'TscError' : (cls.superClass ?? '');
+    }
+    return false;
+  }
+
+  // #359: throws E130 when a member access/assignment names something the
+  // statically-known class does not declare. `node` gets the position; the
+  // help line carries a did-you-mean when a field name is close (TS-style UX).
+  export function _checkClassMember(ctx: CodeGenContext, clsName: string, prop: string, node: unknown): void {
+    if (_classMemberKnown(ctx, clsName, prop)) return;
+    const cls = ctx.classes.get(clsName);
+    const candidates = [
+      ...(cls?.fields?.map((f) => f.name) ?? []),
+      ...(cls?.tagField ? [cls.tagField] : []),
+    ];
+    let suggestion: string | null = null;
+    let best = 3; // max edit distance for a suggestion
+    for (const c of candidates) {
+      const d = _editDistance(prop, c);
+      if (d < best) { best = d; suggestion = c; }
+    }
+    ctx.errorCode('E130', node, { type: clsName, name: prop }, suggestion
+      ? { help: [`did you mean '${suggestion}'?`] }
+      : {});
+  }
+
+  function _editDistance(a: string, b: string): number {
+    const m = a.length, n = b.length;
+    if (Math.abs(m - n) > 2) return 3;
+    const dp = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(n).fill(0)]);
+    for (let j = 0; j <= n; j++) dp[0][j] = j;
+    for (let i = 1; i <= m; i++) {
+      for (let j = 1; j <= n; j++) {
+        dp[i][j] = Math.min(
+          dp[i - 1][j] + 1,
+          dp[i][j - 1] + 1,
+          dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+        );
+      }
+    }
+    return dp[m][n];
+  }
+
   // Collect free (outer-scope) variables referenced in a lambda body
 export function _collectFreeVars(ctx: CodeGenContext, lambda: { params: Param[]; body: Block | Expression | null }) {
     const paramNames = new Set((lambda.params || []).map((p: Param) => p.name));

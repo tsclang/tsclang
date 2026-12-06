@@ -1,0 +1,7 @@
+class Node {
+    value: i32;
+}
+function main(): void {
+    const a = new Node();
+    console.log(a.next!.value);
+}

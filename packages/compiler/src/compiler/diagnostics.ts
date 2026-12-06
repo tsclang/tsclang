@@ -965,6 +965,32 @@ Route the back edge through a pointer instead:
 `,
   },
 
+  E130: {
+    code: 'E130',
+    severity: 'error',
+    title: 'Unknown class member',
+    message: `class '{type}' has no member '{name}'`,
+    help: [
+      `declare the field '{name}' on class '{type}', or fix the typo`,
+    ],
+    body: `
+A member access or member assignment on a value whose class is statically
+known must name a declared member of that class (own fields, inherited
+Error/throws fields, the discriminated-union tag, or a method). The compiler
+used to emit the access silently, producing uncompilable C ("no member named
+...") with no diagnostic (#359 item 3).
+
+  class Node { value: i32; }
+  const a = new Node();
+  a.next = a;               // error[E130] — Node has no field 'next'
+  console.log(a.nex);       // error[E130] — typo, did you mean 'value'?
+
+Applies to plain classes, @heap classes (pointer or value side), nullable
+assertion chains, and assignments alike. Nullable class fields as pointers
+(E129's full solution) is tracked separately in #359 item 1.
+`,
+  },
+
   // ── E2xx: Strict-mode rules ──────────────────────────────────────────────────
   E200: {
     code: 'E200',

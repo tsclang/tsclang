@@ -652,6 +652,30 @@ class B { a: A; }                    // ❌ error[E129]: A -> B -> A
 (локалью с auto-drop, move-целью) — `child.next = root` создаёт alias, а не
 владение.
 
+### Неизвестные члены класса (E130)
+
+Доступ к члену (чтение или присваивание) на значении, чей класс известен
+статически, должен называть объявленный член этого класса: собственное поле,
+унаследованное от `Error`/throws-класса (`message`), тег discriminated union,
+метод или элемент enum'а. Ранее такой доступ эмитился молча в невалидный C
+(`a->next` → «no member named next», #359 п.3). Теперь — `error[E130]`:
+
+```typescript
+class Node { value: i32; }
+const a = new Node();
+a.next = a;            // ❌ error[E130]: class 'Node' has no member 'next'
+console.log(a.valuee); // ❌ error[E130]: class 'Node' has no member 'valuee'
+                       //    = help: did you mean 'value'?
+```
+
+Проверка идёт по ctype на всех маршрутах эмиссии member-доступа: обычные
+классы и fallback dot/arrow, `@heap`-указатели (обе ветки — sym-флаг и
+`X *`), pool `opt_ref`-маршрут, closure-env слоты, catch-alias'ы (`TscError`
+принимает только `message`) и присваивание (`a.bogus = …`). Классы, не
+зарегистрированные в реестре, проверку пропускают — E130 не даёт ложных
+срабатываний на builtin-типах. Nullable-поле как полноценный указатель
+(полное решение E129 для рекурсии без `@heap`) — отдельный пункт #359 п.1.
+
 ### Когда использовать
 
 - Рекурсивные типы с неизвестной глубиной (деревья, графы)

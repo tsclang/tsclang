@@ -1308,7 +1308,9 @@ class Context {
     if (!entry) throw new Error(`Unknown diagnostic code: ${code}`);
     const n = (node ?? this._currentNode) as NodePos | null | undefined;
     const msg  = substituteParams(entry.message, params);
-    const help = [...(entry.help ?? []), ...(opts.help ?? [])];
+    // Help entries are templates too (diagnostics.ts substitutes them on the
+    // lookupDiagnostic path) — codegen's errorCode must not diverge (#359).
+    const help = [...(entry.help ?? []).map((h) => substituteParams(h, params)), ...(opts.help ?? [])];
     throw new TscError(msg, {
       filename: this.filename,
       line:   n?.line   ?? null,
@@ -1336,7 +1338,7 @@ class Context {
     if (!entry) throw new Error(`Unknown diagnostic code: ${code}`);
     const n = (node ?? this._currentNode) as NodePos | null | undefined;
     const msg  = substituteParams(entry.message, params);
-    const help = [...(entry.help ?? []), ...(opts.help ?? [])];
+    const help = [...(entry.help ?? []).map((h) => substituteParams(h, params)), ...(opts.help ?? [])];
     this._warnings.push(new TscError(msg, {
       kind:   'warning',
       filename: this.filename,

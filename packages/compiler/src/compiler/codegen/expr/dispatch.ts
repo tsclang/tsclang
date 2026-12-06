@@ -3,6 +3,7 @@ import type { CodeGenContext } from '../../codegen.js';
 import type { Expression, ObjLitProp } from '@tsclang/ast';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { _guardResultValue, _rejectHeapClassArrayElem } from '../types/helpers.js';
+import { _checkClassMember } from '../misc/emit-helpers.js';
 
 // Base expression for a heap-class member access on an Ident: the raw name
 // (sync local), or self->name when the var was promoted into an async/gen
@@ -306,6 +307,7 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
           // Captured class slots carry the pointer ctype (`Cls *`, see the
           // env define) — normalize before the class lookup
           const _capT = sym.ctype.endsWith(' *') ? sym.ctype.slice(0, -2) : sym.ctype;
+          _checkClassMember(ctx, _capT, node.prop, node);
           const capCls = ctx.classes.get(_capT);
           const isOwn = capCls?.fields?.some((f: { name: string }) => f.name === node.prop);
           if (!isOwn && (capCls?.superClass || capCls?._isThrowsClass)) {
@@ -317,7 +319,11 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
           // `catch (e: Error)` binds the TscError itself — message is its own
           // direct field and TscError is not a user class in ctx.classes, so
           // the _base hop below must not apply (#357)
-          if (sym.ctype === 'TscError') return `${sym._alias}.${node.prop}`;
+          if (sym.ctype === 'TscError') {
+            _checkClassMember(ctx, 'TscError', node.prop, node);
+            return `${sym._alias}.${node.prop}`;
+          }
+          _checkClassMember(ctx, sym.ctype, node.prop, node);
           const errClass = ctx.classes.get(sym.ctype);
           const isOwnField = errClass?.fields?.some((f: { name: string }) => f.name === node.prop);
           if (!isOwnField) {
@@ -371,11 +377,13 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
         // The raw name skips exprToC's narrowing — but a promoted async field
         // lives in the state frame, so it must read self->p (#374d).
         if (sym?._isHeap) {
+          _checkClassMember(ctx, sym.ctype?.replace(' *', '') ?? '', node.prop, node);
           const rawName = node.object.kind === 'Ident' ? _heapBaseName(ctx, node.object.name) : ctx.exprToC(node.object, lines, depth);
           return `${rawName}->${node.prop}`;
         }
         const symType = sym?.ctype?.replace(' *', '');
         if (ctx.classes.get(symType!)?._isHeap && sym?.ctype?.endsWith(' *')) {
+          _checkClassMember(ctx, symType!, node.prop, node);
           const rawName = node.object.kind === 'Ident' ? _heapBaseName(ctx, node.object.name) : ctx.exprToC(node.object, lines, depth);
           return `${rawName}->${node.prop}`;
         }
@@ -388,6 +396,7 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
             // Check if this prop exists on the pool class itself (not on opt_ref wrapper)
             const isClassField = poolCls.fields?.some((f: { name: string }) => f.name === node.prop);
             if (isClassField || node.prop !== 'value') {
+              if (!isClassField) _checkClassMember(ctx, poolClassName, node.prop, node);
               // Use raw variable name (not narrowed form) to avoid double-indirection
               const rawName = node.object.kind === 'Ident' ? node.object.name : ctx.exprToC(node.object, lines, depth);
               return `${rawName}.value->${node.prop}`;
@@ -442,8 +451,17 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
             return _ptrBase ? `${objC}->_base.${node.prop}` : `${objC}._base.${node.prop}`;
           }
           if (inferredType?.endsWith(' *')) {
+            _checkClassMember(ctx, inferredType.slice(0, -2), node.prop, node);
             return `${objC}->${node.prop}`;
           }
+        }
+        // #359: last line of defence for the generic dot/arrow fallback — a
+        // member the statically-known class does not declare would emit
+        // uncompilable C ("no member named ...") with no diagnostic.
+        {
+          const t = sym?.ctype ?? ctx.inferType(node.object);
+          const norm = t?.endsWith(' *') ? t.slice(0, -2) : t;
+          if (norm && ctx.classes.has(norm)) _checkClassMember(ctx, norm, node.prop, node);
         }
         // `new Foo()` of a ctor-less class emits a brace initializer (`{0}` or
         // `{ .v = ... }` field defaults) — not a valid member-access base.

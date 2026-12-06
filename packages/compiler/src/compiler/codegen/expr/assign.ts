@@ -1,6 +1,7 @@
 import type { Assign, ClassMember, Binary } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
+import { _checkClassMember } from '../misc/emit-helpers.js';
 // assign.ts
   // Assignment
 export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], depth: number): string | null {
@@ -38,6 +39,10 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
             throw ctx.errorCode('E413', node, { detail: `cannot assign to readonly field "${node.left.prop}" outside the constructor` });
           }
         }
+        // #359: assigning to a member the statically-known class does not
+        // declare used to emit `obj->prop` silently — uncompilable C
+        const _asT = objSym.ctype.endsWith(' *') ? objSym.ctype.slice(0, -2) : objSym.ctype;
+        if (ctx.classes.has(_asT)) _checkClassMember(ctx, _asT, (node.left as { prop: string }).prop, node);
       }
       // Borrow check: cannot mutate field while an immutable borrow is active
       if ((objSym?._refBorrowCount || 0) > 0) {

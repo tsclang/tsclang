@@ -1,0 +1,7 @@
+@heap class Node {
+    value: i32;
+}
+function main(): void {
+    const p = new Node();
+    p.next = p;
+}

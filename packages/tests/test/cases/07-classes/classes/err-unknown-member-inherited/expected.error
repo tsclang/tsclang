@@ -1,0 +1,2 @@
+class 'MyErr' has no member 'bogus'
+error[E130]

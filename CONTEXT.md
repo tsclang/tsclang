@@ -868,3 +868,15 @@ Docs-only, код/корпус не менялись. Готчи ревизии:
 - **E418 non-const указатели**: `T *` где T — известный класс (Arc/@heap/Mut) → E418 на границе spawn по ctype — закрывает и async scan-фазу (sym-lookup недоступен, старая Arc-проверка молчала), и sync @heap/Mut (молча dangling раньше). `const T *` (Ref) — прежний E021.
 - **Удалено**: `extraPollParams` целиком (scan.ts Populate, async-emit.ts сигнатура poll, codegen.ts SelfCtx) — поведение не изменилось (всегда пустой).
 - **Тесты**: 10-async/spawn-capture/ — 8 кейсов: 7 [R] (local-i32, local-string, param-i32, param-string, global-still-direct, throws-capture-string, class-string-field) + 1 [E] (err-pointer-capture E418); 11-concurrency/threads/spawn-capture-local-string [R]. Фазы зелёные: 04=137, 06=140, 07=64, 08=260, 09=156, 10=151, 11=52.
+
+## §38. #359 п.3 — E130: unknown class member на чтении/присваивании (2026-12-06)
+
+**Рана (#355 п.8 разведка):** доступ к члену на значении со статически известным классом эмитился молча — `a.next = a` / `a.next!.value` при `class Node { value: i32 }` давали C с «no member named next» без диагностики.
+
+**Механика:**
+- Helper в emit-helpers.ts: `_classMemberKnown(ctx, clsName, prop)` — walk по superClass-цепочке (cycle guard): own fields/methods/tagField/members; `TscError`/`Error` (не в реестре) → только `message`; **класс вне реестра → true** (E130 не даёт ложных срабатываний на builtin'ах). `_checkClassMember` бросает E130 + did-you-mean (Levenshtein ≤ 2 по полям/tag) через `opts.help`.
+- **Точки проверки** (все маршруты member-эмиссии, dispatch.ts Member-кейс + assign.ts): closure-env слот, catch-alias (`TscError` отдельно), `@heap` sym-флаг и `X *`-ветка (обе ранние return с `->`), pool `opt_ref` (`p.value->prop` при не-поле), `!sym` inferred-`->`, финальный dot/arrow-fallback (нормализация ctype: strip ` *`), member-assign в assign.ts (после readonly-чека).
+- **Попутный фикс:** `errorCode`/`warnCode` в codegen.ts теперь подставляют `params` в `help`-строки реестра (раньше только `message` — E130 печатал бы `{name}` литералом; lookupDiagnostic-путь в diagnostics.ts:2085 подставлял всегда — codegen расходился).
+- Enum-доступ (`Color.BOGUS` → `Color_BOGUS` BAD-C) НЕ тронут — отдельная рана, не из #359.
+
+**Тесты:** 07-classes/classes/err-unknown-member-{assign,read,assert-chain,heap-read,heap-assign,inherited} [E] — 6 кейсов; 07:64→70. Полная матрица (все 16 секций): зелёная, ложных срабатываний нет. Спека: 07-classes-ownership.md «Неизвестные члены класса (E130)», INDEX.

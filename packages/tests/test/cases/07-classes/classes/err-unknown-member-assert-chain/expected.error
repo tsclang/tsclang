@@ -1,0 +1,2 @@
+class 'Node' has no member 'next'
+error[E130]
