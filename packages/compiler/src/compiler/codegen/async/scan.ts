@@ -3,7 +3,7 @@ import type { Stmt, Expression, Param, Block, Ident, ArrayPatternElement, Call, 
 import { _awaitItemCallName } from './helpers.js';
 
 export interface FieldInfo { name: string; ctype: string; }
-export interface SpawnInfo { userVar: string; threadVar: string; envType: string; fnName: string; envVar: string; freeVars: { name: string; ctype: string }[]; throwsTypeName: string | null; }
+export interface SpawnInfo { userVar: string; threadVar: string; envType: string; fnName: string; envVar: string; freeVars: { name: string; ctype: string; selfField?: boolean }[]; throwsTypeName: string | null; }
 export interface AwaitStateField { fieldName: string; stateType: string; isUnknown?: boolean; isGen?: boolean; }
 
 // scan.ts
@@ -15,7 +15,6 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
     const inlinedTypes = new Map(); // name → raw TSclang type name (for error messages)
     const seen = new Set();
     const spawnInfos: SpawnInfo[] = [];      // { userVar, threadVar, envType, fnName, envVar, freeVars }
-    const extraPollParams: FieldInfo[] = []; // free vars of spawn blocks that become extra poll params
 
     // Pre-scan type map: tracks variable types as the walk progresses so that
     // _awaitInfoOf can look up types of variables not yet in the real scope.
@@ -36,7 +35,15 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
         if (s.kind === 'VarDecl' && s.init?.kind === 'Spawn') {
           if (!seen.has(s.name)) seen.add(s.name);
           const spawnIdx = ctx._spawnCount ?? 0;
+          // #358: inlined consts (const n = 41) are not env captures — they
+          // are not in preScanTypes and have no state-frame field. The worker
+          // body must resolve them the same way the poll body does: through
+          // the inlined map. Install a transient selfCtx carrying it for the
+          // pre-emission (the real selfCtx is built only after the scan).
+          const savedSelfCtx = ctx._selfCtx;
+          ctx._selfCtx = { promoted: new Set(), promotedTypes: new Map(), inlined, inlinedTypes, stringFields: [], classFreeFields: [] };
           const threadVar = ctx._emitSpawnBlock(null, s.init.body, s.init.throwsTypes ?? null, [], 0);
+          ctx._selfCtx = savedSelfCtx;
           const envType = `_spawn_${spawnIdx}_env`;
           const fnName  = `_spawn_${spawnIdx}_fn`;
           const envVar  = `_env_${spawnIdx}`;
@@ -53,11 +60,6 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
             bodyFields.push({ name: envVar, ctype: `${envType} *` });
           }
           spawnInfos.push({ userVar: s.name, threadVar, envType, fnName, envVar, freeVars: fvArr, throwsTypeName });
-          for (const fv of fvArr) {
-            if (!paramFields.some((f: FieldInfo) => f.name === fv.name) && !extraPollParams.some((f: FieldInfo) => f.name === fv.name)) {
-              extraPollParams.push({ name: fv.name, ctype: fv.ctype });
-            }
-          }
           continue;
         }
 
@@ -185,7 +187,7 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
 
     // Note: _preScanTypes is intentionally kept alive so _collectAwaitStates (called next) can use it.
     // The caller must clear ctx._preScanTypes after calling _collectAwaitStates.
-    return { paramFields, bodyFields, inlined, inlinedTypes, spawnInfos, extraPollParams };
+    return { paramFields, bodyFields, inlined, inlinedTypes, spawnInfos };
 }
 
 export function _scanExprIdents(ctx: CodeGenContext, node: Expression | Stmt | null | undefined, touch: (name: string) => void) {

@@ -1,0 +1,9 @@
+async function work(tag: string): Promise<void> {
+    const t = spawn {
+        console.log(tag);
+    };
+    await t.join();
+}
+async function main(): Promise<void> {
+    await work("param-tag");
+}

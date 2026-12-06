@@ -1,0 +1,8 @@
+class Box { v: i32; }
+async function main(): Promise<void> {
+    const b = new Arc<Box>();
+    const t = spawn {
+        console.log(b.v);
+    };
+    await t.join();
+}

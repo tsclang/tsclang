@@ -1,0 +1,7 @@
+async function main(): Promise<void> {
+    const msg = "hello-from-frame";
+    const t = spawn {
+        console.log(msg);
+    };
+    await t.join();
+}

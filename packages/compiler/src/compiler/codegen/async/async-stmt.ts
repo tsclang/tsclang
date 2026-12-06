@@ -5,6 +5,7 @@ import type { SpawnInfo } from './scan.js';
 import { _awaitItemCallName, _validatePromiseGroupItems } from './helpers.js';
 import { ensureResultFree, emitThrowsResultTypedef } from '../types/result.js';
 import { droppedValueRelease } from '../stmt/match.js';
+import { _captureOwnershipLines } from '../misc/emit-helpers.js';
 // async-stmt.ts
 
 interface AsyncSub { stateType: string; pollFn: string; resultCType?: string | null; }
@@ -390,9 +391,16 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       } else {
         lines.push(`${I}${si.envType} *${si.envVar} = malloc(sizeof(${si.envType}));`);
       }
+      // #358: captures of the fn's own params/locals are state-frame fields
+      // (collected during the scan phase) — init from self->, not a bare
+      // local (there is none in the poll body). String buffers (the capture
+      // itself or class fields) are shared with the frame field: retain here,
+      // release where env dies (worker end for non-throws, join for throws).
       for (const fv of si.freeVars) {
-        lines.push(`${I}${envRef}->${fv.name} = ${fv.name};`);
+        const src = fv.selfField ? `self->${fv.name}` : fv.name;
+        lines.push(`${I}${envRef}->${fv.name} = ${src};`);
       }
+      for (const l of _captureOwnershipLines(ctx, envRef, si.freeVars, 'retain')) lines.push(`${I}${l}`);
       lines.push(`${I}self->${si.threadVar} = tsc_thread_spawn(${si.fnName}, ${envRef});`);
       lines.push(`${I}self->_state = ${actx.nextCase};`);
       lines.push('        }');
@@ -648,6 +656,10 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           if (si?.throwsTypeName) {
             const errCls = si.throwsTypeName;
             const envPtr = `self->${si.envVar}`;
+            // #358: owned captures (String — its own or class fields,
+            // retained at the spawn call site) are released wherever env
+            // dies — both join exit paths here
+            const capReleases = (ind: string) => _captureOwnershipLines(ctx, envPtr, si.freeVars, 'release').map((l) => ind + l);
             if (ctx._inAsyncTryCatch && ctx._asyncTryCatchDivert !== null && ctx._asyncTryCatchK !== null) {
               // In try: same marker mechanism as a throw — the destination
               // slot is only known after the try body is emitted. The marker
@@ -659,9 +671,11 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
               ctx._asyncThrowSites.push({ k: K, marker, errC: `${envPtr}->result.error`, stmt: s, value: null, errCls });
               lines.push(`${I}if (!${envPtr}->result.ok) {`);
               lines.push(`${I}    ${marker}`);
+              for (const r of capReleases(`${I}    `)) lines.push(r);
               lines.push(`${I}    free(${envPtr});`);
               lines.push(`${I}    ${ctx._asyncTryCatchDivert};`);
               lines.push(`${I}}`);
+              for (const r of capReleases(I)) lines.push(r);
               lines.push(`${I}free(${envPtr});`);
               return;
             }
@@ -674,6 +688,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
               const payload = _repackErrFor([errCls], `${envPtr}->result.error`, dstNames)!;
               lines.push(`${I}if (!${envPtr}->result.ok) {`);
               lines.push(`${I}    self->_result = (${sctx.resultCType}){.ok = false, .error = ${payload}};`);
+              for (const r of capReleases(`${I}    `)) lines.push(r);
               lines.push(`${I}    free(${envPtr});`);
               if (sctx.hasCleanup) {
                 lines.push(`${I}    goto _cleanup;`);
@@ -682,6 +697,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
                 lines.push(`${I}    return;`);
               }
               lines.push(`${I}}`);
+              for (const r of capReleases(I)) lines.push(r);
               lines.push(`${I}free(${envPtr});`);
               return;
             }

@@ -1,0 +1,8 @@
+function work(): void {
+    const msg = "sync-hello";
+    const t = spawn {
+        console.log(msg);
+    };
+    t.join();
+}
+work();

@@ -1,0 +1,15 @@
+class JobErr extends Error {
+    constructor(msg: string) { super(msg); }
+}
+async function main(): Promise<void> {
+    const tag = "job-42";
+    const t = spawn throws JobErr {
+        console.log(tag);
+        throw new JobErr("boom");
+    };
+    try {
+        await t.join();
+    } catch (e: JobErr) {
+        console.log("caught");
+    }
+}

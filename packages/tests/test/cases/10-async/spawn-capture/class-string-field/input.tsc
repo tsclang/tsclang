@@ -1,0 +1,9 @@
+class Label { text: string; }
+async function main(): Promise<void> {
+    const tag = new Label();
+    tag.text = "label-x";
+    const t = spawn {
+        console.log(tag.text);
+    };
+    await t.join();
+}

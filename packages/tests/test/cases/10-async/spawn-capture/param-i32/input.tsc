@@ -1,0 +1,9 @@
+async function work(n: i32): Promise<void> {
+    const t = spawn {
+        console.log(n * 2);
+    };
+    await t.join();
+}
+async function main(): Promise<void> {
+    await work(21);
+}

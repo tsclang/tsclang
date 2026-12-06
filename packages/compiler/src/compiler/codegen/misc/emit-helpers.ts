@@ -4,7 +4,7 @@ import { emitThrowsResultTypedef } from '../types/result.js';
 
 export interface IterMethod { body?: { body?: Stmt[]; stmts?: Stmt[] } | null; }
 interface LocalVar { name: string; ctype: string; initC: string; isConst: boolean; }
-export interface FreeVar { name: string; ctype: string; }
+export interface FreeVar { name: string; ctype: string; selfField?: boolean; }
 interface EnvField { ctype: string; name: string; }
 
 // TS `const` is a constant *binding*, not constant contents. Collection types
@@ -201,6 +201,16 @@ export function _emitSpawnBlock(ctx: CodeGenContext, varName: string | null, bod
       if (!_checkSend(fv.ctype)) {
         throw ctx.errorCode('E306', null, { name: fv.ctype });
       }
+      // #358: non-const pointer captures (Arc<T>, @heap `new`, Mut<T>) are
+      // shallow pointer copies — the parent releases the allocation at scope
+      // end and the worker dangles. The sym-based Arc check above cannot
+      // fire in the async scan phase (lookup fails there), so close by ctype.
+      if (fv.ctype.endsWith(' *') && !fv.ctype.includes('const ')) {
+        const base = fv.ctype.slice(0, -2).trim();
+        if (ctx.classes.has(base)) {
+          throw ctx.errorCode('E418', null, { detail: `thread closure cannot capture '${fv.name}: ${base} *' (Arc/@heap/Mut pointer): use Atomic<T> or a Channel for thread-safe shared state` });
+        }
+      }
     }
 
     const idx = ctx._spawnCount ?? 0;
@@ -324,6 +334,9 @@ export function _emitSpawnBlock(ctx: CodeGenContext, varName: string | null, bod
       const bodyLines2: string[] = [];
       ctx.visitBlock((body.kind === 'Block' ? body : { kind: 'Block', body: bodyStmts }) as Block, bodyLines2, 1);
       for (const l of bodyLines2) fnLines.push(l);
+      // #358: owned captures (String — its own or class fields, retained at
+      // the copy site) are released here — the worker is the last env reader
+      for (const l of _captureOwnershipLines(ctx, 'env', freeVars, 'release')) fnLines.push(`    ${l}`);
       fnLines.push(`    free(env);`);
     }
 
@@ -344,10 +357,48 @@ export function _emitSpawnBlock(ctx: CodeGenContext, varName: string | null, bod
     for (const fv of freeVars) {
       lines.push(`${I2}${envVar}->${fv.name} = ${fv.name};`);
     }
+    // #358: the env now shares String buffers with the owner — retain so a
+    // detached worker (spawn outliving the parent scope) can't read freed
+    // memory; the release happens where env dies (worker end / join)
+    for (const l of _captureOwnershipLines(ctx, envVar, freeVars, 'retain')) lines.push(`${I2}${l}`);
     lines.push(`${I2}tsc_thread_t ${threadVar} = tsc_thread_spawn(${fnName}, ${envVar});`);
 
     return threadVar;
 }
+
+  // #358: String ownership of spawn captures. A capture that IS a String, or
+  // a value class with String fields ('', 'f', 'a.b' access paths), shares
+  // heap buffers with the owner: retain at the env copy site, release
+  // wherever env dies (worker end for non-throws, the join for throws).
+  // Indent-free lines — callers prefix their own.
+  export function _captureOwnershipLines(ctx: CodeGenContext, envExpr: string, freeVars: { name: string; ctype: string }[], op: 'retain' | 'release'): string[] {
+    const pathsOf = (ct: string): string[] => ct === 'String' ? [''] : _captureStringPathsOf(ctx, ct);
+    const out: string[] = [];
+    for (const fv of freeVars) {
+      for (const p of pathsOf(fv.ctype)) {
+        const field = p ? `${fv.name}.${p}` : fv.name;
+        out.push(`tsc_string_${op}(${envExpr}->${field});`);
+      }
+    }
+    return out;
+  }
+
+  function _captureStringPathsOf(ctx: CodeGenContext, ct: string): string[] {
+    const walk = (t: string, d: Set<string>): string[] => {
+      const cls = ctx.classes.get(t);
+      if (!cls?.fields || d.has(t)) return [];
+      d.add(t);
+      const out: string[] = [];
+      for (const f of cls.fields) {
+        const ft = f._ctype || (f.typeAnn ? ctx.resolveType(f.typeAnn) : null);
+        if (!ft) continue;
+        if (ft === 'String') out.push(f.name);
+        else for (const p of walk(ft, d)) out.push(`${f.name}.${p}`);
+      }
+      return out;
+    };
+    return walk(ct, new Set());
+  }
 
   // Collect free (outer-scope) variables referenced in a lambda body
 export function _collectFreeVars(ctx: CodeGenContext, lambda: { params: Param[]; body: Block | Expression | null }) {
@@ -358,11 +409,22 @@ export function _collectFreeVars(ctx: CodeGenContext, lambda: { params: Param[];
       if (!e || typeof e !== 'object') return;
       const nd = e as Record<string, unknown>;
       if (nd.kind === 'Ident' && !seen.has(nd.name as string)) {
-        const sym = ctx.lookup(nd.name as string);
-        // #298 s2: promoted static globals are NOT captured — callback/thread
-        // bodies reference the file-scope global directly (one shared cell;
-        // an env snapshot would split the storage).
-        if (sym?.ctype && !sym._promotedGlobal) { seen.add(nd.name as string); free.push({ name: nd.name as string, ctype: sym.ctype }); }
+        // #358: during the async scan phase the fn's own params/locals are
+        // not in the scope table yet — _preScanTypes is the authoritative
+        // map for them (checked FIRST so a same-named outer symbol can't
+        // shadow the async fn's own field). Such captures are state-frame
+        // fields: selfField marks the call site to init from `self->name`.
+        const pre = ctx._preScanTypes?.get(nd.name as string);
+        if (pre !== undefined) {
+          seen.add(nd.name as string);
+          free.push({ name: nd.name as string, ctype: pre, selfField: true });
+        } else {
+          const sym = ctx.lookup(nd.name as string);
+          // #298 s2: promoted static globals are NOT captured — callback/thread
+          // bodies reference the file-scope global directly (one shared cell;
+          // an env snapshot would split the storage).
+          if (sym?.ctype && !sym._promotedGlobal) { seen.add(nd.name as string); free.push({ name: nd.name as string, ctype: sym.ctype }); }
+        }
       }
       if (nd.callee) walkE(nd.callee);
       if (nd.object) walkE(nd.object);

@@ -117,7 +117,7 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
     }
 
     // Scan fields and collect sub-state fields (also pre-emits any spawn env/fn)
-    const { paramFields, bodyFields, inlined, inlinedTypes, spawnInfos, extraPollParams } = ctx._scanAsyncBody(params, body);
+    const { paramFields, bodyFields, inlined, inlinedTypes, spawnInfos } = ctx._scanAsyncBody(params, body);
     const awaitStates = ctx._collectAwaitStates(body);
     ctx._preScanTypes = null;
 
@@ -218,7 +218,7 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
     // the same so try/catch diagnostics name the function instead of '<function>'.
     const savedFuncName = ctx.currentFuncName;
     ctx.currentFuncName = name;
-    ctx._selfCtx = { promoted, promotedTypes, inlined, inlinedTypes, resultCType, hasThrows, throwsKey, throwsNames, spawnInfos, spawnVarAlias, extraPollParams, stringFields, classFreeFields, arrayFields, arcFields, heapFields, hasCleanup, paramStringFields };
+    ctx._selfCtx = { promoted, promotedTypes, inlined, inlinedTypes, resultCType, hasThrows, throwsKey, throwsNames, spawnInfos, spawnVarAlias, stringFields, classFreeFields, arrayFields, arcFields, heapFields, hasCleanup, paramStringFields };
     ctx._inAsyncFunc = true;
 
     const pollLines = ctx._buildAsyncPoll(body);
@@ -227,11 +227,7 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
     ctx._selfCtx = null;
     ctx.currentFuncName = savedFuncName;
 
-    // Extra poll params from spawn free vars
-    const extraParamsStr = extraPollParams.length > 0
-      ? ', ' + extraPollParams.map((f: FieldInfo) => `${f.ctype} ${f.name}`).join(', ')
-      : '';
-    ctx._emitTopFn(`static void ${pollFn}(${stateType} *self${extraParamsStr})`, pollLines);
+    ctx._emitTopFn(`static void ${pollFn}(${stateType} *self)`, pollLines);
 
     // @static cooperative task: emit static instance, register for main scheduler
     const hasStaticDec = (node.decorators ?? []).some((d: Decorator) => d.name === 'static');

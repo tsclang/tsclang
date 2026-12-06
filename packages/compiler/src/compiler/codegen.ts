@@ -354,7 +354,6 @@ export interface SelfCtx {
   throwsNames?: string[];
   spawnInfos?: SpawnInfo[];
   spawnVarAlias?: Map<string, string>;
-  extraPollParams?: FieldInfo[];
   stringFields: string[];
   classFreeFields: { name: string; freeFn: string }[];
   arrayFields?: { name: string; elemIdent: string }[];

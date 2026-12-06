@@ -436,20 +436,21 @@ class Server {
 - Мутабельный `let` или глобаль → ошибка компилятора
 - Запись module-scope переменной (продвинутой в static global, #298 s2) из тела spawn → ошибка E021: data race на общем хранилище; чтение — напрямую, без env-захвата (race-free, пока никто не пишет)
 - `Arc<T>` или `Weak<T>` → ошибка компилятора
-- `Ref<T>` / `Mut<T>` → ошибка компилятора
+- `Ref<T>` / `Mut<T>` / `@heap new` → E418: non-const указатель (`T *`) — shallow-копия оставила бы worker на освобождённой родителем аллокации; проверка по ctype работает и в sync-контексте, и в async scan-фазе (#358)
 - `@static let` → ошибка компилятора (используй `Atomic<T>`)
 - `await` внутри callback → ошибка компилятора
-- Owned `T` → неявный move, **с рекурсивной проверкой полей** (см. ниже)
+- Owned `T` → копия в env, **с рекурсивной проверкой полей** (см. ниже)
 - Примитив → copy
+- `String` → copy + `tsc_string_retain` на call-site, release там, где умирает env (конец worker'а / join) — detached-воркер не читает freed memory (#358)
 - `Atomic<T>` / `AtomicArray<T>` / `Readonly<T>` → retain/release автоматически
 
-> **Реализовано:** Все правила выше проверяются в `_emitSpawnBlock()` (emit-helpers.ts). Рекурсивная Send-проверка обходит поля класса; Array/Set/Map/opt-типы отвергаются как не-Send. Разрешённые типы: примитивы, string, Atomic, Readonly.
+> **Реализовано:** Все правила выше проверяются в `_emitSpawnBlock()` (emit-helpers.ts). Рекурсивная Send-проверка обходит поля класса; Array/Set/Map/opt-типы отвергаются как не-Send. Разрешённые типы: примитивы, string, Atomic, Readonly. Захваты в async-функции (параметры и промоученные локалы из `self->`) идут тем же путём — см. 10-async-ownership §7.8 (#358).
 
 **Рекурсивная Send-проверка owned типов:**
 
-Перед move в `Thread.spawn` компилятор рекурсивно обходит все поля типа. Тип считается thread-safe если каждое поле является:
+Перед копированием в env `Thread.spawn` компилятор рекурсивно обходит все поля типа. Тип считается thread-safe если каждое поле является:
 - примитивом
-- `string` (owned, после move принадлежит потоку)
+- `string` (owned; копия в env удерживает буфер retain'ом, release — при смерти env, #358)
 - `Atomic<T>` / `AtomicArray<T>` / `Readonly<T>`
 - другим owned типом, рекурсивно прошедшим ту же проверку
 
@@ -471,7 +472,7 @@ Thread.spawn(() => { use(n) })
 ```typescript
 class Message {
     id:   i32
-    body: string   // ok — owned string, после move принадлежит потоку
+    body: string   // ok — env-копия удерживает буфер tsc_string_retain(#358)
 }
 
 const msg = new Message(1, "hello")

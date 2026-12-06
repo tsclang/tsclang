@@ -1,0 +1,7 @@
+async function main(): Promise<void> {
+    const n: i32 = 41;
+    const t = spawn {
+        console.log(n + 1);
+    };
+    await t.join();
+}
