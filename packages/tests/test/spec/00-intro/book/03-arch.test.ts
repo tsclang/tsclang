@@ -186,20 +186,26 @@ console.log(a.v)`)).toThrow(Error, "use of moved value")
     expect(c).toContain("double x = 42.0;")
   })
 
-  // 00.3.5:44-54 + 00.4.3 — console.log shapes
-  test("00.3.5 console.log(\"hello world\") → printf напрямую", () => {
-    expect(compile('console.log("hello world")')).toContain('printf("hello world\\n");')
+  // 00.3.5:44-54 + 00.4.3 — console.log shapes (typed tsc_out_* emission, #325)
+  test("00.3.5 console.log(\"hello world\") → tsc_out_str напрямую", () => {
+    expect(compile('console.log("hello world")')).toContain('tsc_out_str("hello world\\n");')
   })
 
-  test("00.3.5/00.4.3 console.log(42) → tsc_dtoa (JS-стиль печати чисел)", () => {
-    expect(compile("console.log(42)")).toContain("tsc_dtoa(42.0)")
+  test("00.3.5/00.4.3 console.log(42) → tsc_out_f64 (tsc_dtoa внутри, JS-стиль)", () => {
+    expect(compile("console.log(42)")).toContain("tsc_out_f64(42.0);")
+    expect(compile("console.log(42)")).toContain("tsc_out_ch('\\n');")
   })
 
-  test("00.3.5/00.4.3 несколько аргументов мержатся в один printf", () => {
-    expect(compile('console.log("count:", 3)')).toContain('printf("count: %s\\n", tsc_dtoa(3.0));')
+  test("00.3.5/00.4.3 несколько аргументов — типизированная последовательность, соседние литералы мержатся", () => {
+    const c = compile('console.log("count:", 3)')
+    expect(c).toContain('tsc_out_str("count: ");')
+    expect(c).toContain("tsc_out_f64(3.0);")
+    expect(c).toContain("tsc_out_ch('\\n');")
+    // adjacent string literals merge with separators + trailing \n folded in
+    expect(compile('console.log("a", "b")')).toContain('tsc_out_str("a b\\n");')
   })
 
-  // 00.3.6:69-82 — runtime file tree
+  // 00.3.6:69-82 — runtime file tree (platform profiles live in packages/platforms)
   test("00.3.6 runtime-файлы по платформам существуют (полный список книги)", () => {
     const rt = join(ROOT, "packages", "compiler", "src", "runtime")
     for (const f of [
@@ -209,8 +215,8 @@ console.log(a.v)`)).toThrow(Error, "use of moved value")
       expect(existsSync(join(rt, f))).toBe(true)
     }
     expect(existsSync(join(rt, "avr"))).toBe(true)
-    expect(existsSync(join(rt, "platforms"))).toBe(true)
     expect(existsSync(join(rt, "std"))).toBe(true)
+    expect(existsSync(join(ROOT, "packages", "platforms"))).toBe(true)
   })
 
   // 00.3.6:9-17 — desktop C skeleton: runtime.h include, TSC_INIT, return 0

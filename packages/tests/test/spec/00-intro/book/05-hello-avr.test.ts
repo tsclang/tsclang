@@ -22,9 +22,10 @@ describe("00-intro/book — 00.5 hello avr (00.5.1–00.5.4)", () => {
     expect(compile(code)).toBe(compile(code, { target: "avr" }))
   })
 
-  test("00.5.2 printf генерируется всегда, даже для AVR-таргета", () => {
-    expect(compile('console.log("Hello from AVR!");', { target: "avr" }))
-      .toContain('printf("Hello from AVR!\\n");')
+  test("00.5.2 tsc_out_str генерируется всегда, даже для AVR-таргета", () => {
+    const c = compile('console.log("Hello from AVR!");', { target: "avr" })
+    expect(c).toContain('tsc_out_str("Hello from AVR!\\n");')
+    expect(c).not.toContain("printf")
   })
 
   // 00.5.2:25 — runtime.h switches implementations behind #ifdef TSC_EMBEDDED
@@ -98,11 +99,15 @@ let a: Arc<Box> = new Arc<Box>(new Box())
 `, { target: "avr" })).toThrow()
   })
 
-  // 00.5.4:8 — numbers never rely on printf %f: tsc_dtoa even on avr
-  test("00.5.4 console.log(\"count:\", 3) на avr → tsc_dtoa, не %f", () => {
+  // 00.5.4:8-18 — numbers go through tsc_out_f64 (tsc_dtoa runs inside the
+  // runtime helper), never through printf — no %f dependency at all
+  test("00.5.4 console.log(\"count:\", 3) на avr → tsc_out_f64, не %f", () => {
     const c = compile('console.log("count:", 3);', { target: "avr" })
-    expect(c).toContain('printf("count: %s\\n", tsc_dtoa(3.0));')
+    expect(c).toContain('tsc_out_str("count: ");')
+    expect(c).toContain("tsc_out_f64(3.0);")
+    expect(c).toContain("tsc_out_ch('\\n');")
     expect(c).not.toContain("%f")
+    expect(c).not.toContain("printf")
   })
 
   // 00.5.4:29 explicitly documents that brace-form native blocks do not

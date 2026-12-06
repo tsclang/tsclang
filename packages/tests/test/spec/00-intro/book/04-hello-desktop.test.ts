@@ -11,14 +11,14 @@ describe("00-intro/book — 00.4 hello desktop (00.4.1–00.4.7)", () => {
     expect(run('console.log("Hello, World!");')).toBe("Hello, World!")
   })
 
-  // 00.4.1:17-23 skeleton + the printf line from 00.4.3:11-19
-  test("00.4.1 C-скелет: include + int main(void) + TSC_INIT + printf + return 0", () => {
+  // 00.4.1:17-23 skeleton + the tsc_out_str line from 00.4.3:11-19 (#325)
+  test("00.4.1 C-скелет: include + int main(void) + TSC_INIT + tsc_out_str + return 0", () => {
     const c = compile('console.log("Hello, World!");')
     for (const line of [
       '#include "runtime.h"',
       "int main(void) {",
       "    TSC_INIT();",
-      '    printf("Hello, World!\\n");',
+      '    tsc_out_str("Hello, World!\\n");',
       "    return 0;",
       "}",
     ]) {
@@ -56,10 +56,11 @@ console.log("x =", x)
     expect(compile(topLevel)).toContain("void greet_string(String who) {")
   })
 
-  test("00.4.7 конкатенация: tsc_string_concat + временная _tmp_0 + release", () => {
+  test("00.4.7 конкатенация: tsc_string_concat + временная _tmp_0 + tsc_out_string", () => {
     const c = compile(topLevel)
     expect(c).toContain("String _tmp_0 = tsc_string_concat(STR_LIT(\"Hello, \"), who);")
-    expect(c).toContain('printf("%s\\n", _tmp_0.data);')
+    expect(c).toContain("tsc_out_string(_tmp_0);")
+    expect(c).toContain("tsc_out_ch('\\n');")
     expect(c).toContain("tsc_string_release(_tmp_0);")
   })
 
@@ -69,10 +70,13 @@ console.log("x =", x)
     expect(c).toContain("tsc_string_release(name);")
   })
 
-  // 00.4.7:51 — i32 prints via %d (untyped number literal would use tsc_dtoa,
-  // see 00.4.3 `console.log("count:", 3)` in 03-arch.test.ts)
-  test("00.4.7 console.log(\"x =\", x) с i32 → printf(\"x = %d\\n\", x)", () => {
-    expect(compile(topLevel)).toContain('printf("x = %d\\n", x);')
+  // 00.4.7:51 — i32 prints via tsc_out_i32 (untyped number literal would use
+  // tsc_out_f64 → tsc_dtoa inside, see 00.4.3 `console.log("count:", 3)` in 03-arch.test.ts)
+  test("00.4.7 console.log(\"x =\", x) с i32 → tsc_out_str + tsc_out_i32", () => {
+    const c = compile(topLevel)
+    expect(c).toContain('tsc_out_str("x = ");')
+    expect(c).toContain("tsc_out_i32(x);")
+    expect(c).toContain("tsc_out_ch('\\n');")
   })
 
   // 00.4.7:75-82 — variables live inside main(), functions are emitted before main

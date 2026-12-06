@@ -20,7 +20,7 @@ describe("00-intro/book — 00.6 hello async (00.6.1–00.6.4)", () => {
     expect(c).toContain("main_state _main_sm = {0};")
     expect(c).toContain("while (!_main_sm._done) {")
     expect(c).toContain("main_poll(&_main_sm);")
-    expect(c).toContain('printf("hello async\\n");')
+    expect(c).toContain('tsc_out_str("hello async\\n");')
     expect(c).toContain("self->_done = true;")
   })
 
@@ -52,7 +52,7 @@ async function main(): Promise<void> {
     const sync = compile('console.log("Hello!");')
     const async = compile('async function main(): Promise<void> {\n    console.log("Hello!");\n}')
     expect(sync).not.toContain("main_state")
-    expect(sync).toContain('printf("Hello!\\n");')
+    expect(sync).toContain('tsc_out_str("Hello!\\n");')
     expect(async).toContain("main_state")
   })
 
