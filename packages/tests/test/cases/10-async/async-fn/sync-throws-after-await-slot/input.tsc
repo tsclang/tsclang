@@ -1,0 +1,15 @@
+class AppError { message: string; }
+async function fetchV(): i32 throws AppError { return 5; }
+function make(v: i32): i32 throws AppError {
+    if (v < 0) { throw new AppError("neg"); }
+    return v * 10;
+}
+async function main(): void {
+    try {
+        const w = await fetchV();
+        const a = make(-1);
+        console.log(w + a);
+    } catch (e: AppError) {
+        console.log(e.message);
+    }
+}

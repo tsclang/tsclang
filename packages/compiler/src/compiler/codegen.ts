@@ -345,6 +345,13 @@ export interface SelfCtx {
   stringFields: string[];
   classFreeFields: { name: string; freeFn: string }[];
   arrayFields?: { name: string; elemIdent: string }[];
+  // Arc allocations created by promoted `new` VarDecls — discovered while the
+  // poll body emits (not known when selfCtx is built). freeFn is set when the
+  // inner class owns strings: X_free runs before tsc_arc_release (#374d).
+  arcFields?: { name: string; freeFn: string | null }[];
+  // @heap class instances from promoted `new` VarDecls — same late discovery.
+  // cname is the sanitized C name (X_destructor / tsc_free at cleanup).
+  heapFields?: { name: string; cname: string }[];
   hasCleanup?: boolean;
   paramStringFields?: string[];
 }
@@ -703,6 +710,12 @@ class Context {
   // stmt, the payload already sits in the spawn env); errCls: the error
   // class a join site carries (si.throwsTypeName), null for throw sites.
   _asyncThrowSites!: { k: number; marker: string; errC: string; stmt: Stmt; value: Expression | null; errCls: string | null }[];
+  // Sync throws-calls inside an async try (#374c): same marker trick as
+  // throw sites, but the rewrite is conditional — the call's own Result is
+  // checked, and only its error arm moves into the try's slot. resName is
+  // the local `Result_* _res_N` slot the call landed in; errCls is the
+  // callee's single error class (union-error calls are rejected up front).
+  _asyncCallDivertSites!: { k: number; marker: string; resName: string; resultType: string; errCls: string; fnName: string; stmt: Stmt }[];
   _expectedType!: string | null;
 
   // Iteration / spawn

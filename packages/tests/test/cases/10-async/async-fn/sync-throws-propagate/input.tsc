@@ -1,0 +1,17 @@
+class AppError { message: string; }
+function make(v: i32): i32 throws AppError {
+    if (v < 0) { throw new AppError("neg"); }
+    return v * 10;
+}
+async function work(): i32 throws AppError {
+    const a = make(-1);
+    return a;
+}
+async function main(): void {
+    try {
+        const r = await work();
+        console.log(r);
+    } catch (e: AppError) {
+        console.log(e.message);
+    }
+}

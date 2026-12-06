@@ -1,0 +1,14 @@
+class AppError { message: string; }
+function make(v: i32): i32 throws AppError {
+    if (v < 0) { throw new AppError("neg"); }
+    return v * 10;
+}
+async function main(): void {
+    let a = 0;
+    try {
+        a = make(3);
+    } catch (e: AppError) {
+        a = -1;
+    }
+    console.log(a);
+}

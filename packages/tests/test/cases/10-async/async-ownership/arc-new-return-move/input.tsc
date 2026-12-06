@@ -1,0 +1,14 @@
+class Node { value: i32; }
+
+async function build(tag: i32): Promise<Arc<Node>> {
+    const n = new Arc<Node>();
+    n.value = tag;
+    return n;
+}
+
+async function main(): Promise<void> {
+    native "(void)printf(\"arcs0=%u\\n\", (unsigned)tsc_debug_live_arcs());";
+    const r = await build(5);
+    console.log(`v=${r.value}`);
+    native "(void)printf(\"arcs1=%u\\n\", (unsigned)tsc_debug_live_arcs());";
+}

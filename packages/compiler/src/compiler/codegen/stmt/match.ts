@@ -403,7 +403,7 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
 // #354): String/Array/class values own heap, primitives own nothing. Used
 // when the statement pose discards the value — Result_free only handles the
 // error arm by design.
-function droppedValueRelease(ctx: CodeGenContext, ctype: string, cExpr: string): string | null {
+export function droppedValueRelease(ctx: CodeGenContext, ctype: string, cExpr: string): string | null {
   if (ctype === 'String') return `tsc_string_release(${cExpr});`;
   // Arc value slot (#370): a bare class pointer in a value slot is a single
   // Arc reference nobody moved — release it

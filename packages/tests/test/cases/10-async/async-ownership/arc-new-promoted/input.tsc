@@ -1,0 +1,14 @@
+class Node { value: i32; }
+
+async function make(tag: i32): Promise<i32> {
+    const n: Arc<Node> = new Node();
+    n.value = tag;
+    return n.value;
+}
+
+async function main(): Promise<void> {
+    native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_arcs());";
+    const r = await make(7);
+    console.log(`${r}`);
+    native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_arcs());";
+}

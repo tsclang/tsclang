@@ -1,0 +1,6 @@
+class AppError { message: string; }
+function make(v: i32): i32 throws AppError { return v; }
+async function main(): void {
+    const a = make(1);
+    console.log(a);
+}

@@ -721,7 +721,7 @@ Docs-only, код/корпус не менялись. Готчи ревизии:
 **Тесты**: `09-errors/cleanup/arc-value-slot-early-{return,throw,break}` [R] — зонды `tsc_debug_live_arcs()` before/after=0; return-кейс покрывает обе позы (`return 0` early + `return a.value` move-through-read), break-кейс — цикл с fallthrough-итерацией.
 
 
-## §33. #374/#375 — if в async + throw ошибки из Arc (a/b + #375 закрыты 2026-12-06)
+## §33. #374/#375 — if в async + throw ошибки из Arc (a/b + #375 закрыты 2026-12-06; c/d закрыты 2026-12-06)
 
 Выросло из «границ» §32 (follow-up #372). Ответ на вопрос «допустим ли `throw a.err`»: компилятор принимает молча → invalid C (#375). Реалистичный путь `throw new E(a.msg)` работает и покрыт.
 
@@ -736,7 +736,9 @@ Docs-only, код/корпус не менялись. Готчи ревизии:
 
 **Goldens**: 26 expected.c — braced-формат однострочных if в async-циклах (было `if (v == 42) goto for_1_end;`, стало блок с фигурными — семантика идентична) + 3 (io/read-line, io/read-line-eof, net/socket-readline) — narrowing-тернарник. Run-шаги (expected.out) подтвердили эквивалентность.
 
-**Остатки #374 (открыты)**: (c) try/catch вокруг sync-throws-вызова в async — catch-механика тихо исчезает; (d) `new` Arc/heap-класса в async → `{0}` без tsc_arc_alloc/malloc + dot-доступ вместо arrow к promoted-полям.
+**Остатки #374 — закрыты (c)/(d) 2026-12-06**, см. §34.
+
+### #375 — error-класс как value-поле + `throw a.err` (закрыт 2026-12-06)
 
 ### #375 — error-класс как value-поле + `throw a.err` (закрыт 2026-12-06)
 
@@ -760,3 +762,35 @@ Docs-only, код/корпус не менялись. Готчи ревизии:
 - Прочие границы: single-error не-borrow путь не проверяет класс против throwsNames (нет E415); `throw fn()` (Call-rvalue) при живых Arc'ах не материализуется (утечка, не UAF).
 
 **Тесты**: `09-errors/cleanup/err-class-value-field-order` [F] (рана 1: Node раньше AppError), `09-errors/cleanup/throw-arc-field` [R] gcc (рана 2: `after=0 safter=0`, throw из Arc-поля). Регенерированы: throw-arc-field/expected.c (retain-copy эмиссия), mx-sync-rethrow-array-elem/expected.c (Index-borrow: старый golden утекал слот — теперь retain + Result_free слота).
+
+## §34. #374(c)(d) — sync-throws-вызов в async + new Arc/@heap в async (закрыты 2026-12-06)
+
+### #374(c) — sync-вызов throws-функции в теле async
+
+**Рана**: такой вызов не принадлежал ни машине await (не await), ни sync-провалу (`ctx.visitStmt` из `_emitAsyncRegStmt`). Три проявления: (1) присваивающая поза в try → false-E415 «Assigning the result…» (sync-проверка не знает про try); (2) VarDecl-поза + использование → «cannot use Result as a value» (поле типизировано всем Result); (3) самая тихая — VarDecl без использования рядом: `self->a = make_i32(self->tag);` — весь Result-структ в слот значения, `.ok` не проверен, catch-арм try не эмитился вовсе (tryCanFail не учитывал).
+
+**Фикс**:
+- `async-stmt.ts` — `_emitAsyncSyncThrowsCall` вызывается ПЕРВЫМ в `_emitAsyncRegStmt` (единая воронка: top-level, ветви if через generic-провал, catch-армы). Три позы: VarDecl-init-Call, ExprStmt-Assign `=` Ident-LHS, bare ExprStmt-Call — Ident-callee + `sym._isThrowsFunc`. Эмиссия: pre-lines → `Result_… _res_N = call;` → маршрут ошибки → извлечение value.
+- Маршрут в try: маркер `__TSC_ASYNC_CALLDIVERT_${K}_${N}__` в новый реестр `ctx._asyncCallDivertSites` (пласмба codegen.ts, init в async-emit.ts рядом с `_asyncThrowSites`). Try-эмиттер: потребление по k===K; `tryCanFail` теперь `|| callSites.length > 0`; вывод класса localSlot-слота — errCls call-сайта в цепочке (typed catch → thrown-New → join errCls → **callee errCls** → throwsKey фн); rewrite маркера в УСЛОВНЫЙ move: `if (!_res_N.ok) { <slotRes> = (<slotType>){.ok=false, .error=_res_N.error}; goto _catch_K; }` — у вызова есть happy-путь, безусловный move throw-шаблона был бы багом.
+- Маршрут вне try: mirror `_emitAsyncThrowStmt` — `self->_result = (resultCType){.ok=false,.error=_res_N.error}` + `_emitLiveSlotFrees` + goto _cleanup / done+return. Контракты: non-throws фн → E415; errCls ≠ throwsKey → E415 (конверсия ошибок в async не поддержана); union-error callee (`_resultErrTypes.length !== 1`) → E415.
+- Извлечение: promoted → `self->a = _res_N.value;` + define (isPointer для `*`-типов — arrow-доступ); локальная → `const int32_t a = _res_N.value;`; assign-поза → LHS через `_selfE` (self-подстановка) + String-release старого; bare → `droppedValueRelease` (экспортирована из match.ts) на happy-пути. Value = move (цель — единственный владелец; `Result_free` value-часть не трогает), `_res_N` не флашится нигде (union-дисциплина).
+- `scan.ts`: VarDecl без typeAnn с init Call→throwsFunc → поле = `_resultValueType` (void → поля нет вовсе). Без этого `promotedTypes` отдавал бы Result-тип и поздние использования E415-ились.
+
+**Границы**: throws-методы (`obj.m()`) в async сохраняют sync-E415 (sync-parity `_findThrowsFuncCall`); конверсия классов ошибок и union-errors — E415; глубоко вложенные позы внутри sync-циклов идут sync-путём (до-существующий шов).
+
+**Тесты**: 10-async/async-fn/sync-throws-{vardecl-in-try, after-await-slot, propagate, assign-in-try, promoted-field} [R gcc] + {no-handling, class-mismatch} [E E415].
+
+### #374(d) — `new` Arc/@heap-класса в теле async
+
+**Рана**: промоученная VarDecl `let n: Arc<T> = new T()` шла generic-путём `_emitAsyncRegStmt` → `ctx._selfE(init)` давал `(Node *){0}` — нулевой указатель без tsc_arc_alloc; dot-доступ вместо arrow (isPointer не ставился); `_cleanup` ничего не релизил; `return n` → double release.
+
+**Фикс** (async-stmt.ts + async-emit.ts + codegen.ts + dispatch.ts):
+- SelfCtx: `arcFields: {name, freeFn|null}[]`, `heapFields: {name, cname}[]` — late-discovery при эмиссии poll-тела; каждый push ставит `hasCleanup = true` → последующие ранние выходы идут через `goto _cleanup`.
+- VarDecl-ветка: arcInner (обе позы аннотации) → `tsc_arc_alloc` + `_emitAsyncArcFieldInits` (полевые дефолты `ptr->f = …`) + define isPointer/isArc + `_registerAsyncArc` (freeFn через `_getStringFields`/`_ensureClassFree`). @heap New → pre-lines (malloc+ctor temp) + `self->h = tmp;` + `_ensureHeapDestructor` + heapFields.
+- `_cleanup`: NULL-guarded `X_free + tsc_arc_release` / `X_destructor + tsc_free` — НЕ NULL-safe, state стартует zeroed.
+- Move-out: `_nullOutMovedAsyncField` (`self->rn = NULL;` для Ident поля arc/heap) вызывается из ОБОИХ Return-хендлеров (`_emitAsyncStmt` ~930 и `_emitAsyncRegStmt`).
+- dispatch.ts: `_heapBaseName(ctx, name)` — heap-Member ветки рендерили `node.object.name` RAW мимо self-подстановки; теперь `promoted.has(name) ? self->name : name`.
+
+**Границы** (закреплены тестами): Arc/@heap параметры async-фн не освобождаются (callee не владеет); await-источники — контракт слота await, не `_cleanup` (arc-new-return-move: `arcs1=1` — caller владеет перемещённой ссылкой).
+
+**Тесты**: 10-async/async-ownership/{arc-new-promoted [R gcc 0/7/0], arc-new-return-move [R gcc 0/5/1], heap-new-promoted [R gcc 7]}.

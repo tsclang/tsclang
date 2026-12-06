@@ -3,6 +3,14 @@ import type { CodeGenContext } from '../../codegen.js';
 import type { Expression, ObjLitProp } from '@tsclang/ast';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { _guardResultValue, _rejectHeapClassArrayElem } from '../types/helpers.js';
+
+// Base expression for a heap-class member access on an Ident: the raw name
+// (sync local), or self->name when the var was promoted into an async/gen
+// state frame (#374d).
+function _heapBaseName(ctx: CodeGenContext, name: string): string {
+    return ctx._selfCtx?.promoted.has(name) ? `self->${name}` : name;
+}
+
 export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] = [], depth: number = 0): string {
     if (!node) return '0';
     ctx._currentNode = node;
@@ -352,14 +360,16 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
             }
           }
         }
-        // Heap pointer var: p.field → p->field (heap class is already a pointer)
+        // Heap pointer var: p.field → p->field (heap class is already a pointer).
+        // The raw name skips exprToC's narrowing — but a promoted async field
+        // lives in the state frame, so it must read self->p (#374d).
         if (sym?._isHeap) {
-          const rawName = node.object.kind === 'Ident' ? node.object.name : ctx.exprToC(node.object, lines, depth);
+          const rawName = node.object.kind === 'Ident' ? _heapBaseName(ctx, node.object.name) : ctx.exprToC(node.object, lines, depth);
           return `${rawName}->${node.prop}`;
         }
         const symType = sym?.ctype?.replace(' *', '');
         if (ctx.classes.get(symType!)?._isHeap && sym?.ctype?.endsWith(' *')) {
-          const rawName = node.object.kind === 'Ident' ? node.object.name : ctx.exprToC(node.object, lines, depth);
+          const rawName = node.object.kind === 'Ident' ? _heapBaseName(ctx, node.object.name) : ctx.exprToC(node.object, lines, depth);
           return `${rawName}->${node.prop}`;
         }
         // Pool opt_ref var: p.field → p.value->field (route through pool pointer)

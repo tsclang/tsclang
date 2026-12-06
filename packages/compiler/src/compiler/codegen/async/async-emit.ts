@@ -211,7 +211,13 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
     const hasCleanup = stringFields.length > 0 || classFreeFields.length > 0 || arrayFields.length > 0;
     const paramStringFields = stringFields.filter((n: string) => paramFields.some((f: FieldInfo) => f.name === n));
 
-    ctx._selfCtx = { promoted, promotedTypes, inlined, inlinedTypes, resultCType, hasThrows, throwsKey, spawnInfos, spawnVarAlias, extraPollParams, stringFields, classFreeFields, arrayFields, hasCleanup, paramStringFields };
+    // Arc/heap allocations are discovered while the poll body emits (promoted
+    // `new` VarDecls) and pushed into these arrays; each push also flips
+    // hasCleanup so subsequent early exits take the _cleanup path (#374d).
+    const arcFields: { name: string; freeFn: string | null }[] = [];
+    const heapFields: { name: string; cname: string }[] = [];
+
+    ctx._selfCtx = { promoted, promotedTypes, inlined, inlinedTypes, resultCType, hasThrows, throwsKey, spawnInfos, spawnVarAlias, extraPollParams, stringFields, classFreeFields, arrayFields, arcFields, heapFields, hasCleanup, paramStringFields };
     ctx._inAsyncFunc = true;
 
     const pollLines = ctx._buildAsyncPoll(body);
@@ -255,6 +261,7 @@ export function _buildAsyncPoll(ctx: CodeGenContext, body: Block | null) {
     ctx._asyncTryCatchK = null;
     ctx._asyncDivertSites = [];
     ctx._asyncThrowSites = [];
+    ctx._asyncCallDivertSites = [];
 
     lines.push('    switch (self->_state) {');
     lines.push('        case 0:');
@@ -292,6 +299,22 @@ export function _buildAsyncPoll(ctx: CodeGenContext, body: Block | null) {
       }
       for (const { name, elemIdent } of (sc.arrayFields ?? [])) {
         lines.push(`            tsc_array_free_${elemIdent}(&self->${name});`);
+      }
+      // Arc/heap fields: the state frame starts zero-filled, so an early exit
+      // BEFORE the allocation site reaches _cleanup with a NULL field — the
+      // guards keep that path free (tsc_arc_release/X_destructor are not
+      // NULL-safe). Fields moved out by `return n` are nulled at the return.
+      for (const { name, freeFn } of (sc.arcFields ?? [])) {
+        lines.push(`            if (self->${name} != NULL) {`);
+        if (freeFn) lines.push(`                ${freeFn}(self->${name});`);
+        lines.push(`                tsc_arc_release(self->${name});`);
+        lines.push('            }');
+      }
+      for (const { name, cname } of (sc.heapFields ?? [])) {
+        lines.push(`            if (self->${name} != NULL) {`);
+        lines.push(`                ${cname}_destructor(self->${name});`);
+        lines.push(`                tsc_free(self->${name});`);
+        lines.push('            }');
       }
       lines.push('            self->_done = true;');
       lines.push('            return;');

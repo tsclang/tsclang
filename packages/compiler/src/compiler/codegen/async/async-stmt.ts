@@ -1,9 +1,10 @@
-﻿import type { Stmt, Expression, Switch, ObjLitProp, ArrayPatternElement, Argument, Call, Ident, Block, Throw } from '@tsclang/ast';
+﻿import type { Stmt, Expression, Switch, ObjLitProp, ArrayPatternElement, Argument, Call, Ident, Block, Throw, TypeAnn, TypeRef } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import type { AsyncEmitCtx } from './async-emit.js';
 import type { SpawnInfo } from './scan.js';
 import { _awaitItemCallName, _validatePromiseGroupItems } from './helpers.js';
 import { ensureResultFree, emitThrowsResultTypedef } from '../types/result.js';
+import { droppedValueRelease } from '../stmt/match.js';
 // async-stmt.ts
 
 interface AsyncSub { stateType: string; pollFn: string; resultCType?: string | null; }
@@ -161,6 +162,124 @@ export function _emitAsyncThrowStmt(ctx: CodeGenContext, s: Throw, lines: string
   throw ctx.errorCode('E415', s, { detail: `function "${ctx.currentFuncName ?? '<function>'}" throws but does not declare "throws"` });
 }
 
+// A sync (non-awaited) call to a throws function inside an async body
+// (#374c). Neither machinery owns it: the await path never sees the call,
+// and the sync fallthrough either refuses the pose (E415 from the
+// bare-call/assignment checks) or silently assigns the whole Result struct
+// where the value belongs — `.ok` unchecked, catch arms dead, invalid C.
+// Route it explicitly: the call lands in a local `Result_* _res_N` slot,
+// the error diverts exactly the way a `throw` diverts (a marker line inside
+// a try, rewritten into a conditional slot move once the try's bind slot is
+// known; `self->_result` propagation outside), and the happy path extracts
+// `.value` into the target. Poses: `const/let v = call()`, `v = call()`
+// (Ident LHS), bare `call();` — Ident callees only; throws methods keep
+// their sync E415. Returns true when the statement was handled here.
+export function _emitAsyncSyncThrowsCall(ctx: CodeGenContext, stmt: Stmt, lines: string[], I: string): boolean {
+  let callExpr: Expression | null = null;
+  let pose: 'vardecl' | 'assign' | 'bare' = 'bare';
+  let varName: string | null = null;
+  let varKind: 'let' | 'const' | 'var' | undefined;
+  let assignLeft: Expression | null = null;
+  if (stmt.kind === 'VarDecl') {
+    if (stmt.init?.kind !== 'Call') return false;
+    callExpr = stmt.init;
+    pose = 'vardecl';
+    varName = stmt.name;
+    varKind = stmt.varKind;
+  } else if ((stmt as unknown as { kind?: string }).kind === 'ExprStmt') {
+    const e = (stmt as unknown as { expr?: Expression }).expr;
+    const ea = e as unknown as { kind?: string; op?: string; left?: Expression; right?: Expression } | undefined;
+    if (ea?.kind === 'Assign' && ea.op === '=' && ea.right?.kind === 'Call' && ea.left?.kind === 'Ident') {
+      callExpr = ea.right;
+      pose = 'assign';
+      varName = (ea.left as unknown as { name: string }).name;
+      assignLeft = ea.left;
+    } else if (e?.kind === 'Call') {
+      callExpr = e;
+      pose = 'bare';
+    } else {
+      return false;
+    }
+  } else {
+    return false;
+  }
+  const callee = (callExpr as Call).callee;
+  if (callee?.kind !== 'Ident') return false;
+  const sym = ctx.lookup(callee.name);
+  if (!sym?._isThrowsFunc) return false;
+
+  const sctx = ctx._selfCtx;
+  const resultType = sym._resultType ?? 'int';
+  const isVoid = sym._resultIsVoid ?? true;
+  const valType = sym._resultValueType ?? null;
+  const errTypes = (sym._resultErrTypes ?? []) as string[];
+  if (errTypes.length !== 1) {
+    throw ctx.errorCode('E415', stmt, { detail: `TypeError: throws calls with union error types are not supported inside async functions yet: '${callee.name}()' throws ${errTypes.join(' | ')}` });
+  }
+  const errCls = errTypes[0];
+
+  // The call itself into a local Result slot
+  const resName = `_res_${ctx.tempCount++}`;
+  const pre: string[] = [];
+  const callC = ctx._selfE(callExpr, { pre });
+  for (const l of pre) lines.push(I + l);
+  lines.push(`${I}${resultType} ${resName} = ${callC};`);
+
+  // Error route: marker line inside a try (rewritten by the try emitter),
+  // self->_result propagation outside — same shape as _emitAsyncThrowStmt
+  if (ctx._inAsyncTryCatch && ctx._asyncTryCatchDivert !== null && ctx._asyncTryCatchK !== null) {
+    const K = ctx._asyncTryCatchK;
+    const marker = `__TSC_ASYNC_CALLDIVERT_${K}_${ctx.tempCount++}__`;
+    ctx._asyncCallDivertSites.push({ k: K, marker, resName, resultType, errCls, fnName: callee.name, stmt });
+    lines.push(`${I}${marker}`);
+  } else if (sctx?.hasThrows && sctx.resultCType) {
+    if (errCls !== sctx.throwsKey) {
+      throw ctx.errorCode('E415', stmt, { detail: `TypeError: '${callee.name}()' throws '${errCls}' but '${ctx.currentFuncName ?? '<function>'}' declares 'throws ${sctx.throwsKey}': error conversion inside async functions is not supported yet` });
+    }
+    lines.push(`${I}if (!${resName}.ok) {`);
+    lines.push(`${I}    self->_result = (${sctx.resultCType}){.ok = false, .error = ${resName}.error};`);
+    // The error is materialized in self->_result — flush live try slots
+    ctx._emitLiveSlotFrees(lines, I + '    ');
+    if (sctx.hasCleanup) {
+      lines.push(`${I}    goto _cleanup;`);
+    } else {
+      lines.push(`${I}    self->_done = true;`);
+      lines.push(`${I}    return;`);
+    }
+    lines.push(`${I}}`);
+  } else {
+    throw ctx.errorCode('E415', stmt, { detail: `TypeError: throws call '${callee.name}()' inside async function '${ctx.currentFuncName ?? '<function>'}' requires error handling: use try/catch or declare 'throws' on the function` });
+  }
+
+  // Happy path: the value arm moves out of the Result (Result_free never
+  // frees it — the target becomes the single owner, sync parity)
+  if (pose === 'vardecl' && !isVoid && varName) {
+    const isPtr = !!valType && valType.endsWith(' *');
+    if (sctx?.promoted.has(varName)) {
+      lines.push(`${I}self->${varName} = ${resName}.value;`);
+      ctx.define(varName, { ctype: valType!, varKind: varKind ?? 'const', isPointer: isPtr });
+    } else {
+      const qualifier = (varKind === 'const' && valType !== 'String') ? 'const ' : '';
+      lines.push(`${I}${qualifier}${valType} ${varName} = ${resName}.value;`);
+      ctx.define(varName, { ctype: valType!, varKind: varKind ?? 'const', isPointer: isPtr });
+    }
+  } else if (pose === 'assign' && varName && !isVoid) {
+    const lhsC = ctx._selfE(assignLeft!);
+    // Re-assigning an owned String: release the old value first (sync parity)
+    if (ctx.inferType(assignLeft!) === 'String') {
+      lines.push(`${I}tsc_string_release(${lhsC});`);
+    }
+    lines.push(`${I}${lhsC} = ${resName}.value;`);
+  } else {
+    // Bare/void pose: nobody moved the value arm — release owned payloads
+    if (!isVoid && valType) {
+      const rel = droppedValueRelease(ctx, valType, `${resName}.value`);
+      if (rel) lines.push(`${I}if (${resName}.ok) { ${rel} }`);
+    }
+  }
+  return true;
+}
+
 // Copy call arguments into the callee's state frame — user async fns take no
 // C parameters in their poll fn; params live as struct fields. Without this
 // the callee polls a zero-filled frame and never sees the caller's values.
@@ -266,7 +385,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
             lines.push(`${I}${ai.resultCType} ${s.name} = ${rhs};`);
           }
         }
-        if (ai.resultCType) ctx.define(s.name, { ctype: ai.resultCType, varKind: s.varKind });
+        if (ai.resultCType) ctx.define(s.name, { ctype: ai.resultCType, varKind: s.varKind, isPointer: ai.resultCType.endsWith(' *') });
         return;
       }
 
@@ -348,7 +467,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         }
       }
       // Define var in scope so subsequent expressions can infer its type
-      if (ai.resultCType) ctx.define(s.name, { ctype: ai.resultCType, varKind: s.varKind });
+      if (ai.resultCType) ctx.define(s.name, { ctype: ai.resultCType, varKind: s.varKind, isPointer: ai.resultCType.endsWith(' *') });
       return;
     }
 
@@ -627,6 +746,14 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         ctx._asyncThrowSites.splice(i, 1);
       }
 
+      // Same for this try's sync throws-call sites (#374c)
+      const callSites: { marker: string; resName: string; resultType: string; errCls: string; fnName: string; stmt: Stmt }[] = [];
+      for (let i = ctx._asyncCallDivertSites.length - 1; i >= 0; i--) {
+        if (ctx._asyncCallDivertSites[i].k !== K) continue;
+        callSites.unshift(ctx._asyncCallDivertSites[i]);
+        ctx._asyncCallDivertSites.splice(i, 1);
+      }
+
       // A try whose awaits cannot fail (no throws callee awaited) and that
       // holds no sync throw has no error path at all: the catch is dead —
       // finally-only semantics, no label plumbing and no E415 — the function
@@ -636,6 +763,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       // preceded it — invalid C), and for non-Result awaits a catch that read
       // `.error` off a non-union slot.
       const tryCanFail = throwSites.length > 0
+        || callSites.length > 0
         || actx.awaitMeta.slice(metaBefore).some((m: { name: string | null }) => !!(m.name && ctx._asyncFuncs.get(m.name)?.throwsKey));
       if (!tryCanFail) {
         if (s.finally) {
@@ -702,6 +830,10 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
               if (t.errCls) { cls = t.errCls; break; }
             }
           }
+          // Sync throws-calls carry the callee's error class (#374c)
+          if (!cls) {
+            for (const c of callSites) { cls = c.errCls; break; }
+          }
           if (!cls && ctx._selfCtx?.throwsKey) cls = ctx._selfCtx.throwsKey;
         }
         if (!cls) {
@@ -736,6 +868,23 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           throw ctx.errorCode('E415', site.stmt, { detail: `TypeError: throws awaits with differently-typed Result values cannot share one catch slot yet: homogeneous throws awaits are required inside try/catch` });
         }
         lines[site.lineIdx] = `${site.indent}if (!self->_await_${site.idx}._result.ok) { self->_await_${bindIdx}._result = self->_await_${site.idx}._result; goto ${errLabel}; }`;
+      }
+
+      // Rewrite this try's sync throws-call markers into conditional slot
+      // moves (#374c): unlike a `throw`, the call has a happy path — the
+      // move runs only when the call's own Result failed, then diverts to
+      // the catch; the `.value` extraction sitting right after the marker
+      // line stays on the happy path. Throws-contract as everywhere: the
+      // callee's single error class must equal the slot's class.
+      for (const site of callSites) {
+        const mi = lines.findIndex((l) => l.includes(site.marker));
+        if (mi < 0) continue;
+        if (slotErrCls && site.errCls !== slotErrCls) {
+          throw ctx.errorCode('E415', site.stmt, { detail: `TypeError: '${site.fnName}()' throws '${site.errCls}' but this try's error slot is '${slotErrCls}': catch it with a matching clause or declare a compatible throws` });
+        }
+        const slotType = localSlot ? `Result_void_${slotErrCls}` : bindSub!.resultCType!;
+        const indent = lines[mi].slice(0, lines[mi].indexOf(site.marker));
+        lines[mi] = `${indent}if (!${site.resName}.ok) { ${slotRes} = (${slotType}){.ok = false, .error = ${site.resName}.error}; goto ${errLabel}; }`;
       }
 
       // Rewrite this try's throw-site markers into slot assignments (#355).
@@ -941,6 +1090,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       } else if (retCtx?.hasThrows) {
         lines.push(`${I}self->_result = (${retCtx.resultCType}){.ok = true};`);
       }
+      _nullOutMovedAsyncField(ctx, retCtx, s.value, lines, I);
       // Return out of a catch arm: the awaited slot dies here unless the
       // returned expression carries the error's ownership away (#354)
       ctx._emitLiveSlotFrees(lines, I, s.value);
@@ -1013,13 +1163,66 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
     ctx._emitAsyncRegStmt(s, lines, actx, I);
 }
 
-  // Emit a regular statement (non-VarDecl, non-Return, non-Await) in async context.
+  // ── Promoted `new`-VarDecl ownership (#374d) ──────────────────────────────
+// The generic promoted path evaluates the initializer via _selfE: for a
+// ctor-less class New that yields `{0}` (cast to `(Node *){0}` — no
+// allocation, ownership silently dropped), and @heap pre-lines are lost
+// entirely (the `_heap_N` temp is never declared). These helpers mirror the
+// sync VarDecl emission (vardecl.ts) into the state frame.
+
+// Field defaults right after a raw tsc_arc_alloc: tsc_arc_alloc calloc()s,
+// so only fields WITH an initializer need an explicit assignment.
+function _emitAsyncArcFieldInits(ctx: CodeGenContext, ptrExpr: string, innerType: string, lines: string[], I: string) {
+    const fields = ctx.classes.get(innerType)?.fields;
+    if (!fields) return;
+    for (const f of fields as unknown as Array<{ name?: string; init?: Expression | null; typeAnn?: TypeAnn | null; _ctype?: string }>) {
+        if (typeof f === 'string' || !f.init) continue;
+        const pre: string[] = [];
+        const prev = ctx._expectedType;
+        ctx._expectedType = f._ctype ?? (f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t');
+        const c = ctx.exprToC(f.init, pre, 0);
+        ctx._expectedType = prev;
+        for (const l of pre) lines.push(I + l);
+        lines.push(`${I}${ptrExpr}->${f.name} = ${c};`);
+    }
+}
+
+// Register a promoted Arc allocation for the _cleanup release: a class with
+// string fields gets X_free before tsc_arc_release (the struct owns them).
+function _registerAsyncArc(ctx: CodeGenContext, sctx: NonNullable<CodeGenContext['_selfCtx']>, name: string, innerType: string) {
+    let freeFn: string | null = null;
+    if (ctx._getStringFields(innerType).length > 0) {
+        ctx._ensureClassFree(innerType);
+        freeFn = ctx.classes.get(innerType)?._classFreeFn ?? null;
+    }
+    (sctx.arcFields ??= []).push({ name, freeFn });
+    sctx.hasCleanup = true;
+}
+
+// `return n` / `return h` of a promoted Arc/heap allocation: the Result owns
+// the reference now — null the frame field so _cleanup does not release/free
+// it a second time (move-out, #374d). Non-Ident values (return n.value etc.)
+// leave the field owned by the frame and _cleanup releases it normally.
+function _nullOutMovedAsyncField(ctx: CodeGenContext, sctx: { arcFields?: { name: string }[]; heapFields?: { name: string }[] } | null | undefined, value: Expression | null | undefined, lines: string[], I: string) {
+    if (!sctx || value?.kind !== 'Ident') return;
+    const rn = (value as Ident).name;
+    if ((sctx.arcFields ?? []).some((f) => f.name === rn) ||
+        (sctx.heapFields ?? []).some((f) => f.name === rn)) {
+        lines.push(`${I}self->${rn} = NULL;`);
+    }
+}
+
+// Emit a regular statement (non-VarDecl, non-Return, non-Await) in async context.
   // actx is needed for Switch: the async if/else switch form is the only one
   // with correct break semantics here — a sync C-switch reached through
   // visitStmt would let `break` fall into the async loop-goto substitution and
   // break the LOOP instead of ending the case (#355).
 export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string[], actx: AsyncEmitCtx, I: string) {
     if (!stmt) return;
+    // Sync throws-calls own their routing (#374c) — before the VarDecl and
+    // generic fallthroughs, which either E415 the pose or assign the whole
+    // Result struct where the value belongs
+    if (_emitAsyncSyncThrowsCall(ctx, stmt, lines, I)) return;
     if (stmt.kind === 'VarDecl') {
       const { name, init } = stmt;
       const sctx = ctx._selfCtx;
@@ -1033,6 +1236,42 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
       }
       if (sctx?.promoted.has(name)) {
         if (init) {
+          // `let n: Arc<T> = new T()` / `let n = new Arc<T>()` — arc alloc
+          // into the frame field + field defaults + pointer identity (->)
+          // + a _cleanup release (#374d). The generic path below would emit
+          // `(Node *){0}` — no allocation, ownership silently dropped.
+          let arcInner: string | null = null;
+          if (init.kind === 'New' && init.name === 'Arc' && init.typeArgs?.[0]?.kind === 'TypeRef') {
+            arcInner = (init.typeArgs[0] as TypeRef).name;
+          } else if (init.kind === 'New' && init.name !== 'Arc' &&
+                     stmt.typeAnn?.kind === 'TypeRef' && stmt.typeAnn.name === 'Arc' &&
+                     stmt.typeAnn.typeArgs?.[0]?.kind === 'TypeRef') {
+            arcInner = (stmt.typeAnn.typeArgs[0] as TypeRef).name;
+          }
+          if (arcInner) {
+            lines.push(`${I}self->${name} = tsc_arc_alloc(sizeof(${arcInner}));`);
+            _emitAsyncArcFieldInits(ctx, `self->${name}`, arcInner, lines, I);
+            ctx.define(name, { ctype: `${arcInner} *`, varKind: stmt.varKind ?? 'const', isPointer: true, isArc: true, derefType: arcInner });
+            _registerAsyncArc(ctx, sctx!, name, arcInner);
+            return;
+          }
+          // @heap class New — the generic path drops the pre-lines (the
+          // `_heap_N` temp is never declared). Capture them, store the temp
+          // in the frame field, register destructor+free at _cleanup (#374d).
+          if (init.kind === 'New') {
+            const cls = ctx.classes.get(init.name);
+            if (cls?._isHeap) {
+              const pre: string[] = [];
+              const tmp = ctx._selfE(init, { pre });
+              for (const l of pre) lines.push(I + l);
+              lines.push(`${I}self->${name} = ${tmp};`);
+              ctx.define(name, { ctype: `${init.name} *`, varKind: stmt.varKind ?? 'const', isPointer: true, derefType: init.name, _isHeap: true });
+              ctx._ensureHeapDestructor(init.name);
+              (sctx!.heapFields ??= []).push({ name, cname: init.name });
+              sctx!.hasCleanup = true;
+              return;
+            }
+          }
           const ct = stmt.typeAnn ? ctx.resolveType(stmt.typeAnn)
                    : (init ? (ctx.inferType(init) || null) : null);
           const prevExpected = ctx._expectedType;
@@ -1045,7 +1284,7 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
               (init.kind === 'Ident' || init.kind === 'Member' || init.kind === 'Index')) {
             lines.push(`${I}tsc_string_retain(self->${name});`);
           }
-          if (ct) ctx.define(name, { ctype: ct, varKind: stmt.varKind ?? 'const' });
+          if (ct) ctx.define(name, { ctype: ct, varKind: stmt.varKind ?? 'const', isPointer: ct.endsWith(' *') });
         }
       } else {
         const tmp: string[] = [];
@@ -1066,6 +1305,10 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
       } else if (sctx?.hasThrows) {
         lines.push(`${I}self->_result = (${sctx.resultCType}){.ok = true};`);
       }
+      // return n / return h of a promoted Arc/heap allocation: the Result
+      // owns the reference now — null the field so _cleanup does not
+      // release/free it a second time (move-out, #374d).
+      _nullOutMovedAsyncField(ctx, sctx, stmt.value, lines, I);
       // Catch-arm return: flush live awaited slots (return e skips, #354)
       ctx._emitLiveSlotFrees(lines, I, stmt.value);
       if (sctx?.hasCleanup) {

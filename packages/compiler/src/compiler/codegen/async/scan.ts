@@ -75,11 +75,23 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
               if (!ct) ct = 'int32_t';
             } else if (typeAnn) {
               ct = ctx.resolveType(typeAnn);
+            } else if (init?.kind === 'Call' && init.callee?.kind === 'Ident') {
+              // Sync throws-call init (#374c): the frame field must hold the
+              // VALUE arm — inferType would type it as the whole Result
+              // struct. A void value has nothing to store: no field at all.
+              const cs = ctx.lookup(init.callee.name);
+              if (cs?._isThrowsFunc) {
+                if (!(cs._resultIsVoid ?? true)) ct = cs._resultValueType ?? 'int32_t';
+              } else {
+                ct = ctx.inferType(init) || 'int32_t';
+              }
             } else if (init) {
               ct = ctx.inferType(init) || 'int32_t';
             } else ct = 'int32_t';
-            bodyFields.push({ name, ctype: ct });
-            preScanTypes.set(name, ct);
+            if (ct) {
+              bodyFields.push({ name, ctype: ct });
+              preScanTypes.set(name, ct);
+            }
           }
         }
         // VarDestructArr (const [x, y] = ...)

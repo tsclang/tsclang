@@ -1,0 +1,12 @@
+@heap class HNode { value: i32; tag: string; }
+
+async function mk(tag: i32): Promise<i32> {
+    const h = new HNode();
+    h.value = tag;
+    return h.value;
+}
+
+async function main(): Promise<void> {
+    const r = await mk(7);
+    console.log(`${r}`);
+}
