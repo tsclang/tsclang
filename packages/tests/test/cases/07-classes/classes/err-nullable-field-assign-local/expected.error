@@ -1,0 +1,2 @@
+assigning a value to a nullable class field requires `new` (heap indirection) or `null`
+error[E422]

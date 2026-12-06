@@ -644,6 +644,10 @@ class Context {
   _emittedTasksTypedefs!: boolean;
   _allStructNames!: Set<string>;
   _forwardDeclared!: Set<string>;
+  /** #359 item 1: name-level pre-registration of user classes (source AND
+   * cname keys), collected before Phase A — nullable field types (X | null →
+   * X*) must see classes declared later in the source (mutual recursion). */
+  _userClassPre!: Map<string, { cname: string; isHeap: boolean }>;
   // Lazy function emission (#295 v2a): top-level functions not yet processed,
   // keyed by name. A forward call pulls the declaration on demand so its C
   // definition lands before the caller's (which is addTop'ed after its body).
@@ -1461,6 +1465,69 @@ class Context {
     if (this._forwardDeclared.has(cname)) return;
     this._forwardDeclared.add(cname);
     this.addTop(`typedef struct ${cname} ${cname};`);
+  }
+
+  // #359 item 1: resolve a user-class FIELD's C type. A nullable field of a
+  // user (non-@heap) class compiles to X* — heap indirection: recursive
+  // layouts stay finite (E129 no longer fires through it), the field owns
+  // its malloc block and the owner's X_free cascades the drop. Locals and
+  // params keep the opt_ value wrapper (embedded-friendly primitives);
+  // @heap classes, pool refs, tuples and collections opt out below. The
+  // result is memoized on the field node — one canonical type per field.
+  /** #359 item 1: `X | null` where X is a bare TypeRef of a user (non-@heap)
+   * class — the nullable-field shape that compiles to X*. Returns the C
+   * pointer type, or null for anything else (Weak<T>/Ref<T>/Arc<T> wrappers,
+   * arrays, tuples, primitives, aliases — they keep their own resolution). */
+  _nullableUserClassFieldPtr(f: { typeAnn?: TypeAnn | null }): string | null {
+    const ta = f.typeAnn;
+    if (ta?.kind !== 'TypeUnion') return null;
+    const allLeaves = this.flattenUnion(ta);
+    const nonNull = allLeaves.filter((t: TypeAnn) => !(t.kind === 'TypeRef' && (t.name === 'null' || t.name === 'undefined'))
+                                      && !(t.kind === 'TypeLiteral' && t.value === 'null'));
+    if (nonNull.length !== 1 || allLeaves.length === nonNull.length) return null;
+    const leaf = nonNull[0];
+    if (leaf.kind !== 'TypeRef' || leaf.typeArgs?.length) return null;
+    const nm = (leaf as TypeRef).name;
+    const entry = this.classes.get(nm);
+    const pre = this._userClassPre?.get(nm);
+    const isUser = !!entry?._userClass || !!pre;
+    const isHeap = !!(entry?._isHeap ?? pre?.isHeap);
+    if (!isUser || isHeap || entry?.isTuple || entry?.isDiscriminatedUnion) return null;
+    const cname = entry?._cname ?? pre?.cname ?? nm;
+    this._ensureForwardDecl(cname);
+    return `${cname} *`;
+  }
+
+  _fieldTypeCType(f: { _fctype?: string; typeAnn?: TypeAnn | null }): string {
+    if (f._fctype) return f._fctype;
+    // Peek before resolving: a nullable field of a user (non-@heap) class
+    // compiles straight to X*. resolveType is NOT called on this path — its
+    // opt_X side effect would embed X by value while X is still incomplete
+    // (mid-Phase-A) and produce invalid C. opt_X materializes only when a
+    // local/param position resolves the same union (Phase B, structs done).
+    let out = this._nullableUserClassFieldPtr(f);
+    if (out === null) out = this.resolveType(f.typeAnn!);
+    f._fctype = out;
+    return out;
+  }
+
+  // #359 item 1: classify a Member LHS/RHS as a nullable user-class field
+  // (compiles to X*, inner class is NOT @heap — those follow the p2 alias
+  // model). Returns the field's owner class entry and the resolved X* type,
+  // or null when the member is not such a field.
+  _nullableClassFieldInfo(objType: string | null | undefined, prop: string):
+      { owner: ClassMeta; ftype: string; base: string } | null {
+    if (!objType) return null;
+    const base = objType.endsWith(' *') ? objType.slice(0, -2) : objType;
+    const owner = this.classes.get(base);
+    if (!owner?._userClass) return null;
+    const field = (owner.fields ?? []).find((f) => f.name === prop);
+    if (!field?.typeAnn) return null;
+    // Strict shape: `X | null` of a bare user class — pointer-resolving
+    // wrappers (Weak<T>, Ref<T>, …) must NOT enter the nullable-field path.
+    const ptr = this._nullableUserClassFieldPtr(field);
+    if (!ptr) return null;
+    return { owner, ftype: this._fieldTypeCType(field), base: ptr.slice(0, -2) };
   }
 
   _genNextCall(sym: SymbolInfo, objC: string) {

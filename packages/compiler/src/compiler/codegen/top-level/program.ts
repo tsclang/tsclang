@@ -721,12 +721,22 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
     //   we forward-declare B so the C compiler knows the type exists.
     ctx._allStructNames = new Set();
     ctx._forwardDeclared = new Set();
+    ctx._userClassPre = new Map();
     for (const node of ast.body) {
       const n = node.kind === 'Export' ? node.decl : node;
       if (!n) continue;
       const prefix = ctx._modulePrefix ?? '';
       if (n.kind === 'ClassDecl') {
         ctx._allStructNames.add(prefix + n.name);
+        // #359 item 1: name-level pre-registration of user classes — a
+        // nullable field type (X | null → X*) must resolve against classes
+        // declared LATER in the source (mutual recursion) before Phase A
+        // registers them. Keyed by source name and cname alike.
+        if (!(n.typeParams as unknown[])?.length) {
+          const info = { cname: prefix + n.name, isHeap: (n.decorators ?? []).some((d: Decorator) => d.name === 'heap') };
+          ctx._userClassPre.set(n.name, info);
+          ctx._userClassPre.set(prefix + n.name, info);
+        }
       } else if (n.kind === 'Interface') {
         const hasMethods = (n.members ?? []).some((m: { kind: string }) => m.kind === 'MethodSig');
         if (!hasMethods) ctx._allStructNames.add(prefix + n.name);
@@ -798,14 +808,15 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
     }
 
     // Pre-check: value cycles through class fields (#355 item 8). A by-value
-    // field embeds its storage — a plain class field, and a nullable one too
-    // (`X | null` wraps into the opt_ value struct). A cycle of those would
-    // need infinite storage; it used to compile silently into an opt_ typedef
-    // over an incomplete struct — uncompilable C with no diagnostic. Pointer-
-    // shaped fields (@heap X*, Ref/Arc/Weak, collections) break cycles and
-    // stay legal. Graph nodes are C names; edges come from field type
-    // annotations plus the embedded superclass. Generic instantiations are
-    // out of scope here — their mono layouts are emitted on demand.
+    // field embeds its storage — a plain class field does; a nullable one of
+    // a user class is pointer-shaped (X*, #359 item 1) and does not. A cycle
+    // of embedded fields would need infinite storage; it used to compile
+    // silently into an opt_ typedef over an incomplete struct — uncompilable
+    // C with no diagnostic. Pointer-shaped fields (@heap X*, nullable user
+    // class X*, Ref/Arc/Weak, collections) break cycles and stay legal. Graph
+    // nodes are C names; edges come from field type annotations plus the
+    // embedded superclass. Generic instantiations are out of scope here —
+    // their mono layouts are emitted on demand.
     {
       const _valueEmbedded = (t: unknown): string[] => {
         const tt = t as TypeAnn | null | undefined;
@@ -820,7 +831,15 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
           const leaves = ctx.flattenUnion(tt).filter((x: TypeAnn) =>
             !(x.kind === 'TypeRef' && (x.name === 'null' || x.name === 'undefined')) &&
             !(x.kind === 'TypeLiteral' && (x as { value?: string }).value === 'null'));
-          if (leaves.length === 1) return _valueEmbedded(leaves[0]);
+          if (leaves.length === 1) {
+            // #359 item 1: a nullable FIELD of a user (non-@heap) class is
+            // pointer-shaped (X*) — the field owns its heap block, so it is
+            // not an embedded value edge and recursion through it is legal.
+            const leaf = leaves[0] as TypeRef;
+            const leafEntry = leaf.kind === 'TypeRef' && !leaf.typeArgs?.length ? ctx.classes.get(leaf.name) : null;
+            if (leafEntry?._userClass && !leafEntry._isHeap && !leafEntry.isTuple) return [];
+            return _valueEmbedded(leaves[0]);
+          }
           return []; // multi-leaf runtime unions are boxed, not embedded
         }
         if (tt.kind === 'TypeObject') {

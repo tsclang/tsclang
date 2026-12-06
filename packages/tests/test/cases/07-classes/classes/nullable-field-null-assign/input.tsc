@@ -1,0 +1,14 @@
+// #359 p1: null assignment to a nullable class field drops the owned block
+// (drop-on-overwrite) and compares against NULL.
+class Node { value: i32 = 0; next: Node | null = null; }
+function work(): void {
+    let a = new Node();
+    a.next = new Node();
+    a.next = null;
+    console.log(a.next == null);
+    console.log(a.next != null);
+}
+function main(): void {
+    work();
+    native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_heap());";
+}

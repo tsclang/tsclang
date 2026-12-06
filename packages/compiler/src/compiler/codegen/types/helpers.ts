@@ -33,7 +33,9 @@ export function _stackSizeOf(ctx: CodeGenContext, ct: string): number {
     }
     const cls = ctx.classes.get(ct);
     if (cls?.isStruct && cls.fields) {
-      return cls.fields.reduce((s: number, f: { typeAnn?: TypeAnn | null }) => s + ctx._stackSizeOf(ctx.resolveType(f.typeAnn)), 0);
+        // #359 item 1: nullable user-class fields are pointer-shaped (X*) —
+        // pointer size, not an opt_ value struct
+        return cls.fields.reduce((s: number, f: { typeAnn?: TypeAnn | null }) => s + ctx._stackSizeOf(cls._userClass ? ctx._fieldTypeCType(f) : ctx.resolveType(f.typeAnn)), 0);
     }
     if (cls?.isTuple && cls.fields) {
       return cls.fields.reduce((s: number, f: { typeAnn?: TypeAnn | null }) => s + ctx._stackSizeOf(ctx.resolveType(f.typeAnn)), 0);

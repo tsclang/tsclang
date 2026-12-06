@@ -1,0 +1,20 @@
+// #359 p1: a nullable class FIELD compiles to X* — recursion is legal
+// without @heap. The field owns its heap block; the owner's X_free cascades.
+// Three links: the cascade in Node_free must recurse (Node_free(next)) —
+// with two links the missing recursion would not leak.
+class Node { value: i32 = 0; next: Node | null = null; }
+function work(): void {
+    let a = new Node();
+    a.value = 1;
+    a.next = new Node();
+    a.next!.value = 2;
+    a.next!.next = new Node();
+    a.next!.next!.value = 3;
+    if (a.next!.next != null) {
+        console.log(a.next!.next!.value);
+    }
+}
+function main(): void {
+    work();
+    native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_heap());";
+}

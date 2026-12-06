@@ -1,0 +1,8 @@
+// #359 p1: only `new X(...)` or `null` may be assigned to a nullable class
+// field — a value local would share owned payloads (no copy semantics yet).
+class Node { value: i32 = 0; next: Node | null = null; }
+function main(): void {
+    let a = new Node();
+    let b = new Node();
+    a.next = b;
+}

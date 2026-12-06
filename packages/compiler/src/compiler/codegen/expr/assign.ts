@@ -2,6 +2,7 @@ import type { Assign, ClassMember, Binary } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { _checkClassMember } from '../misc/emit-helpers.js';
+import { classInitLiteral } from '../misc/new-expr.js';
 // assign.ts
   // Assignment
 export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], depth: number): string | null {
@@ -665,6 +666,53 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
         const I = ' '.repeat(ctx.indent * depth);
         lines.push(`${I}{ ${leftType} _tsc_tmp = ${r}; ${rhsIsBorrow ? retains.join(' ') + ' ' : ''}${freeFn}(&(${l})); ${l} = _tsc_tmp; }`);
         return null;
+      }
+    }
+
+    // #359 item 1: nullable user-class field (`a.next: Node | null` compiles
+    // to Node*) — the field owns its heap block. `= null` drops the old block
+    // and stores NULL; `= new X(...)` allocates the pointee block (E423 on
+    // allocator 'static'), drops the old one and stores the pointer; any other
+    // RHS is a value with no heap home to point at — E422. @heap-typed fields
+    // follow the p2 alias model above and are not handled here.
+    if (node.op === '=' && node.left.kind === 'Member') {
+      const _nfObjType = ctx.inferType(node.left.object);
+      const _nf = ctx._nullableClassFieldInfo(_nfObjType, node.left.prop);
+      if (_nf) {
+        const I = ' '.repeat(ctx.indent * depth);
+        const innerEntry = ctx.classes.get(_nf.base)!;
+        const innerCname = innerEntry._cname ?? _nf.base;
+        ctx._ensureClassFree(_nf.base);
+        const innerFree = innerEntry._classFreeFn;
+        const dropOld = `if (${l} != NULL) { ${innerFree ? `${innerFree}(${l}); ` : ''}tsc_free(${l}); }`;
+        if (node.right?.kind === 'Literal' && node.right.litType === 'null') {
+          lines.push(`${I}${dropOld}`);
+          return `${l} = NULL`;
+        }
+        if (node.right?.kind === 'New') {
+          const rhsCls = ctx.classes.get(node.right.name);
+          const rhsCname = rhsCls ? (rhsCls._cname ?? node.right.name) : node.right.name;
+          if (rhsCname === innerCname && rhsCls?._userClass && !rhsCls._isHeap && !rhsCls._isPool) {
+            if (ctx._allocatorName === 'static') {
+              throw ctx.errorCode('E423', node, { name: node.right.name, allocator: ctx._allocatorName });
+            }
+            // Allocate the pointee block (the same shape a @heap `new` emits),
+            // drop the block being replaced, store the pointer.
+            ctx.includes.add('#include <stdlib.h>');
+            const tmp = `_heap_${ctx.tempCount++}`;
+            lines.push(`${I}${innerCname} *${tmp} = (${innerCname} *)tsc_malloc(sizeof(${innerCname}));`);
+            const hasCtor = innerEntry.methods?.some((m) => m.name === 'constructor');
+            if (hasCtor) {
+              const ctorArgs = (node.right.args ?? []).map((a) => ctx.exprToC(a.expr ?? a, lines, depth)).join(', ');
+              lines.push(`${I}*${tmp} = ${innerCname}_new(${ctorArgs});`);
+            } else {
+              lines.push(`${I}*${tmp} = (${innerCname})${classInitLiteral(ctx, innerEntry, lines, depth)};`);
+            }
+            lines.push(`${I}${dropOld}`);
+            return `${l} = ${tmp}`;
+          }
+        }
+        throw ctx.errorCode('E422', node);
       }
     }
 

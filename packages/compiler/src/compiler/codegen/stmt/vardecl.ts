@@ -59,7 +59,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
       for (const f of fields as unknown as Array<{ name?: string; init?: Expression | null; typeAnn?: TypeAnn | null; _ctype?: string }>) {
         if (typeof f === 'string' || !f.init) continue;
         const prev = ctx._expectedType;
-        ctx._expectedType = f._ctype ?? (f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t');
+        ctx._expectedType = ctx._fieldTypeCType(f);
         const c = ctx.exprToC(f.init, lines, depth);
         ctx._expectedType = prev;
         p(`${name}->${f.name} = ${c};`);

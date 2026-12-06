@@ -189,9 +189,16 @@ export function emitMonoClass(ctx: CodeGenContext, tmpl: ClassDecl, monoName: st
     const fields  = tmpl.members.filter((m: ClassMember): m is Field => m.kind === 'Field');
     const methods = tmpl.members.filter((m: ClassMember): m is Method => m.kind === 'Method');
 
-    // Register class so method dispatch works
+    // Register class so method dispatch works. Field copies drop the
+    // memoized field type (#359 item 1): the mono layout resolves against the
+    // substituted type arguments, not the template's.
+    const fieldCopies = fields.map((f: Field) => ({
+      ...f,
+      _fctype: undefined,
+      typeAnn: f.typeAnn ? ctx.substType(f.typeAnn, subst) : ({ kind: 'TypeRef' as const, name: 'int32_t', typeArgs: [] as TypeAnn[] }),
+    })) as unknown as ClassMetaField[];
     ctx.classes.set(monoName, {
-      fields: fields.map((f: Field) => ({ ...f, typeAnn: f.typeAnn ? ctx.substType(f.typeAnn, subst) : f.typeAnn })) as unknown as ClassMetaField[],
+      fields: fieldCopies,
       methods: methods.map((m: Method) => ({
         ...m,
         returnType: m.returnType ? ctx.substType(m.returnType, subst) : m.returnType,
@@ -203,11 +210,10 @@ export function emitMonoClass(ctx: CodeGenContext, tmpl: ClassDecl, monoName: st
       isStruct: false,
     });
 
-    // Single-line typedef struct
-    const fieldDecls = fields.map((f: Field) => {
-      const ct = ctx.resolveType(ctx.substType(f.typeAnn ?? { kind: 'TypeRef', name: 'int32_t', typeArgs: [] }, subst));
-      return `${ct} ${f.name};`;
-    }).join(' ');
+    // Single-line typedef struct — resolved through _fieldTypeCType on the
+    // registered copies so nullable user-class fields become X* here too.
+    const fieldDecls = (fieldCopies as unknown as { name?: string; _fctype?: string; typeAnn?: TypeAnn | null }[]).map((f) =>
+        `${ctx._fieldTypeCType(f)} ${f.name};`).join(' ');
     ctx.addTop(`typedef struct { ${fieldDecls} } ${monoName};`);
     ctx.addTop('');
 

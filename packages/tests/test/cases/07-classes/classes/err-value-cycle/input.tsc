@@ -1,4 +1,7 @@
+// A non-nullable self field is a by-value edge — infinite size, E129.
+// (The nullable form `next: Node | null` is legal now: #359 item 1 makes it
+// a Node* heap indirection.)
 class Node {
     data: i32;
-    next: Node | null;
+    next: Node;
 }

@@ -1400,7 +1400,7 @@ function _emitAsyncArcFieldInits(ctx: CodeGenContext, ptrExpr: string, innerType
         if (typeof f === 'string' || !f.init) continue;
         const pre: string[] = [];
         const prev = ctx._expectedType;
-        ctx._expectedType = f._ctype ?? (f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t');
+        ctx._expectedType = ctx._fieldTypeCType(f);
         const c = ctx.exprToC(f.init, pre, 0);
         ctx._expectedType = prev;
         for (const l of pre) lines.push(I + l);

@@ -1,0 +1,9 @@
+// #359 p1: mutual recursion through nullable fields — both directions are
+// pointer edges now, no E129.
+class A { b: B | null = null; }
+class B { a: A | null = null; }
+function main(): void {
+    let x = new A();
+    x.b = new B();
+    x.b!.a = new A();
+}

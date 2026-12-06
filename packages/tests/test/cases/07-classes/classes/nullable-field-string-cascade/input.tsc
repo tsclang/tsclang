@@ -1,0 +1,13 @@
+// #359 p1: the owner's X_free cascade releases the nullable field's block —
+// string payloads of the inner node are released too.
+class Item { name: string = "i"; next: Item | null = null; }
+function work(): void {
+    let a = new Item();
+    a.name = "outer";
+    a.next = new Item();
+    a.next!.name = "inner";
+}
+function main(): void {
+    work();
+    native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_heap());";
+}

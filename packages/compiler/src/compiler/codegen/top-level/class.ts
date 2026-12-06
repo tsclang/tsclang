@@ -133,7 +133,7 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
       }
       for (const f of allFields_) {
         if (f.name === 'message' || f.name === 'stack' || f.init) continue;
-        _synthCtorParams.push({ name: f.name as string, ctype: f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t' });
+        _synthCtorParams.push({ name: f.name as string, ctype: ctx._fieldTypeCType(f) });
       }
     }
 
@@ -201,7 +201,7 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
           throw ctx.errorCode('E106', null, { detail: '"never" cannot be used as a field type' });
         }
         const isReadonly = (f.decorators ?? []).some((d: Decorator) => d.name === 'readonly');
-        const ct = f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t';
+        const ct = ctx._fieldTypeCType(f);
         const constPfx = isReadonly ? 'const ' : '';
         if (ct.endsWith(' *')) userFieldParts.push(`${constPfx}${ct.slice(0, -2)} *${f.name};`);
         else userFieldParts.push(`${constPfx}${ct} ${f.name};`);
@@ -215,7 +215,7 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
         const SIZE: Record<string, number> = { int8_t:1, uint8_t:1, char:1, bool:1, int16_t:2, uint16_t:2, int32_t:4, uint32_t:4, float:4, size_t:4, int64_t:8, uint64_t:8, double:8 };
         let offset = 0, padding = 0;
         for (const f of fields) {
-          const ct = f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t';
+          const ct = ctx._fieldTypeCType(f);
           const baseType = ct.endsWith(' *') ? 'size_t' : ct.replace(/^const /, '');
           const align = ALIGN[baseType] ?? 4;
           const size = SIZE[baseType] ?? 4;
@@ -236,7 +236,7 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
         ];
         const allArcFields = [...arcPre, ...userFieldParts, ...arcPost];
         const isSelfRef = fields.some((f: Field) => {
-          const ct = f.typeAnn ? ctx.resolveType(f.typeAnn) : '';
+          const ct = ctx._fieldTypeCType(f);
           return ct.includes(name + ' *') || ct.includes(name + '*');
         });
         if (isSelfRef || ctx._forwardDeclared.has(cname)) {
@@ -254,7 +254,7 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
         }
       } else {
         const isSelfRef = fields.some((f: Field) => {
-          const ct = f.typeAnn ? ctx.resolveType(f.typeAnn) : '';
+          const ct = ctx._fieldTypeCType(f);
           return ct.includes(name + ' *') || ct.includes(name + '*');
         });
         const fieldContent = userFieldParts.length > 0 ? userFieldParts.join(' ') : 'int _dummy;';
@@ -295,7 +295,7 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
         }
         for (const f of allFields_) {
           if (f.name === 'message' || f.name === 'stack') continue;
-          const ftype = f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t';
+          const ftype = ctx._fieldTypeCType(f);
           if (f.init) {
             // Field default applies at construction (TS semantics): literal
             // inits inline; a heap string default gets the transient warning
@@ -537,7 +537,7 @@ export function _getStringFields(ctx: CodeGenContext, className: string): string
     const result: string[] = [];
     for (const f of cls.fields) {
         const fname = typeof f === 'string' ? f : (f.name ?? f);
-        const ftype = f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t';
+        const ftype = ctx._fieldTypeCType(f);
         if (ftype === 'String') result.push(fname);
     }
     return result;
@@ -573,16 +573,40 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
     // through the field class's own _free (#354). Emit the nested helper first
     // so its definition sits above this caller in the top-level order.
     const classFields: { name: string; freeFn: string }[] = [];
+    // #359 item 1: nullable user-class fields (X*) own their malloc block —
+    // free the pointee through its class's _free, then the block itself.
+    const nullableFields: { name: string; freeFn: string | null }[] = [];
     for (const f of cls.fields ?? []) {
         const fname = typeof f === 'string' ? f : (f.name ?? f);
-        const ftype = f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t';
+        const ftype = ctx._fieldTypeCType(f);
         if (ftype !== 'String' && ctx.classes.has(ftype)) {
             ctx._ensureClassFree(ftype);
             const nested = ctx.classes.get(ftype)?._classFreeFn;
             if (nested) classFields.push({ name: fname, freeFn: nested });
+        } else {
+            // Strict shape check (not just `X*`): Weak<T>/Ref<T>/Arc<T> fields
+            // also resolve to pointers but must NOT enter the nullable cascade.
+            const nptr = ctx._nullableUserClassFieldPtr(f);
+            if (nptr) {
+                const innerName = nptr.slice(0, -2);
+                const inner = ctx.classes.get(innerName);
+                // Inner still mid-emission (self/mutual nullable cycle): its
+                // _free is being written right now — the name is deterministic,
+                // and the function is guaranteed to exist because the nullable
+                // field that closes the cycle is itself a resource.
+                const inProgress = inner?._classFreeEmitted && !inner?._classFreeFn;
+                if (inProgress && innerName !== className) {
+                    // Mutual nullable cycle: the inner _free body lands after
+                    // this one — declare it so the cascade call is not an
+                    // implicit function declaration (a hard error on C99+).
+                    ctx.addTop(`static void ${innerName}_free(${innerName} *);`);
+                }
+                ctx._ensureClassFree(innerName);
+                nullableFields.push({ name: fname, freeFn: inner?._classFreeFn ?? (inProgress ? `${innerName}_free` : null) });
+            }
         }
     }
-    if (stringFields.length === 0 && classFields.length === 0 && !isThrowsClass) return;
+    if (stringFields.length === 0 && classFields.length === 0 && nullableFields.length === 0 && !isThrowsClass) return;
     cls._stringFields = stringFields;
     const freeFn = `${className}_free`;
     cls._classFreeFn = freeFn;
@@ -605,6 +629,17 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
                 classByTag.set(tag, arr);
             }
         }
+        // #359 item 1: nullable user-class fields cascade per tag too — the
+        // malloc block is owned only while its variant is the active one.
+        const nullableByTag = new Map<string, { name: string; freeFn: string | null }[]>();
+        for (const nf of nullableFields) {
+            for (const [tag, fields] of Object.entries(cls.tagVariantFields)) {
+                if (!(fields as string[]).includes(nf.name)) continue;
+                const arr = nullableByTag.get(tag) ?? [];
+                arr.push(nf);
+                nullableByTag.set(tag, arr);
+            }
+        }
         const releases = Object.entries(cls.tagVariantFields)
             .map(([tag, fields]) => ({
                 tag,
@@ -612,6 +647,7 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
                     ...(fields as string[]).filter((fn: string) => owned.has(fn))
                         .map((fn: string) => `tsc_string_release(self->${fn});`),
                     ...(classByTag.get(tag) ?? []).map((c) => `${c.freeFn}(&self->${c.name});`),
+                    ...(nullableByTag.get(tag) ?? []).map((n) => `if (self->${n.name} != NULL) { ${n.freeFn ? `${n.freeFn}(self->${n.name}); ` : ''}tsc_free(self->${n.name}); }`),
                 ],
             }))
             .filter((v) => v.parts.length > 0);
@@ -648,6 +684,10 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
     }
     for (const cf of classFields) {
         ctx.addTop(`    ${cf.freeFn}(&self->${cf.name});`);
+    }
+    for (const nf of nullableFields) {
+        const innerDrop = nf.freeFn ? `${nf.freeFn}(self->${nf.name}); ` : '';
+        ctx.addTop(`    if (self->${nf.name} != NULL) { ${innerDrop}tsc_free(self->${nf.name}); }`);
     }
     ctx.addTop(`}`);
     ctx.addTop('');

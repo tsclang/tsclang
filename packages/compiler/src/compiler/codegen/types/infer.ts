@@ -69,6 +69,12 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
           const innerCType = ctx._arrIdentToCType(innerIdent);
           const classDef = ctx.classes.get(innerCType);
           const field = classDef?.fields?.find((f) => f.name === node.prop);
+          // #359 item 1: a nullable user-class field is already pointer-
+          // shaped (X*) and self-nullable — no opt_ wrapper on top of it
+          if (classDef?._userClass && field) {
+            const fc = ctx._fieldTypeCType(field);
+            if (fc.endsWith(' *')) return fc;
+          }
           const fieldCType = field?.typeAnn ? ctx.resolveType(field.typeAnn) : (field?._ctype ?? 'int32_t');
           return `opt_${ctx.cTypeToIdent(fieldCType)}`;
         }
@@ -159,13 +165,21 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
             const structDef = (_objCt ? ctx.classes.get(_objCt) : null) ?? (objSym.derefType ? ctx.classes.get(objSym.derefType) : null);
             if (structDef?.fields) {
               const field = structDef.fields.find((f) => f.name === node.prop);
-              if (field?.typeAnn) return ctx.resolveType(field.typeAnn);
+              if (field?.typeAnn) {
+                // #359 item 1: user-class fields resolve through the field
+                // resolver — a nullable one compiles to X*
+                if (structDef._userClass) return ctx._fieldTypeCType(field);
+                return ctx.resolveType(field.typeAnn);
+              }
               if (field?.ctype) return field.ctype;
               // Check inherited fields from superClass
               if (structDef.superClass) {
                 const baseDef = ctx.classes.get(structDef.superClass);
                 const baseField = baseDef?.fields?.find((f) => f.name === node.prop);
-                if (baseField?.typeAnn) return ctx.resolveType(baseField.typeAnn);
+                if (baseField?.typeAnn) {
+                  if (baseDef?._userClass) return ctx._fieldTypeCType(baseField);
+                  return ctx.resolveType(baseField.typeAnn);
+                }
               }
             }
             // Labeled tuple access: p.x → type of field with label 'x'
@@ -234,7 +248,11 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
             }
             if (sd?.fields) {
               const f = sd.fields.find((ff) => ff.name === node.prop);
-              if (f?.typeAnn) return ctx.resolveType(f.typeAnn);
+              if (f?.typeAnn) {
+                // #359 item 1: nullable user-class fields resolve to X*
+                if (sd._userClass) return ctx._fieldTypeCType(f);
+                return ctx.resolveType(f.typeAnn);
+              }
               if (f?.ctype) return f.ctype;
             }
           }

@@ -1465,6 +1465,40 @@ in long-lived storage reads garbage later. See warning[W017].
 `,
   },
 
+  E422: {
+    code: 'E422',
+    severity: 'error',
+    title: 'value assigned to a nullable class field',
+    message: `assigning a value to a nullable class field requires \`new\` (heap indirection) or \`null\``,
+    help: [
+      `store a fresh value: 'a.next = new Node()' — the field owns its heap block`,
+      `store 'null' to clear the field (the old block is dropped)`,
+      `or keep the value in a local: the field must point at heap-allocated storage`,
+    ],
+    body: `
+A nullable field of a user class compiles to a pointer (X*) that owns its
+heap block — the owner's X_free cascades the drop. A value-typed RHS has no
+heap home to point at: the pointer would dangle the moment the source scope
+ends. Only 'null' and 'new X(...)' may be stored (#359 item 1).
+`,
+  },
+
+  E423: {
+    code: 'E423',
+    severity: 'error',
+    title: 'nullable class field requires heap allocation',
+    message: `a nullable class field stores 'new {name}()' — heap indirection is unavailable when allocator is "{allocator}"`,
+    help: [
+      `use a different allocator profile (heap requires tsc_malloc)`,
+      `or model the absence with a sentinel value on a plain field`,
+    ],
+    body: `
+Storing 'new X()' into a nullable class field allocates the pointee with
+tsc_malloc so the field can own the block. On allocator 'static' there is no
+heap — the store cannot be compiled (#359 item 1).
+`,
+  },
+
   // ── E4xx: Runtime panics ─────────────────────────────────────────────────
   E401: {
     code: 'E401',

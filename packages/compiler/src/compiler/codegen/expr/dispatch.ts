@@ -1119,6 +1119,20 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
           const innerCType = ctx._arrIdentToCType(innerIdent);
           const classDef = ctx.classes.get(innerCType);
           const field = classDef?.fields?.find((f) => f.name === node.prop);
+          // #359 item 1: a nullable user-class field is pointer-shaped (X*)
+          // and self-nullable — return it bare instead of an opt_ wrapper
+          if (classDef?._userClass && field) {
+            const fc = ctx._fieldTypeCType(field);
+            if (fc.endsWith(' *')) {
+              let objC = ctx.exprToC(node.object, lines, depth);
+              if (!['Ident', 'Literal'].includes(node.object.kind)) {
+                const tmp = `_tsc_oc_${ctx.tempCount++}`;
+                lines.push(`${' '.repeat(ctx.indent * depth)}${objType} ${tmp} = ${objC};`);
+                objC = tmp;
+              }
+              return `${objC}.has_value ? ${objC}.value.${node.prop} : NULL`;
+            }
+          }
           const fieldCType = field?.typeAnn ? ctx.resolveType(field.typeAnn) : (field?._ctype ?? 'int32_t');
           const fieldIdent = ctx.cTypeToIdent(fieldCType);
           const optFieldType = `opt_${fieldIdent}`;

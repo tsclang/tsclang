@@ -12,11 +12,11 @@ interface RtTypeParam { name: string; }
 // #352 (W017): field defaults are long-lived storage (every instance carries
 // them) — warn once per field-init node, not per `new` site.
 export const _warnedFieldInits = new WeakSet<object>();
-function classInitLiteral(ctx: CodeGenContext, cls: { fields?: RtClassField[] }, lines: string[], depth: number): string {
+export function classInitLiteral(ctx: CodeGenContext, cls: { fields?: RtClassField[] }, lines: string[], depth: number): string {
     const inited = (cls.fields ?? []).filter((f) => f.init);
     if (inited.length === 0) return '{0}';
     const parts = inited.map((f) => {
-        const ftype = f._ctype ?? (f.typeAnn ? ctx.resolveType(f.typeAnn) : 'int32_t');
+        const ftype = ctx._fieldTypeCType(f);
         if (ftype === 'String' && ctx._isHeapStringInit(f.init!) && !_warnedFieldInits.has(f.init!)) {
             _warnedFieldInits.add(f.init!);
             ctx._warnTransientStringStore(f.init, f.name ?? 'field');
