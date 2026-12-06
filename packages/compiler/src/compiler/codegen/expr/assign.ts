@@ -2,6 +2,7 @@ import type { Assign, ClassMember, Binary } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { _checkClassMember } from '../misc/emit-helpers.js';
+import { _moveZeroableC } from '../stmt/vardecl.js';
 import { classInitLiteral } from '../misc/new-expr.js';
 // assign.ts
   // Assignment
@@ -218,6 +219,32 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
           // Post-statement: must land AFTER the assign line itself — a bare
           // lines.push here emitted `a = NULL;` before `b = a;` (#359 p2).
           ctx._pushPostStmtCleanup(`${I}${node.right.name} = NULL;`);
+        }
+      } else if (rightCtype && rightCtype.startsWith('Array_') && !rightCtype.endsWith(' *') && rightSym?.isArray) {
+        // #360: `b = a` on arrays is a move — mirror the opt_ref_/_isHeap
+        // branches: E002 / E003 / W008 on the source, mark it, zero it after
+        // the assign line, and transfer the payload cleanup registration
+        // from the source to the destination.
+        if (rightSym._moved) {
+          throw ctx.errorCode('E002', node.right, { name: node.right.name });
+        }
+        if (rightSym.varKind === 'const') {
+          if (ctx._strictRules?.size && _moveZeroableC(ctx, rightCtype)) {
+            ctx.warnCode('W008', node, { name: node.right.name });
+          } else {
+            throw ctx.errorCode('E003');
+          }
+        }
+        rightSym._moved = true;
+        rightSym._movedLine = node.line;
+        rightSym._movedSourceNode = node.right;
+        ctx._arrayCleanupTransfer(node.right.name, node.left.name, rightCtype.slice(6));
+        const mayZero = rightSym.varKind === 'let'
+          || (rightSym.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, rightCtype));
+        if (mayZero) {
+          const I = ' '.repeat(ctx.indent * depth);
+          // Post-statement: must land AFTER `b = a;` itself (see #359 p2).
+          ctx._pushPostStmtCleanup(`${I}${node.right.name} = (${rightCtype}){0};`);
         }
       }
     }

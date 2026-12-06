@@ -1442,6 +1442,43 @@ class Context {
     this._registerCleanup(stmt);
   }
 
+  // #360: moving an Array_ handle (`let b = a;` / `b = a;`) hands the payload
+  // to the destination — the source's `tsc_array_free_X(&src)` registration
+  // must follow the value or the scope exit would free a zeroed handle (leak)
+  // while the new owner never frees. Removes the source's registration from
+  // whichever frame holds it (block / loop-body / throws-owned) and registers
+  // the destination's in its declaration frame. Returns true when the source
+  // owned a cleanup (i.e. a transfer happened).
+  _arrayCleanupTransfer(srcName: string, dstName: string, elemIdent: string): boolean {
+    const srcStmt = `tsc_array_free_${elemIdent}(&${srcName})`;
+    const dstStmt = `tsc_array_free_${elemIdent}(&${dstName})`;
+    const tryRemove = (lst: string[] | null | undefined): boolean => {
+      if (!lst) return false;
+      const i = lst.indexOf(srcStmt);
+      if (i < 0) return false;
+      lst.splice(i, 1);
+      return true;
+    };
+    let found = false;
+    for (let f = this._blockCleanupStack.length - 1; f >= 0 && !found; f--) {
+      const lvl = this._blockCleanupStack[f];
+      if (tryRemove(lvl.list)) {
+        lvl.set?.delete(srcStmt);
+        found = true;
+      }
+    }
+    if (!found) found = tryRemove(this._loopBodyCleanups);
+    if (!found) found = tryRemove(this._throwsOwnedVars);
+    if (!found) return false;
+    // The destination inherits ownership — register its cleanup unless it
+    // already owns one (e.g. it was itself a heap array being overwritten).
+    const has = (lst: string[] | null | undefined) => !!lst && lst.includes(dstStmt);
+    const dstHas = this._blockCleanupStack.some((l) => has(l.list))
+      || has(this._loopBodyCleanups) || has(this._throwsOwnedVars);
+    if (!dstHas) this._registerSymCleanup(dstName, dstStmt);
+    return true;
+  }
+
   // #298 s3: is `name` a literal-backed array marked for heapification by
   // an enclosing block's pre-scan (a `push` targets it in that subtree)?
   _litHeapifyHas(name: string): boolean {

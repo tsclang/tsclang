@@ -1,0 +1,7 @@
+let a = new Array<i32>(2);
+let b = new Array<i32>(2);
+a.push(1);
+a.push(2);
+b = a;
+console.log(b.length);
+console.log(b[1]);

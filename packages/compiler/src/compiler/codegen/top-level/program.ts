@@ -957,11 +957,28 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
     // (push on the static C literal would realloc non-heap storage — UB).
     {
       const _litArrays = new Set<string>();
+      // #360: a top-level `let b = a` moves the literal's handle — `push` on
+      // the alias must heapify the ROOT literal's declaration (same rule as
+      // the block-level pre-scan in preScanNestedFns).
+      const _aliasOf = new Map<string, string>();
+      const _resolveAlias = (nm: string): string => {
+        let root = nm;
+        for (let guard = 0; guard < 32; guard++) {
+          const nxt = _aliasOf.get(root);
+          if (!nxt) break;
+          root = nxt;
+        }
+        return root;
+      };
       for (const node of ast.body) {
-        const n = (node.kind === 'Export' ? node.decl : node) as { kind?: string; name?: string; init?: { kind?: string; elems?: { spread?: boolean }[] } } | undefined;
+        const n = (node.kind === 'Export' ? node.decl : node) as { kind?: string; name?: string; init?: { kind?: string; name?: string; elems?: { spread?: boolean }[] } } | undefined;
         if (n?.kind === 'VarDecl' && n.name && n.init?.kind === 'ArrayLit'
             && (n.init.elems?.length ?? 0) > 0 && !(n.init.elems ?? []).some((e) => e.spread)) {
           _litArrays.add(n.name);
+          _aliasOf.delete(n.name); // re-binding shadows any earlier alias
+        } else if (n?.kind === 'VarDecl' && n.name && n.init?.kind === 'Ident' && n.init.name
+            && (_litArrays.has(n.init.name) || _aliasOf.has(n.init.name))) {
+          _aliasOf.set(n.name, _resolveAlias(n.init.name));
         }
       }
       const _rootMarks = new Set<string>();
@@ -972,7 +989,8 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
           const o = nd as Record<string, unknown>;
           if (o.kind === 'Member' && o.prop === 'push' && (o.object as Record<string, unknown> | undefined)?.kind === 'Ident') {
             const nm = (o.object as { name?: string }).name;
-            if (nm && _litArrays.has(nm)) _rootMarks.add(nm);
+            const root = nm ? _resolveAlias(nm) : null;
+            if (nm && root && _litArrays.has(root)) _rootMarks.add(root);
           }
           for (const key of Object.keys(o)) {
             if (key === 'parent') continue;

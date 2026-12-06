@@ -1,0 +1,18 @@
+#include "runtime.h"
+
+typedef struct { int32_t *data; size_t length; size_t capacity; } Array_i32;
+
+int main(void) {
+    TSC_INIT();
+    int32_t _lit_0[] = {1, 2, 3};
+    int32_t *_d_1 = (int32_t*)_tsc_xmalloc(3 * sizeof(int32_t));
+    memcpy(_d_1, _lit_0, 3 * sizeof(int32_t));
+    Array_i32 a = {.data = _d_1, .length = 3, .capacity = 3};
+    Array_i32 b = a;
+    a = (Array_i32){0};
+    tsc_array_push_i32(&b, 4);
+    tsc_out_u64((uint64_t)b.length);
+    tsc_out_ch('\n');
+    tsc_array_free_i32(&b);
+    return 0;
+}

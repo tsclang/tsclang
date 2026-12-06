@@ -29,6 +29,61 @@ export function _moveZeroableC(ctx: CodeGenContext, ctype: string): boolean {
   if (d) return d.isStruct || (!d.isEnum && !d.isTuple && !d.isScalarAlias && !d.isKeyOf && !d.isMutable);
   return ctype.startsWith('Array_') && _isInteriorMutableCollection(ctype);
 }
+
+// #360: `let b = a;` / `let b: T[] = a;` — an Array_ decl initialized from a
+// bare Ident is a MOVE (spec 08-arrays-ownership: arrays are movable owners),
+// not a handle share. Borrow-checks the source (E002 moved, E003/W008 const,
+// E004 ref param), emits `Array_T b = a;`, zeroes the source slot, and
+// transfers the payload cleanup registration from source to destination.
+// Returns false when the init is not a movable array Ident (caller falls
+// through to the regular emit). The decl is emitted without a C `const`
+// qualifier — arrays are interior-mutable, so `const b = a; b.push(x)` must
+// stay legal (as in TS, const restricts rebinding, not mutation).
+function tryArrayMoveDecl(
+  ctx: CodeGenContext, node: VarDecl, lines: string[], depth: number,
+  name: string, ctype: string, init: Expression, varKind: VarDecl['varKind'],
+): boolean {
+  if (init.kind !== 'Ident') return false;
+  const src = ctx.lookup(init.name);
+  if (!src || !src.isArray || src.ctype !== ctype || ctype.endsWith(' *')) return false;
+  if (src._moved) {
+    throw ctx.errorCode('E002', init, { name: init.name });
+  }
+  if (src.varKind === 'const') {
+    // Arrays keep the C const qualifier off (interior-mutable), so a strict
+    // move out of const is zeroable and warnable — see _moveZeroableC.
+    if (ctx._strictRules?.size && _moveZeroableC(ctx, ctype)) {
+      ctx.warnCode('W008', node, { name: init.name });
+    } else {
+      throw ctx.errorCode('E003');
+    }
+  }
+  if (src.isRefParam) {
+    throw ctx.errorCode('E004');
+  }
+  const p = (s: string) => lines.push(' '.repeat(ctx.indent * depth) + s);
+  const elemIdent = ctype.slice(6); // Array_i32 → i32
+  if (ctx._gotoCleanupPreDecls?.has(name)) {
+    // Pre-declared as {0} at fn top (goto-cleanup pattern): assign, don't redeclare
+    p(`${name} = ${init.name};`);
+  } else {
+    p(`${ctype} ${name} = ${init.name};`);
+  }
+  ctx._arrayCleanupTransfer(init.name, name, elemIdent);
+  ctx.define(name, { ctype, elemType: elemIdent, arrElemCType: ctx._arrIdentToCType(elemIdent), isArray: true, varKind });
+  src._moved = true;
+  src._movedLine = node.line;
+  src._movedSourceNode = init;
+  // Zero the source slot unless it is C-const — a leftover live handle would
+  // make both owners free the same payload. Mirrors the generic Ident-move
+  // branch: `let` always, `const` only under strict rules (W008 path).
+  const mayZero = src.varKind === 'let'
+    || (src.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, ctype));
+  if (mayZero) {
+    p(`${init.name} = (${ctype}){0};`);
+  }
+  return true;
+}
 export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[], depth: number) {
     ctx._currentNode = node;
     const I = ' '.repeat(ctx.indent * depth);
@@ -1133,6 +1188,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
               p(`${qualifier}${arrName} ${name} = {.data = ${litVar}, .length = ${elems.length}, .capacity = ${elems.length}};`);
             }
           } else {
+            if (init.kind === 'Ident' && tryArrayMoveDecl(ctx, node, lines, depth, name, arrName, init, varKind)) return;
             ctx._expectedType = arrName;
             ctx._newArrayElemHint = et;
             const initC = ctx.exprToC(init, lines, depth);
@@ -1165,6 +1221,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
             return;
           }
           if (ctype.startsWith('Array_Tuple_')) {
+            if (init.kind === 'Ident' && tryArrayMoveDecl(ctx, node, lines, depth, name, ctype, init, varKind)) return;
             const initC = ctx.exprToC(init, lines, depth);
             const qualifier = varKind === 'const' ? 'const ' : '';
             p(`${qualifier}${ctype} ${name} = ${initC};`);
@@ -1174,6 +1231,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           const elemIdent = ctype.slice(6); // Array_i32 С‚Р–Рў i32
           const etC2 = ctx._arrIdentToCType(elemIdent);
           ctx._ensureArrayStruct(ctype, etC2);
+          if (tryArrayMoveDecl(ctx, node, lines, depth, name, ctype, init, varKind)) return;
           const initC = ctx.exprToC(init, lines, depth);
           const isHeap = HEAP_ARRAY_KEYWORDS.some((k: string) => initC.includes(k));
           const suppressConst2 = ctx._lastSuppressConst;

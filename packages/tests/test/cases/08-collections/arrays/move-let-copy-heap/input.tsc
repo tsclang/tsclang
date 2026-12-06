@@ -1,0 +1,7 @@
+class Item { name: string; constructor(n: string) { this.name = n; } }
+let a = new Array<Item>(1);
+let it = new Item("x");
+a.push(it);
+let b = a;
+console.log(b.length);
+console.log(b[0].name);

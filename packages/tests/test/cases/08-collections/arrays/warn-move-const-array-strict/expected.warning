@@ -1,0 +1,2 @@
+warning[W008]
+cannot move from const binding 'a' in strict mode

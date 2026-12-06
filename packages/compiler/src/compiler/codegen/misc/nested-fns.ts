@@ -109,10 +109,27 @@ export function preScanNestedFns(ctx: CodeGenContext, block: Block, lines: strin
   // early return below.
   {
     const _litArrays = new Set<string>();
+    // #360: `let b = a` moves the literal's handle — a `push` on `b` (or any
+    // link of an alias chain) reallocs the same static literal buffer, so the
+    // alias must heapify the ROOT literal's declaration, not its own.
+    const _aliasOf = new Map<string, string>();
+    const _resolveAlias = (nm: string): string => {
+      let root = nm;
+      for (let guard = 0; guard < 32; guard++) {
+        const nxt = _aliasOf.get(root);
+        if (!nxt) break;
+        root = nxt;
+      }
+      return root;
+    };
     for (const s of block.body) {
       if (s.kind === 'VarDecl' && s.name && s.init?.kind === 'ArrayLit'
           && (s.init.elems?.length ?? 0) > 0 && !s.init.elems.some((e: { spread?: boolean }) => e.spread)) {
         _litArrays.add(s.name);
+        _aliasOf.delete(s.name); // re-binding shadows any earlier alias
+      } else if (s.kind === 'VarDecl' && s.name && s.init?.kind === 'Ident'
+          && (_litArrays.has(s.init.name) || _aliasOf.has(s.init.name))) {
+        _aliasOf.set(s.name, _resolveAlias(s.init.name));
       }
     }
     const _marks = ctx._litHeapifyStack[ctx._litHeapifyStack.length - 1];
@@ -123,7 +140,8 @@ export function preScanNestedFns(ctx: CodeGenContext, block: Block, lines: strin
         const nd = n as Record<string, unknown>;
         if (nd.kind === 'Member' && nd.prop === 'push' && (nd.object as Record<string, unknown> | undefined)?.kind === 'Ident') {
           const nm = (nd.object as { name?: string }).name;
-          if (nm && _litArrays.has(nm)) _marks.add(nm);
+          const root = nm ? _resolveAlias(nm) : null;
+          if (nm && root && _litArrays.has(root)) _marks.add(root);
         }
         for (const key of Object.keys(nd)) {
           if (key === 'kind') continue;

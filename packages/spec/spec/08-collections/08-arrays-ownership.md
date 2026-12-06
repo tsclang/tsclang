@@ -8,17 +8,31 @@
 
 | Паттерн | Семантика | C-вывод |
 |---------|-----------|---------|
-| `let b = a` | Move + zero-out | `Array_i32 b = a; a = (Array_i32){0};` |
-| `const b = a` | Move + zero-out | `const Array_i32 b = a; a = (Array_i32){0};` |
-| `b = a` (reassign) | Move + zero-out | `b = a; a = (Array_i32){0};` |
+| `let b = a` | Move + zero-out + перенос cleanup | `Array_i32 b = a; a = (Array_i32){0};` |
+| `let b: T[] = a` | Move + zero-out + перенос cleanup | `Array_i32 b = a; a = (Array_i32){0};` |
+| `const b = a` | Move (C-const НЕ ставится — массив interior-mutable, `b.push()` легален как в TS) | `Array_i32 b = a; a = (Array_i32){0};` |
+| `b = a` (reassign) | Move + zero-out + перенос cleanup | `b = a; a = (Array_i32){0};` |
+| источник `const a` | default: `E003` (cannot move out of const); strict: `W008` + zero-out (zeroable — interior-mutable) | — |
 
 После move `a` обнуляется, доступ к `a` — ошибка компиляции (`E002: use after move`).
+
+**Перенос cleanup (#360).** Вместе с ownership к `b` переходит и регистрация
+`tsc_array_free_T(&a)` → `tsc_array_free_T(&b)` (рамка объявления `b`): выход
+из scope освобождает payload ровно один раз. Источник без регистрации
+(стек-литерал) не создаёт её и у назначения.
+
+**Литералы и алиасы (#360).** Литерал `[1, 2, 3]` живёт в статическом C-буфере.
+Если где-то в блоке по массиву (или по любому `let b = a`-алиасу этого массива)
+вызывается `push`, pre-scan heapify-ит объявление КОРНЯ: элементы копируются в
+heap при объявлении (`_tsc_xmalloc` + `memcpy`), регистрируется cleanup — push
+не сделает `realloc` статического буфера (UB). Правило распространяется на
+цепочки алиасов (`let b = a; let c = b; c.push(4);` heapify-ит `a`).
 
 ### Передача в функцию
 
 | Паттерн | Семантика | C-вывод |
 |---------|-----------|---------|
-| `foo(a)` (param: `T[]`) | Move + zero-out после вызова | `foo(a); a = (Array_i32){0};` (через `_postStmtCleanups`) |
+| `foo(a)` (param: `T[]`) | Move binding'а: чтение `a` после вызова — `E002`; payload-cleanup остаётся у caller'а (callee НЕ освобождает параметры-массивы — single free) | `foo(a);` — слот не затирается, cleanup caller'а освобождает на выходе из scope |
 
 ```typescript
 function sum(arr: number[]): number { ... }
@@ -28,11 +42,16 @@ console.log(data.length);  // ❌ E002: use after move
 ```
 
 ```c
-double sum_Array_f64(Array_f64 arr) { ... }
+double sum_Array_f64(Array_f64 arr) { ... }  // arr — копия handle, callee не free
 Array_f64 data = ...;
 sum_Array_f64(data);
-memset(&data, 0, sizeof(Array_f64));  // zero-out после вызова
+tsc_array_free_f64(&data);  // cleanup caller'а на выходе из scope
 ```
+
+Примечание: zero-out слота у caller'а здесь не делается — при незатёртом
+handle едиственная точка освобождения payload остаётся cleanup caller'а
+(single free). Это осознанное отличие от локального move (`let b = a`),
+где ownership фактически переходит и cleanup переносится.
 
 ### Ref\<T\> / Mut\<T\>
 
@@ -97,7 +116,7 @@ function view(arr: Ref<number[]>): void { /* borrow */ }
 ```
 
 ```c
-void process_Array_f64(Array_f64 arr) { /* arr перемещён, caller обнулён */ }
+void process_Array_f64(Array_f64 arr) { /* arr — копия handle; binding у caller помечен moved (E002), cleanup остаётся у caller */ }
 void view_Array_f64(const Array_f64 *arr) { /* borrow pointer */ }
 ```
 
