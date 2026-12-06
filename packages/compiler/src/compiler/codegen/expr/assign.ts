@@ -66,6 +66,11 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
           label: 'cannot assign to const',
         });
       }
+      // #359 p2: heap owner reassigned — registered field entries are stale
+      // (they would drop fields of the NEW value), unregister them.
+      if (node.op === '=' && sym?._isHeap) {
+        ctx._unregisterOwnerFieldEntries(node.left.name);
+      }
       // String literal union: convert string literal to enum value
       if (sym && node.right?.kind === 'Literal' && node.right.litType === 'string') {
         const enumDef = ctx.classes.get(sym.ctype!);
@@ -189,7 +194,9 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
         rightSym._movedSourceNode = node.right;
         if (rightSym.varKind === 'let') {
           const I = ' '.repeat(ctx.indent * depth);
-          lines.push(`${I}${node.right.name} = (${rightCtype}){false, NULL, -1};`);
+          // Post-statement: must land AFTER the assign line itself (the
+          // caller pushes the returned expression after this visitor ran).
+          ctx._pushPostStmtCleanup(`${I}${node.right.name} = (${rightCtype}){false, NULL, -1};`);
         }
       } else if (rightSym?._isHeap) {
         if (rightSym._moved) {
@@ -207,7 +214,9 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
         rightSym._movedSourceNode = node.right;
         if (rightSym.varKind === 'let') {
           const I = ' '.repeat(ctx.indent * depth);
-          lines.push(`${I}${node.right.name} = NULL;`);
+          // Post-statement: must land AFTER the assign line itself — a bare
+          // lines.push here emitted `a = NULL;` before `b = a;` (#359 p2).
+          ctx._pushPostStmtCleanup(`${I}${node.right.name} = NULL;`);
         }
       }
     }
@@ -657,6 +666,13 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
         lines.push(`${I}{ ${leftType} _tsc_tmp = ${r}; ${rhsIsBorrow ? retains.join(' ') + ' ' : ''}${freeFn}(&(${l})); ${l} = _tsc_tmp; }`);
         return null;
       }
+    }
+
+    // #359 p2: @heap field ownership — `owner.field… = new X()` / `= heapLocal`
+    // registers the value's drop in the owner's frame (drop-old emitted here,
+    // before the assign line; move nullout via post-stmt cleanup).
+    if (node.op === '=' && node.left.kind === 'Member') {
+      ctx._handleHeapFieldAssign(node, lines, depth);
     }
 
     return `${l} ${node.op} ${r}`;

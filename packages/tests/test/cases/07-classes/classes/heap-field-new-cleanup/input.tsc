@@ -1,0 +1,14 @@
+// #359 p2: fresh `new` assigned to a @heap pointer field — the drop must
+// transfer to the owner's frame (destructor does not cascade pointer fields).
+@heap class Node { value: i32 = 0; next: Node | null = null; }
+function work(): void {
+    let a = new Node();
+    a.value = 1;
+    a.next = new Node();
+    a.next.value = 2;
+    console.log(a.next.value);
+}
+function main(): void {
+    work();
+    native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_heap());";
+}

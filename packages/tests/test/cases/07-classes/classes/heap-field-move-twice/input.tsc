@@ -1,0 +1,8 @@
+// #359 item 2: moving an already-moved heap local into a field — E002.
+@heap class Node { value: i32 = 0; next: Node | null = null; }
+function main(): void {
+    const a = new Node();
+    let n = new Node();
+    a.next = n;
+    a.next = n;
+}

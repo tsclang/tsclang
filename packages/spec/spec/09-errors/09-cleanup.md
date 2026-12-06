@@ -73,7 +73,7 @@ RHS-borrow (Ident/Member/Index/Ternary) — retain-копия: источник 
 
 **try/finally без catch (#350):** finally выполняется первым, затем ошибка **пробрасывается**: в throws-функции `_result = <обёрнутая ошибка>; goto cleanup;`, в обычной — `return <обёрнутая>;`. `try/finally` без catch в функции без `throws` — compile error E415 («try without catch propagates its error: fn must declare 'throws'»). Молчаливое поглощение (`if (!res.ok) { }`) не генерируется.
 
-Desktop-рантайм даёт `tsc_debug_live_strings()` — счётчик живых heap-строк (инкремент в `tsc_string_make` при capacity > 0, декремент при последнем release) — и `tsc_debug_live_arcs()` — счётчик живых Arc-аллокаций (инкремент в `_tsc_arc_alloc`, декремент при финальном release, #370). Тесты ARC-баланса печатают его до/после и требуют `0` (см. cases/09-errors/cleanup/).
+Desktop-рантайм даёт `tsc_debug_live_strings()` — счётчик живых heap-строк (инкремент в `tsc_string_make` при capacity > 0, декремент при последнем release), `tsc_debug_live_arcs()` — счётчик живых Arc-аллокаций (инкремент в `_tsc_arc_alloc`, декремент при финальном release, #370) — и `tsc_debug_live_heap()` — счётчик живых heap-блоков `tsc_malloc`/`tsc_free` (inline-обёртки на desktop; embedded сохраняет zero-cost макросы; #359 п.2). Тесты баланса печатают их до/после и требуют `0` (см. cases/09-errors/cleanup/, cases/07-classes/classes/heap-field-*).
 
 Это гарантирует отсутствие утечек при любом пути выполнения: `goto cleanup` всегда вызывает free для всех Result на стеке функции.
 

@@ -1,0 +1,15 @@
+// #359 p2: aliasing @heap local moved into the field — the local is nulled
+// (single owner), the old field value is dropped on overwrite.
+@heap class Node { value: i32 = 0; next: Node | null = null; }
+function work(): void {
+    let a = new Node();
+    let b = new Node();
+    b.value = 7;
+    a.next = new Node();
+    a.next = b;
+    console.log(a.next.value);
+}
+function main(): void {
+    work();
+    native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_heap());";
+}

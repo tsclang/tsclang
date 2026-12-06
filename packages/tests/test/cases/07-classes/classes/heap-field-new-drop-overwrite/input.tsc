@@ -1,0 +1,14 @@
+// #359 p2: overwriting a field-owned @heap value drops the old one first.
+@heap class Node { value: i32 = 0; next: Node | null = null; }
+function work(): void {
+    let a = new Node();
+    a.next = new Node();
+    a.next.value = 2;
+    a.next = new Node();
+    a.next.value = 3;
+    console.log(a.next.value);
+}
+function main(): void {
+    work();
+    native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_heap());";
+}

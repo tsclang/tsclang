@@ -1,6 +1,6 @@
 // stmt.ts
 import type { Stmt, Block, VarDeclItem } from '@tsclang/ast';
-import type { CodeGenContext } from '../codegen.js';
+import type { CodeGenContext, PoolVar } from '../codegen.js';
 
 export function visitBlock(ctx: CodeGenContext, block: Block, lines: string[], depth: number) {
     // The loop's own body block keeps feeding the loop's break/continue
@@ -22,8 +22,8 @@ export function visitBlock(ctx: CodeGenContext, block: Block, lines: string[], d
       for (const c of ctx._pendingParamCleanups) ctx._registerCleanup(c);
       ctx._pendingParamCleanups = null;
     }
-    const blockPoolVars: { name: string; className: string }[] = [];
-    const blockHeapVars: { name: string; className: string }[] = [];
+    const blockPoolVars: PoolVar[] = [];
+    const blockHeapVars: PoolVar[] = [];
     const prevPoolVars = ctx._currentBlockPoolVars;
     const prevHeapVars = ctx._currentBlockHeapVars;
     ctx._currentBlockPoolVars = blockPoolVars;
@@ -54,7 +54,21 @@ export function visitBlock(ctx: CodeGenContext, block: Block, lines: string[], d
       }
     }
     for (let i = blockHeapVars.length - 1; i >= 0; i--) {
-      const { name, className } = blockHeapVars[i];
+      const entry = blockHeapVars[i];
+      const { name, className } = entry;
+      // #359 p2: field entry ("a->next") — freed BEFORE the owner entry
+      // (reverse registration order = drop glue), guarded per hop, and
+      // suppressed when the owner moved out (return/move escape).
+      if (entry.ownerSym) {
+        if (entry.ownerSym._moved || entry.entryMoved) continue;
+        const cls = ctx.classes.get(className);
+        if (cls?._isHeap) {
+          ctx._ensureHeapDestructor(className);
+          lines.push(`${I}if (${ctx._heapFieldGuard(name)}) { ${className}_destructor(${name}); tsc_free(${name}); }`);
+          entry.entryMoved = true;
+        }
+        continue;
+      }
       const sym = ctx.scopes.length > 0 ? ctx.lookup(name) : null;
       if (sym?._moved) continue;
       const cls = ctx.classes.get(className);

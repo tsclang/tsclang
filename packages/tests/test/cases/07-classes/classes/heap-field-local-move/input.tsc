@@ -1,0 +1,14 @@
+// #359 p2: moving a @heap local into a field — local parity (moved, nulled,
+// no double drop at scope end).
+@heap class Node { value: i32 = 0; next: Node | null = null; }
+function work(): void {
+    let a = new Node();
+    let n = new Node();
+    n.value = 5;
+    a.next = n;
+    console.log(a.next.value);
+}
+function main(): void {
+    work();
+    native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_heap());";
+}

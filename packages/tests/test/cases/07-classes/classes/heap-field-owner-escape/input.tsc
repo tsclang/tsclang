@@ -1,0 +1,12 @@
+// #359 item 2: when the owner escapes via return, its field-owned
+// registrations move with it — no cleanup in the escaping function.
+@heap class Node { value: i32 = 0; next: Node | null = null; }
+function build(): Node {
+    const a = new Node();
+    a.next = new Node();
+    return a;
+}
+function main(): void {
+    const a = build();
+    console.log(a.next!.value);
+}

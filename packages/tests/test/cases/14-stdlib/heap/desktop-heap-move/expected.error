@@ -1,2 +1,2 @@
-use of moved value: "a"
-error[E002]
+cannot move out of "const" binding
+error[E003]

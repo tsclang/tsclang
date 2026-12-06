@@ -1,0 +1,10 @@
+// #359 item 2: a fresh assign inside a nested block is not registered —
+// conservative (leak) but never a wrong free.
+@heap class Node { value: i32 = 0; next: Node | null = null; }
+function main(): void {
+    const a = new Node();
+    if (a.value == 1) {
+        a.next = new Node();
+    }
+    console.log(a.value);
+}

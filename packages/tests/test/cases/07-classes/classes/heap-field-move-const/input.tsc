@@ -1,0 +1,8 @@
+// #359 item 2: moving a const heap binding into a field — E003 (same rule
+// as moving between locals).
+@heap class Node { value: i32 = 0; next: Node | null = null; }
+function main(): void {
+    const a = new Node();
+    const n = new Node();
+    a.next = n;
+}

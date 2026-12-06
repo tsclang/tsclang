@@ -1017,12 +1017,24 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // Move semantics for heap pointers: mark source moved and zero out
+        // Move semantics for heap pointers: mark source moved and zero out.
+        // Self-contained route: marking BEFORE the generic tail's exprToC
+        // made the init read itself trip E002 (use of moved value) — emit
+        // the decl directly and return (#359 p2).
         if (ctype?.endsWith(' *') && init?.kind === 'Ident' && ctx.classes.get(ctype.slice(0, -2))?._isHeap) {
           const initSym3 = ctx.lookup(init.name);
           if (initSym3?._moved) {
             throw ctx.errorCode('E002', init, { name: init.name });
           }
+          if (initSym3?.varKind === 'const') {
+            if (ctx._strictRules?.size) {
+              ctx.warnCode('W008', node, { name: init.name });
+            } else {
+              throw ctx.errorCode('E003');
+            }
+          }
+          p(`${ctx.varDecl(qualifier, ctype, name)} = ${init.name};`);
+          ctx.define(name, { ctype, varKind });
           if (initSym3) {
             initSym3._moved = true;
             initSym3._movedLine = node.line;
@@ -1031,6 +1043,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           if (initSym3?.varKind === 'let') {
             p(`${init.name} = NULL;`);
           }
+          return;
         }
 
         // String literal union: handle string literal init С‚Р–Рў enum value

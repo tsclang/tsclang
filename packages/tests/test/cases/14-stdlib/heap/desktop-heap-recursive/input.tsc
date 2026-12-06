@@ -7,10 +7,12 @@ class Node {
         this.next = null;
     }
 }
+// #359 p2: assigning a heap local to a pointer field MOVES it — the field's
+// owner (child) takes over the drop; read it back through the field.
 function main(): i32 {
-    const root = new Node(1);
-    const child = new Node(2);
+    let child = new Node(2);
+    let root = new Node(1);
     child.next = root;
-    return root.value;
+    return child.next!.value;
 }
 console.log(main());

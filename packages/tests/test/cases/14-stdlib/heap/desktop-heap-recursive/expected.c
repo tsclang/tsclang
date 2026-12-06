@@ -16,15 +16,16 @@ static void Node_destructor(Node *n) {
 
 int32_t _tsc_main(void) {
     Node *_heap_0 = (Node *)tsc_malloc(sizeof(Node));
-    *_heap_0 = Node_new(1);
-    Node *root = _heap_0;
+    *_heap_0 = Node_new(2);
+    Node *child = _heap_0;
     Node *_heap_1 = (Node *)tsc_malloc(sizeof(Node));
-    *_heap_1 = Node_new(2);
-    Node *child = _heap_1;
+    *_heap_1 = Node_new(1);
+    Node *root = _heap_1;
     child->next = root;
-    int32_t _ret_2 = root->value;
+    root = NULL;
+    int32_t _ret_2 = child->next->value;
+    if (child->next != NULL) { Node_destructor(child->next); tsc_free(child->next); }
     if (child != NULL) { Node_destructor(child); tsc_free(child); }
-    if (root != NULL) { Node_destructor(root); tsc_free(root); }
     return _ret_2;
 }
 

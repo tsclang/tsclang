@@ -250,6 +250,13 @@ export interface ClassMeta {
 export interface PoolVar {
   name: string;
   className: string;
+  // #359 p2: field-owned heap entry — name is a member path like "a->next".
+  // The entry lives in the owner local's frame so reverse-order emission
+  // frees children before the owner. ownerSym._moved (owner moved out or
+  // escaped via return) suppresses the drop; entryMoved guards re-emission.
+  ownerSym?: SymbolInfo;
+  ownerName?: string;
+  entryMoved?: boolean;
 }
 
 export interface CleanupLevel {
@@ -1474,6 +1481,172 @@ class Context {
     }
   }
 
+  // ------------------------------------------------------------------
+  // #359 p2: field-owned heap entries ("a->next = new Node()").
+  // A fresh @heap value assigned to a pointer field of an owner local
+  // transfers the drop to the owner's frame — the class destructor does
+  // not cascade pointer fields (alias model), so without this the value
+  // leaks when only the owner is freed.
+  // ------------------------------------------------------------------
+
+  /** Frame index holding the owner local's own entry, or null. `innermost`
+   * requires the entry in the current block's frame (straight-line same-scope
+   * assigns only); otherwise any frame is accepted (return-escape). */
+  _heapLocalFrameIdx(name: string, innermost = false): number | null {
+    if (!this._heapVarStack?.length) return null;
+    for (let s = this._heapVarStack.length - 1; s >= 0; s--) {
+      if (this._heapVarStack[s].some((v) => v.name === name && !v.ownerSym)) {
+        if (!innermost || s === this._heapVarStack.length - 1) return s;
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /** "a->next->next" → "a->next != NULL && a->next->next != NULL" */
+  _heapFieldGuard(path: string): string {
+    const parts = path.split('->');
+    const guards: string[] = [];
+    for (let n = 2; n <= parts.length; n++) {
+      guards.push(parts.slice(0, n).join('->') + ' != NULL');
+    }
+    return guards.join(' && ');
+  }
+
+  /** Exact-path field entry (any frame), for drop-on-overwrite. */
+  _findHeapFieldEntry(path: string): PoolVar | null {
+    if (!this._heapVarStack) return null;
+    for (const frame of this._heapVarStack) {
+      for (const v of frame) {
+        if (v.ownerSym && v.name === path) return v;
+      }
+    }
+    return null;
+  }
+
+  /** Remove the exact-path entry and everything deeper under it. */
+  _removeHeapFieldEntries(path: string) {
+    if (!this._heapVarStack) return;
+    for (const frame of this._heapVarStack) {
+      for (let i = frame.length - 1; i >= 0; i--) {
+        const n = frame[i].name;
+        if (frame[i].ownerSym && (n === path || n.startsWith(path + '->'))) {
+          frame.splice(i, 1);
+        }
+      }
+    }
+  }
+
+  /** Owner local reassigned or left scope-tracking — its field entries are
+   * stale (they would drop fields of the NEW value). */
+  _unregisterOwnerFieldEntries(rootName: string) {
+    if (!this._heapVarStack) return;
+    for (const frame of this._heapVarStack) {
+      for (let i = frame.length - 1; i >= 0; i--) {
+        if (frame[i].ownerName === rootName) frame.splice(i, 1);
+      }
+    }
+  }
+
+  /** Static member-path analysis: `a.next.next` → { path: "a->next->next" }
+   * when the root is an @heap local and every hop lands on a @heap pointer
+   * field. Computed/computed-index and non-Ident roots are rejected. */
+  _heapMemberPath(node: Expression | null | undefined): { path: string; rootName: string; rootSym: SymbolInfo; className: string } | null {
+    let n: any = node;
+    while (n?.kind === 'NonNull') n = n.expr;
+    if (n?.kind !== 'Member' || n.computed) return null;
+    const parts: string[] = [];
+    let cur: any = n;
+    while (cur?.kind === 'Member' && !cur.computed) {
+      if (typeof cur.prop !== 'string') return null;
+      parts.unshift(cur.prop);
+      cur = cur.object;
+      while (cur?.kind === 'NonNull') cur = cur.expr;
+    }
+    if (cur?.kind !== 'Ident' || parts.length === 0) return null;
+    const rootSym = this.lookup(cur.name);
+    if (!rootSym?._isHeap || !rootSym.ctype?.endsWith(' *')) return null;
+    let clsName = rootSym.ctype.slice(0, -2);
+    for (const prop of parts) {
+      const cls = this.classes.get(clsName);
+      if (!cls?._isHeap) return null;
+      const f = (cls.fields ?? []).find((ff: any) => ff.name === prop);
+      if (!f) return null;
+      const ft = (f as any)._ctype || (f.typeAnn ? this.resolveType(f.typeAnn) : null);
+      if (!ft?.endsWith(' *')) return null;
+      clsName = ft.slice(0, -2);
+    }
+    if (!this.classes.get(clsName)?._isHeap) return null;
+    return { path: `${cur.name}->${parts.join('->')}`, rootName: cur.name, rootSym, className: clsName };
+  }
+
+  /** Assign hook for `owner.field… = rhs` on @heap chains. Emits drop-old,
+   * registers/invalidates field entries, applies local-move parity. */
+  _handleHeapFieldAssign(node: Assign, lines: string[], depth: number) {
+    if (node.op !== '=' || node.left?.kind !== 'Member') return;
+    const info = this._heapMemberPath(node.left);
+    if (!info) return;
+    // Register only same-frame straight-line assigns: the owner entry must
+    // live in the CURRENT block frame. Conditional/nested-block assigns are
+    // conservatively skipped (a leak, never a wrong free).
+    const frameIdx = this._heapLocalFrameIdx(info.rootName, true);
+    if (frameIdx == null) {
+      // Still invalidate: a conditional assign to the same path must not be
+      // dropped later by a stale outer registration.
+      this._removeHeapFieldEntries(info.path);
+      return;
+    }
+    const I = ' '.repeat(this.indent * depth);
+    const rhs = node.right;
+    let register = false;
+    let movedSym: SymbolInfo | null = null;
+    if (rhs?.kind === 'New' && !rhs.arraySize && this.classes.get(rhs.name)?._isHeap) {
+      register = true;
+    } else if (rhs?.kind === 'Ident') {
+      if (rhs.name === info.rootName) {
+        // Self-referential (a.next = a): keep the owner's own drop only.
+        this._removeHeapFieldEntries(info.path);
+        return;
+      }
+      const rs = this.lookup(rhs.name);
+      if (rs?._isHeap && rs.ctype?.endsWith(' *')) {
+        // Move into the field — same parity as local-to-local moves.
+        if (rs._moved) {
+          throw this.errorCode('E002', rhs, { name: rhs.name });
+        }
+        if (rs.varKind === 'const') {
+          if (this._strictRules?.size) {
+            this.warnCode('W008', node, { name: rhs.name });
+          } else {
+            throw this.errorCode('E003');
+          }
+        }
+        movedSym = rs;
+        register = true;
+      }
+    }
+    // Drop-on-overwrite: the old field value owned here dies before replace.
+    const existing = this._findHeapFieldEntry(info.path);
+    if (existing && !existing.entryMoved) {
+      this._ensureHeapDestructor(existing.className);
+      lines.push(`${I}if (${this._heapFieldGuard(info.path)}) { ${existing.className}_destructor(${info.path}); tsc_free(${info.path}); }`);
+    }
+    this._removeHeapFieldEntries(info.path);
+    if (register) {
+      this._heapVarStack[frameIdx].push({
+        name: info.path, className: info.className, ownerSym: info.rootSym, ownerName: info.rootName,
+      });
+    }
+    if (movedSym) {
+      movedSym._moved = true;
+      movedSym._movedLine = node.line;
+      movedSym._movedSourceNode = rhs!;
+      if (movedSym.varKind === 'let') {
+        this._pushPostStmtCleanup(`${I}${(rhs as any).name} = NULL;`);
+      }
+    }
+  }
+
   _checkMoved(sym: SymbolInfo | null | undefined, node: NodePos | null, name: string) {
     if (sym?._closureEnvVar) return;
     if (sym?._moved) {
@@ -1514,8 +1687,13 @@ class Context {
   _hasPendingHeapCleanups() {
     if (!this._heapVarStack) return false;
     for (let s = this._heapVarStack.length - 1; s >= 0; s--) {
-      for (const { name } of this._heapVarStack[s]) {
-        const sym = this.scopes.length > 0 ? this.lookup(name) : null;
+      for (const v of this._heapVarStack[s]) {
+        // #359 p2: field entries are suppressed by the OWNER's move state
+        if (v.ownerSym) {
+          if (!v.ownerSym._moved && !v.entryMoved) return true;
+          continue;
+        }
+        const sym = this.scopes.length > 0 ? this.lookup(v.name) : null;
         if (!sym?._moved) return true;
       }
     }
@@ -1527,7 +1705,20 @@ class Context {
     for (let s = this._heapVarStack.length - 1; s >= 0; s--) {
       const vars = this._heapVarStack[s];
       for (let i = vars.length - 1; i >= 0; i--) {
-        const { name, className } = vars[i];
+        const v = vars[i];
+        const { name, className } = v;
+        // #359 p2: field entry ("a->next") — guard every hop, suppress when
+        // the owner moved out (return/move) — the field drop travels with it
+        if (v.ownerSym) {
+          if (v.ownerSym._moved || v.entryMoved) continue;
+          const cls = this.classes.get(className);
+          if (cls?._isHeap) {
+            this._ensureHeapDestructor(className);
+            lines.push(`${I}if (${this._heapFieldGuard(name)}) { ${className}_destructor(${name}); tsc_free(${name}); }`);
+            v.entryMoved = true;
+          }
+          continue;
+        }
         const sym = this.scopes.length > 0 ? this.lookup(name) : null;
         if (sym?._moved) continue;
         const cls = this.classes.get(className);

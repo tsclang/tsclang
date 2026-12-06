@@ -256,8 +256,24 @@ static inline void *_tsc_xrealloc(void *ptr, size_t sz) {
     if (!p) { fprintf(stderr, "panic[E403]: out of memory\n"); abort(); }
     return p;
 }
+/* Desktop: tsc_malloc/tsc_free count live blocks so tests can assert
+ * leak-freedom via tsc_debug_live_heap(). Embedded keeps zero-cost macros. */
+#ifndef TSC_EMBEDDED
+static uint32_t _tsc_live_heap = 0;
+static inline uint32_t tsc_debug_live_heap(void) { return _tsc_live_heap; }
+static inline void *tsc_malloc(size_t sz) {
+    void *p = _tsc_xmalloc(sz);
+    _tsc_live_heap++;
+    return p;
+}
+static inline void tsc_free(void *ptr) {
+    free(ptr);
+    if (ptr) _tsc_live_heap--;
+}
+#else
 #define tsc_malloc(sz) _tsc_xmalloc(sz)
 #define tsc_free(ptr) free(ptr)
+#endif
 
 /* -------------------------------------------------------------------------
  * String РІР‚вЂќ immutable, ARC on desktop, rodata-only on embedded

@@ -489,9 +489,20 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             ctx._inReturnContext = true;
             const retC = _wrapUnknownReturn(ctx.exprToC(node.value, lines, depth), node.value);
             ctx._inReturnContext = false;
-            const retIsOwnedIdent = node.value.kind === 'Ident' && ctx._hasCleanupFor(node.value.name);
+            // #359 p2: a live @heap local is an owned return too — mark it
+            // moved so the func cleanup (and the owner's field entries) is
+            // suppressed instead of freeing the returned pointer (UAF).
+            const _retHeapSym = node.value.kind === 'Ident' ? ctx.lookup(node.value.name) : null;
+            const _retIsHeapLocal = !!(_retHeapSym?._isHeap && !_retHeapSym?._moved
+              && node.value.kind === 'Ident' && ctx._heapLocalFrameIdx(node.value.name) != null);
+            const retIsOwnedIdent = (node.value.kind === 'Ident' && ctx._hasCleanupFor(node.value.name)) || _retIsHeapLocal;
             if (!_isUnknownReturn && !retIsOwnedIdent) ctx._emitRetainIfNeeded(retC, node.value!, p);
             if (retIsOwnedIdent && node.value.kind === 'Ident') ctx._suppressCleanupFor(node.value.name);
+            if (_retIsHeapLocal && _retHeapSym) {
+              _retHeapSym._moved = true;
+              _retHeapSym._movedLine = node.line;
+              _retHeapSym._movedSourceNode = node.value;
+            }
             ctx._markPoolVarMoved(node.value);
             p(`_result = (${tc.resultType}){.ok = true, .value = ${retC}};`);
           } else {
@@ -515,9 +526,20 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           const retC = _wrapUnknownReturn(ctx.exprToC(node.value, lines, depth), node.value);
           ctx._inReturnContext = false;
           const retType = _isUnknownReturn ? 'tsc_unknown' : (ctx.inferType(node.value) ?? 'int32_t');
-          const retIsOwnedIdent = node.value.kind === 'Ident' && ctx._hasCleanupFor(node.value.name);
+          // #359 p2: live @heap local — owned return; mark moved so the
+          // cleanup below skips it (and its field entries) instead of
+          // freeing the pointer that is being returned (UAF via _ret_N).
+          const _retHeapSym = node.value.kind === 'Ident' ? ctx.lookup(node.value.name) : null;
+          const _retIsHeapLocal = !!(_retHeapSym?._isHeap && !_retHeapSym?._moved
+            && node.value.kind === 'Ident' && ctx._heapLocalFrameIdx(node.value.name) != null);
+          const retIsOwnedIdent = (node.value.kind === 'Ident' && ctx._hasCleanupFor(node.value.name)) || _retIsHeapLocal;
           if (retIsOwnedIdent && node.value.kind === 'Ident') {
             ctx._suppressCleanupFor(node.value.name);
+            if (_retIsHeapLocal && _retHeapSym) {
+              _retHeapSym._moved = true;
+              _retHeapSym._movedLine = node.line;
+              _retHeapSym._movedSourceNode = node.value;
+            }
             ctx._markPoolVarMoved(node.value);
             // Remaining scope cleanups must run BEFORE the return — after it
             // they would be dead code and the owned values would leak

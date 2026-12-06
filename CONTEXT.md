@@ -880,3 +880,23 @@ Docs-only, код/корпус не менялись. Готчи ревизии:
 - Enum-доступ (`Color.BOGUS` → `Color_BOGUS` BAD-C) НЕ тронут — отдельная рана, не из #359.
 
 **Тесты:** 07-classes/classes/err-unknown-member-{assign,read,assert-chain,heap-read,heap-assign,inherited} [E] — 6 кейсов; 07:64→70. Полная матрица (все 16 секций): зелёная, ложных срабатываний нет. Спека: 07-classes-ownership.md «Неизвестные члены класса (E130)», INDEX.
+
+## §39. #359 п.2 — field-ownership: владение heap-значением в `X*`-поле @heap-класса (2026-12-06)
+
+**Рана:** деструктор `@heap`-класса не каскадирует по указательным полям (`X | null` → `X*`), а `owner.field = new X()` / `= heapLocal` не регистрировал дроп-цель — детерминированная утечка (live_heap > 0 после scope).
+
+**Механика (assign.ts → `_handleHeapFieldAssign`, codegen.ts):**
+- Field-entry `{ name: "a->next", className, ownerSym, ownerName }` регистрируется в кадре `_heapVarStack` ВЛАДЕЛЬЦА (PoolVar расширен ownerSym/ownerName/entryMoved). Эмиссия — обратный порядок кадра → поля дропаются раньше владельца; null-guard на каждый хоп: `if (a->next != NULL && a->next->next != NULL) { X_destructor(...); tsc_free(...); }` (`_heapFieldGuard`).
+- RHS-диспетчер: fresh `new X()` @heap → регистрация; heap-локаль → **move** с parity (E002/E003/W008), `_moved` + nullout `x = NULL;` через `_pushPostStmtCleanup` (let); RHS === корень пути (`a.next = a`) → только разрегистрация; прочее → без владения.
+- Переприсваивание в тот же путь → drop старого значения ДО assign; присваивание в путь-префикс (`a = …`, `_unregisterOwnerFieldEntries` из assign.ts) и эскейп владельца (`return a` — marking `_moved` в обоих Return-хендлерах control-flow.ts; `b = a`) → разрегистрация/подавление (`ownerSym._moved || entryMoved`).
+- **Консервативность:** регистрация только если entry владельца во ВНУТРЕННЕМ кадре (`_heapLocalFrameIdx(name, innermost=true)`); вложенные блоки/if/loop и условное присваивание → skip (утечка лучше ложного free).
+- Путь распознаёт `_heapMemberPath`: NonNull-цепочки, Ident-root с `_isHeap` + `X *`, каждый хоп — non-computed Member с полем `X*` @heap-класса.
+
+**Попутно 3 pre-existing бага:**
+1. **Nullout-порядок move-присваивания** (`b = a` → `a = NULL; b = a;`): visitor `lines.push` до пуша assign-строки. Фикс — `_pushPostStmtCleanup` (флаш в ExprStmt control-flow.ts:356, vardecl, if/loop-arm'ах; идиом уже использовал method-dispatch.ts).
+2. **False-E002 на heap decl-move** (`let b = a`): vardecl маркировал `_moved` ДО generic-хвоста, чей `exprToC(init)` сам триггерил E002. Фикс — self-contained ранний маршрут (`X *` + Ident + @heap): E002-чек → const-parity (E003/W008) → прямой emit → marking → nullout → return.
+3. **Return-UAF** (`return a` heap-локали): указатель копировался в `_ret_N`, затем оригинал фрился. Фикс — `_retIsHeapLocal` в retIsOwnedIdent (оба Return-пути), marking до `_emitFuncCleanup`, прямой `return a;`.
+
+**Runtime:** desktop-счётчик `_tsc_live_heap` + `tsc_debug_live_heap()` (tsc_malloc/tsc_free → inline-функции; embedded — прежние макросы; rc-блоки строк идут через `_tsc_xmalloc`, не считаются). **Готча тестов:** клинапы эмиссятся в КОНЦЕ блока — счётчик печатать в `main` после вызова `work()` (паттерн 09-errors/cleanup).
+
+**Семантика для спеки:** `child.next = heapLocal` — MOVE (не alias: старый expected 14-stdlib/desktop-heap-recursive пинировал alias-модель, переписан под move). Циклы — только Arc/Weak. Тесты: 07-classes/classes/heap-field-* ×9; 07:70→79, всего 2470. Спека: 07-classes-ownership.md «Владение heap-значением в указательном поле», 09-cleanup.md (счётчик), INDEX (17).
