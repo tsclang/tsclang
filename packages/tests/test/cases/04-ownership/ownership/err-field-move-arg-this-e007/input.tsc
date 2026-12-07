@@ -1,0 +1,18 @@
+class Inner {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+}
+class Outer {
+    inner: Inner;
+    constructor(i: Inner) { this.inner = i; }
+    consume(): void {
+        take(this.inner);
+    }
+}
+function take(x: Inner): void {
+    console.log(x.tag);
+}
+function main(): void {
+    let o = new Outer(new Inner("bolt"));
+    o.consume();
+}

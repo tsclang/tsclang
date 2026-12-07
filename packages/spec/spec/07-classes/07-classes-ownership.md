@@ -33,10 +33,13 @@ W008-затирание в strict требует, чтобы C-декларац�
 | `let b = o.inner` (`o: let`) | Move + zero-out слота поля | `Inner b = o.inner; memset(&o.inner, 0, sizeof(Inner));` |
 | `let b = o.inner` (`o: const`) | ❌ E003 / strict: ⚠️ W008 + zero-out | как для Ident-источника (таблица выше) |
 | `let b = refParam.inner` (параметр `Ref<T>`) | ❌ E004 | — |
+| `let b = this.inner` / `let b = param.inner` (владелец без zero-out-слота) | ❌ `E007: cannot move out of field` (#384) | — |
 | `let s = o.label` (поле `string`) | Retain-копия, источник жив | `tsc_string_retain(o.label); String s = o.label;` |
 | чтение `o.inner` после move | ❌ `E006: use of moved field` | — |
 
 Tuple-поля: strict не затирает (C-декларация объекта остаётся `const`) — см. таблицу выше. Деструктуризация (`const { inner } = o`) — по-прежнему copy-семантика, на move из поля не влияет.
+
+**E007 и zero-out-слот (#384).** Move из поля звук только когда слот владельца затирается после копии — это умеет только локальный `let` (и `const`+strict). У `this` и value-параметров zero-out-слота нет: cleanup владельца (метод освобождает receiver-объект после возврата, callee — параметр) освобождает и поле, и копию — преждевременный release + double release. Раньше такие позиции молча компилировались в сырую поверхностную копию; теперь это `E007`. Ошибка действует только для полей-классов **с реальным `_free`** (string/nested/nullable-поля): класс из одних примитивов (например, `Pair { a: i32; b: i32; }`) тривиально копируем — геттер `return this.pair;` для него остаётся легальным. Обходные пути: `Ref<T>`-заимствование (`look(this.inner)` при `look(x: Ref<Inner>)` → `look_ref_Inner(&self.inner)`) или явная копия через конструктор (`new Inner(this.inner.tag)`).
 
 ### Присваивание элементу массива и `push` (#355 п.10)
 
@@ -60,6 +63,10 @@ Tuple-поля: strict не затирает (C-декларация объек�
 | `foo(a)`, `a` — параметр текущей функции | Move + zero-out (как `let`) | `foo(a); a = (User){0};` |
 | параметр `u: User` внутри `foo` | **Callee владеет параметром** | `User_free(&u)` в конце тела и на каждом `return` |
 | `return u;` (параметр) | Move наружу — release подавлен | `return u;` без `User_free(&u)` |
+| `foo(o.inner)` / `obj.m(o.inner)` — поле как аргумент | ❌ `E007: cannot move out of field` (#384) | — |
+| `foo(arr[0])` / `obj.m(arr[0])` — элемент массива как аргумент | ❌ `E009: cannot move out of array by index` (#384) | — |
+| `return this.inner;` / `return o.inner;` — поле как return | ❌ `E007` (#384) | — |
+| `return this.pair;` (`Pair` без owned-полей) | ✅ поверхностная копия безвредна | `return self.pair;` |
 | `obj.m(a)` — метод (static / value / `@heap` / через интерфейс) | Те же move-правила, что и `foo(a)` (#367) | `Obj_m(&obj, a); a = (User){0};`; vtable: `s.vtable->m(s.self, a);` + zero-out |
 | `show(a)` — лямбда/замыкание (`tsc_closure`) | Те же move-правила, что и `foo(a)` (#366) | `((void (*)(void *, User))show.fn)(show.env, a); a = (User){0};` |
 | параметр `it: User` внутри лямбды/замыкания | **Callee владеет параметром** (#366) | `User_free(&it)` в конце тела; expr-тело: temp + free + return; forward-декларация `User_free` в секции fwd (лямбды эмитятся выше topLevel) |
@@ -87,6 +94,8 @@ memset(&user, 0, sizeof(User));  // zero-out после вызова
 
 **Shape-классы не участвуют.** Синтезированные shape-классы (`_anon_*`, `Pick`/`Omit`/`Partial`) — `_userClass === false` в `ClassMeta` — могут алиасить заимствованные поля и не получают callee-side release (#355), поэтому на call-site они тоже не move-маркируются. Это осознанное ограничение: ownership для shapes регулируется отдельно на уровне полей-источников.
 
+**Поле/элемент в move-позиции (#384).** Когда аргумент вызова — не Ident, а `o.inner` / `arr[0]`, callee получает поверхностную копию и освобождает её (owned-параметр), а владелец всё ещё освобождает оригинал — double release. Проверка `_checkMoveOutOfOwner` на codegen-контексте перехватывает три позиции **до** эмиссии: (а) аргумент by-value owned-параметра — во всех трёх путях диспетчеризации (прямой вызов функции, метод, лямбда/замыкание), (б) `return`-значение (после E017-проверок заимствований; `Ref`/`Mut`-returns не затрагиваются), (в) let-init из `this`/параметра. Member-цепочка (`o.a.b`) проходится до корня-Ident: геттеры/методы в цепочке дают свежее значение (не ошибка), pointer-поля (nullable/`@heap` → `X *`) — заимствование указателем (не ошибка), `string`-поля — retain-копия. Для Index-выражений ошибка — расширенный `E009` (только элементы-классы с `_free`; let-позиция E009 была и раньше). Массив-поле (`o.arrField`) и элементы-массивы (`arr2[0]: Array<Y>`) — вне скоупа #384, сохраняют прежнее поведение.
+
 ### Ref\<T\> / Mut\<T\>
 
 | Паттерн | Семантика | C-вывод |
@@ -111,7 +120,11 @@ memset(&user, 0, sizeof(User));  // zero-out после вызова
 const u: Ref<User> = users[0];     // ✅ borrow
 const u = users[0];                // ❌ E009: cannot move out of array by index
 const u = users.remove(0);         // ✅ move + удаление из массива
+take(users[0]);                    // ❌ E009 — элемент как аргумент (#384)
+return users[0];                   // ❌ E009 — элемент как return (#384)
 ```
+
+E009 в arg/return-позициях (#384) действует для элементов-классов с реальным `_free` — зеркало правила E007 для полей: callee освобождает owned-копию параметра, а массив освобождает элемент при своём cleanup → double release. Элементы-примитивы и `string` (retain-копия) не затрагиваются.
 
 ### Borrow полей объектов — запрещён
 

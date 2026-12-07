@@ -157,6 +157,33 @@ moving the field.
 `,
   },
 
+  E007: {
+    code: 'E007',
+    severity: 'error',
+    title: 'cannot move out of field',
+    message: `cannot move out of field '{field}'`,
+    help: ['borrow it with Ref<T>, or copy explicitly'],
+    body: `
+A field of an owned type (a user class) lives inside its owner: moving it out
+is only sound when the owner's slot is zeroed afterwards, which is possible
+for a local \`let\` binding. Everywhere else — \`this\`, a param, a call
+argument, a return value — the move would leave the payload aliased between
+the new owner and the original owner, whose cleanup still frees it: a
+premature release followed by a double release.
+
+  class Outer { inner: Inner; }
+  take(this.inner);      // error[E007]: cannot move out of field 'this.inner'
+  let b = this.inner;    // error[E007]
+  return this.inner;     // error[E007]
+
+Fix: borrow the field with \`Ref<T>\`, or make an explicit copy through a
+constructor:
+
+  lookRef(this.inner);                  // borrow — the owner keeps the field
+  let b = new Inner(this.inner.tag);    // explicit copy — b owns a fresh value
+`,
+  },
+
   E009: {
     code: 'E009',
     severity: 'error',

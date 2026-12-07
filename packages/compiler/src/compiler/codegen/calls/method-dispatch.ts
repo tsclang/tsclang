@@ -994,9 +994,17 @@ export function _moveMarkOwnedArgs(ctx: CodeGenContext, args: Argument[], paramT
     for (let i = 0; i < args.length; i++) {
       const a = args[i];
       const pt = paramTypes[i];
-      if (!pt || a.spread || a.expr.kind !== 'Ident') continue;
+      if (!pt || a.spread) continue;
       if (pt.endsWith(' *') || pt === 'void *') continue;
       if (!ctx.classes.get(pt)?._userClass) continue;
+      // #384: the callee takes ownership of this by-value param, but the
+      // argument is a field/element, not a whole binding — the shallow copy
+      // would be released by the callee while the owner still frees the
+      // original. Reject instead of emitting a double release.
+      if (a.expr.kind !== 'Ident') {
+        ctx._checkMoveOutOfOwner(a.expr);
+        continue;
+      }
       const sym = ctx.lookup(a.expr.name);
       if (!sym) continue;
       if (sym.isRefParam) {

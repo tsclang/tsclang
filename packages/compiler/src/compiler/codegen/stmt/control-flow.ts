@@ -415,6 +415,12 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             throw ctx.errorCode('E017', null, { detail: `mutable borrow to local variable '${node.value.name}'` });
           }
         }
+        // #384: returning a field/element of an owned type shallow-copies it
+        // while the owner (this/param/caller local) still frees the payload.
+        // Ref/Mut returns above already left the borrow positions open.
+        if (!isRefReturn && !isMutReturn) {
+          ctx._checkMoveOutOfOwner(node.value);
+        }
         // ARC env: returning a closure var marks the fn for call sites —
         // `const f = thisFn()` then owns the result (env release at scope exit)
         if (node.value?.kind === 'Ident' && ctx._curFuncName) {

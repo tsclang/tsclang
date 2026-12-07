@@ -1869,6 +1869,20 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                   if (_objSymPre?.isRefParam) {
                     throw ctx.errorCode('E004');
                   }
+                  // #384: a let-init move out of a field is only sound when
+                  // the owner's slot gets zeroed afterwards (the memset in
+                  // the marking block below). `this` and value params have
+                  // no zeroable slot — reject instead of emitting a double
+                  // release. Only user-class fields WITH a free function
+                  // (trivially copyable classes are harmless); Array fields
+                  // keep their current behavior.
+                  const _fCTPre = ctx.resolveType(_fDefPre.typeAnn);
+                  const _fClsPre = ctx.classes.get(_fCTPre);
+                  const _ownerZeroable = _objSymPre?.varKind === 'let'
+                    || (_objSymPre?.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, _objSymPre.ctype ?? ''));
+                  if (_fClsPre?._userClass && _fClsPre._classFreeFn && !_ownerZeroable) {
+                    throw ctx.errorCode('E007', init, { field: `${init.object.name}.${init.prop}` });
+                  }
                 }
               } else if (init.kind === 'Index') {
                 if (!ctype.endsWith(' *') && !(typeAnn?.kind === 'TypeRef' && typeAnn.name === 'Ref')) {

@@ -569,6 +569,12 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
             return `${_packer}(${_argC})`;
           }
         }
+        // #384: a field/element argument is a shallow copy the callee will
+        // release while the owner still frees the original — reject it
+        // (same rule as _moveMarkOwnedArgs for methods/closures).
+        if (a.expr.kind !== 'Ident' && paramType && ctx.classes.get(paramType)?._userClass) {
+          ctx._checkMoveOutOfOwner(a.expr);
+        }
         // Move semantics: class/array-by-value arg passed to function → mark source as moved
         if (a.expr.kind === 'Ident' && paramType) {
           const _moveClassDef = ctx.classes.get(paramType);

@@ -1779,6 +1779,58 @@ class Context {
     }
   }
 
+  // #384: a Member/Index expression rooted in an owner (object field, array
+  // element) would be shallow-copied when used in a move position — a
+  // by-value call argument, a let-init, or a return value — while the owner
+  // still frees the payload on cleanup: premature + double release. Called
+  // from those three positions before emission. Borrows (Ref/Mut params),
+  // pointer indirections (nullable/@heap fields, `X *`), strings, and fresh
+  // values (call roots, methods) never reach the throw.
+  _checkMoveOutOfOwner(node: unknown) {
+    type N = { kind?: string; prop?: string; object?: unknown; name?: string };
+    const n = node as N | null | undefined;
+    if (!n) return;
+    if (n.kind === 'Index') {
+      // Array elements: same shallow-copy hazard. Only owned user-class
+      // elements with a real free function are rejected (the ones the
+      // callee/owner releases) — a fields-only class (e.g. two i32) is
+      // trivially copyable and stays allowed.
+      const arrT = this.inferType(n.object as never);
+      if (typeof arrT === 'string' && arrT.startsWith('Array_')) {
+        const elem = arrT.slice(6);
+        const ec = this.classes.get(elem);
+        if (ec?._userClass && ec._classFreeFn) {
+          throw this.errorCode('E009', n);
+        }
+      }
+      return;
+    }
+    if (n.kind !== 'Member') return;
+    const props: string[] = [];
+    let cur = n as N | null | undefined;
+    while (cur?.kind === 'Member') { props.unshift(cur.prop as string); cur = cur.object as N | null | undefined; }
+    if (!cur || cur.kind !== 'Ident') return;   // fresh values (call roots) — fine
+    const rootSym = this.lookup(cur.name as string);
+    let ct = rootSym?.ctype;
+    if (!ct) return;
+    for (const prop of props) {
+      if (ct.endsWith(' *')) return;            // heap/nullable indirection — a pointer copy borrows
+      const cls = this.classes.get(ct);
+      if (!cls?._userClass) return;             // shapes/tuples/arrays — outside #384 scope
+      const f = (cls.fields ?? []).find((ff) => ff.name === prop);
+      if (!f) return;                           // method — yields a fresh value
+      ct = this._fieldTypeCType(f);
+    }
+    // Only classes with a real free function are hazardous: the shallow copy
+    // would be released by the new owner while the original owner's cleanup
+    // releases it again. A fields-only class (two i32) is trivially
+    // copyable — getters returning such fields keep working.
+    const fin = this.classes.get(ct);
+    if (fin?._userClass && fin._classFreeFn) {
+      throw this.errorCode('E007', n, { field: `${cur.name as string}.${props.join('.')}` });
+    }
+  }
+
   _hasPendingCleanups() {
     if (this._usesGotoCleanup) {
       if (this._loopBodyCleanups?.length) return true;
