@@ -1,0 +1,9 @@
+class Item { name: string; constructor(n: string) { this.name = n; } }
+interface Sink { take(it: Item): void; }
+class Impl implements Sink { take(it: Item): void { console.log(it.name); } }
+function main(): void {
+    let s: Sink = new Impl();
+    let a = new Item("x");
+    s.take(a);
+    native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

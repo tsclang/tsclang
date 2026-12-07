@@ -335,6 +335,13 @@ function _hoistArrowImpl(ctx: CodeGenContext, node: Arrow | FuncExpr, retType: s
     const lines: string[] = [];
     ctx.pushScope();
     ctx._inHoistedLambda = true;
+    // #366: a value-class param of the lambda is an owned local of the callee
+    // — released at body end through the same routes as function params
+    // (scope end, returns, suppress on `return p`). User classes only:
+    // synthesized shapes (_anon_*, Pick/Omit/Partial) may alias borrowed
+    // fields and must not release.
+    const _paramCleanups: string[] = [];
+    const _classParamNames = new Set<string>();
     for (let i = 0; i < (node.params ?? []).length; i++) {
       const p = node.params[i];
       const hinted = ctx._lambdaParamHint?.[i];
@@ -346,6 +353,17 @@ function _hoistArrowImpl(ctx: CodeGenContext, node: Arrow | FuncExpr, retType: s
         symInfo.derefType = 'String';
       }
       ctx.define(p.name, symInfo);
+      if (p.typeAnn && ctx.classes.get(ct)?._userClass) {
+        ctx._ensureClassFree(ct);
+        const _freeFn = ctx.classes.get(ct)?._classFreeFn;
+        if (_freeFn) {
+          // The lambda lands in the lambda section, above topLevel where the
+          // companion definitions live — forward-declare the release call.
+          ctx.addFwd(`static void ${_freeFn}(${ct} *self);`);
+          _paramCleanups.push(`${_freeFn}(&${p.name})`);
+          _classParamNames.add(p.name);
+        }
+      }
     }
     // #295 v2c: isolate the cleanup machinery — the lambda body is a separate
     // C function; its Returns must not flush the enclosing block's cleanup
@@ -367,17 +385,33 @@ function _hoistArrowImpl(ctx: CodeGenContext, node: Arrow | FuncExpr, retType: s
     ctx._buildingClosureBody = true;
     try {
       if (node.body.kind === 'Block') {
+        // Parked for visitBlock: registers them into the body frame exactly
+        // like a local's cleanup (scope end, returns, suppress-on-move-out).
+        ctx._pendingParamCleanups = _paramCleanups.length ? _paramCleanups : null;
         ctx.visitBlock(node.body, lines, 0);
       } else {
         const c = ctx.exprToC(node.body, lines, 0);
+        const bodySym = node.body.kind === 'Ident' ? ctx.lookup(node.body.name) : null;
         if (ret === 'void') {
           lines.push(`${c};`);
+          for (const cu of _paramCleanups) lines.push(`${cu};`);
+        } else if (node.body.kind === 'Ident' && _classParamNames.has(node.body.name)) {
+          // `return p;` — the param moves out with the return value: release
+          // suppressed, mirroring the block-body Return path.
+          lines.push(`return ${ctx._derefStrPtr(bodySym, c)};`);
+        } else if (_paramCleanups.length > 0) {
+          // Evaluate into a temp, release the owned params, then return —
+          // the expression may read their fields, so free must come after.
+          const _retTmp = `_lam_ret_${ctx.tempCount++}`;
+          lines.push(`${ret} ${_retTmp} = ${ctx._derefStrPtr(bodySym, c)};`);
+          for (const cu of _paramCleanups) lines.push(`${cu};`);
+          lines.push(`return ${_retTmp};`);
         } else {
-          const bodySym = node.body.kind === 'Ident' ? ctx.lookup(node.body.name) : null;
           lines.push(`return ${ctx._derefStrPtr(bodySym, c)};`);
         }
       }
     } finally {
+      ctx._pendingParamCleanups = null;
       ctx._buildingClosureBody = _prevBuildingClosure;
       ctx._activeEnv = prevActive;
       ctx._envParamType = prevEnvParamType;

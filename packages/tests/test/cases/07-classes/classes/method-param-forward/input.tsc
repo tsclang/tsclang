@@ -1,0 +1,8 @@
+class Item { name: string; constructor(n: string) { this.name = n; }
+  echo(it: Item): Item { return it; } }
+function main(): void {
+    let a = new Item("b");
+    let b = a.echo(new Item("q"));
+    console.log(b.name);
+    native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

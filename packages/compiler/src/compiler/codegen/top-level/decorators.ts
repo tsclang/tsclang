@@ -273,7 +273,7 @@ export function _emitDecoratedMethod(ctx: CodeGenContext, className: string, m: 
     if (cls) {
       if (!cls._methodNames) cls._methodNames = new Map();
       const nameMangled = `${className}_${mname}`;
-      cls._methodNames.set(mname, { isStatic, nameMangled, isMut: false, isExplicitMut: false, isMoveMethod: false, isIfaceMethod: false });
+      cls._methodNames.set(mname, { isStatic, nameMangled, isMut: false, isExplicitMut: false, isMoveMethod: false, isIfaceMethod: false, params: m.params });
     }
 }
 
@@ -614,7 +614,7 @@ export function emitMethod(ctx: CodeGenContext, className: string, m: CodeGenMet
     const cls = ctx.classes.get(className);
     if (cls) {
       if (!cls._methodNames) cls._methodNames = new Map();
-      cls._methodNames.set(m.name as string, { isStatic, nameMangled, isMut: mutatesself, isExplicitMut: isMut, isMoveMethod, isIfaceMethod, ...(throwsCtx ? { _isThrowsFunc: true, _resultType: throwsCtx.resultType, _resultIsVoid: throwsCtx.isVoid, _resultValueType: throwsCtx.origRetType, _resultErrKey: throwsCtx.errKey, _resultErrTypes: throwsCtx.throwsNames } : {}) });
+      cls._methodNames.set(m.name as string, { isStatic, nameMangled, isMut: mutatesself, isExplicitMut: isMut, isMoveMethod, isIfaceMethod, params: m.params, ...(throwsCtx ? { _isThrowsFunc: true, _resultType: throwsCtx.resultType, _resultIsVoid: throwsCtx.isVoid, _resultValueType: throwsCtx.origRetType, _resultErrKey: throwsCtx.errKey, _resultErrTypes: throwsCtx.throwsNames } : {}) });
     }
     ctx.addTop(`static ${retType} ${nameMangled}(${params.join(', ') || 'void'}) {`);
     for (const l of finalLines) ctx.addTop('    ' + l);

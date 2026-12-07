@@ -396,6 +396,8 @@ function _hoistClosureImpl(ctx: CodeGenContext, arrowNode: Arrow | FuncExpr, var
         }
       }
     }
+    const _paramCleanups: string[] = [];
+    const _classParamNames = new Set<string>();
     for (let i = 0; i < (arrowNode.params ?? []).length; i++) {
       const p = arrowNode.params[i];
       const hinted = ctx._lambdaParamHint?.[i];
@@ -407,6 +409,22 @@ function _hoistClosureImpl(ctx: CodeGenContext, arrowNode: Arrow | FuncExpr, var
         symInfo.derefType = 'String';
       }
       ctx.define(p.name, symInfo);
+      // #366: a value-class param of the closure is an owned local of the
+      // callee — released at body end through the same routes as function
+      // params (scope end, returns, suppress on `return p`). User classes
+      // only: synthesized shapes may alias borrowed fields and must not
+      // release.
+      if (p.typeAnn && ctx.classes.get(ct)?._userClass) {
+        ctx._ensureClassFree(ct);
+        const _freeFn = ctx.classes.get(ct)?._classFreeFn;
+        if (_freeFn) {
+          // The closure fn lands in the lambda section, above topLevel where
+          // the companion definitions live — forward-declare the release call.
+          ctx.addFwd(`static void ${_freeFn}(${ct} *self);`);
+          _paramCleanups.push(`${_freeFn}(&${p.name})`);
+          _classParamNames.add(p.name);
+        }
+      }
     }
     const bodyLines: string[] = [];
     // #295 v2c: isolate the cleanup machinery — the closure body is a separate
@@ -431,17 +449,33 @@ function _hoistClosureImpl(ctx: CodeGenContext, arrowNode: Arrow | FuncExpr, var
     ctx._buildingClosureBody = true;
     try {
       if (arrowNode.body.kind === 'Block') {
+        // Parked for visitBlock: registers them into the body frame exactly
+        // like a local's cleanup (scope end, returns, suppress-on-move-out).
+        ctx._pendingParamCleanups = _paramCleanups.length ? _paramCleanups : null;
         ctx.visitBlock(arrowNode.body, bodyLines, 0);
       } else {
         const c = ctx.exprToC(arrowNode.body, bodyLines, 0);
+        const bodySym = arrowNode.body.kind === 'Ident' ? ctx.lookup(arrowNode.body.name) : null;
         if (ret === 'void') {
           bodyLines.push(`${c};`);
+          for (const cu of _paramCleanups) bodyLines.push(`${cu};`);
+        } else if (arrowNode.body.kind === 'Ident' && _classParamNames.has(arrowNode.body.name)) {
+          // `return p;` — the param moves out with the return value: release
+          // suppressed, mirroring the block-body Return path.
+          bodyLines.push(`return ${ctx._derefStrPtr(bodySym, c)};`);
+        } else if (_paramCleanups.length > 0) {
+          // Evaluate into a temp, release the owned params, then return —
+          // the expression may read their fields, so free must come after.
+          const _retTmp = `_clo_ret_${ctx.tempCount++}`;
+          bodyLines.push(`${ret} ${_retTmp} = ${ctx._derefStrPtr(bodySym, c)};`);
+          for (const cu of _paramCleanups) bodyLines.push(`${cu};`);
+          bodyLines.push(`return ${_retTmp};`);
         } else {
-          const bodySym = arrowNode.body.kind === 'Ident' ? ctx.lookup(arrowNode.body.name) : null;
           bodyLines.push(`return ${ctx._derefStrPtr(bodySym, c)};`);
         }
       }
     } finally {
+      ctx._pendingParamCleanups = null;
       ctx._buildingClosureBody = _prevBuildingClosure;
       ctx._activeEnv = prevActive;
       ctx._envParamType = prevEnvParamType;

@@ -846,6 +846,7 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
       const classDef = ctx.classes.get(baseObject.name);
       const methodInfo = classDef?._methodNames?.get(prop);
       if (methodInfo?.isStatic) {
+        ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo.params), lines, depth);
         return `${methodInfo.nameMangled}(${argsC})`;
       }
       if (ctx._platformSkipped?.has(`${baseObject.name}.${prop}`)) {
@@ -857,6 +858,11 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
 
     const ifaceSym = baseObject.kind === 'Ident' ? ctx.lookup(baseObject.name) : null;
     if (ifaceSym?.ctype && ctx.interfaces.has(ifaceSym.ctype)) {
+      // #367: the vtable target is a class method — its value-class params
+      // get a callee-side release, so the caller must move-mark/zero them too.
+      const ifaceSig = (ctx.interfaces.get(ifaceSym.ctype) ?? [])
+        .find((m: { kind: string; name?: string }) => m.kind === 'MethodSig' && m.name === prop) as { params?: { name: string; typeAnn?: TypeAnn | null }[] } | undefined;
+      ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, ifaceSig?.params), lines, depth);
       const ifaceArgsC = argsC ? `, ${argsC}` : '';
       return `${objC}.vtable->${prop}(${objC}.self${ifaceArgsC})`;
     }
@@ -901,12 +907,14 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           if (classSym.varKind === 'const') {
             throw ctx.errorCode('E003', null, { name: baseObject.kind === 'Ident' ? baseObject.name : '?' });
           }
+          ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo.params), lines, depth);
           return `${methodInfo.nameMangled}(*${objC}${argsC ? ', ' + argsC : ''})`;
         }
         if (methodInfo?.isExplicitMut && classSym.varKind === 'const') {
           throw ctx.errorCode('E013');
         }
         if (methodInfo) {
+          ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo.params), lines, depth);
           return `${poolClassName}_${prop}(${objC}${argsC ? ', ' + argsC : ''})`;
         }
       }
@@ -920,12 +928,14 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           if (classSym.varKind === 'const') {
             throw ctx.errorCode('E003', null, { name: baseObject.kind === 'Ident' ? baseObject.name : '?' });
           }
+          ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo.params), lines, depth);
           return `${methodInfo.nameMangled}(*${objC}.value${argsC ? ', ' + argsC : ''})`;
         }
         if (methodInfo?.isExplicitMut && classSym.varKind === 'const') {
           throw ctx.errorCode('E013');
         }
         if (methodInfo) {
+          ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo.params), lines, depth);
           return `${poolClassName}_${prop}(${objC}.value${argsC ? ', ' + argsC : ''})`;
         }
       }
@@ -937,12 +947,14 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
         if (classSym.varKind === 'const') {
           throw ctx.errorCode('E003', null, { name: baseObject.kind === 'Ident' ? baseObject.name : '?' });
         }
-        return `${methodInfo2.nameMangled}(${objC}${argsC ? ', ' + argsC : ''})`;
+          ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo2.params), lines, depth);
+          return `${methodInfo2.nameMangled}(${objC}${argsC ? ', ' + argsC : ''})`;
       }
       if (methodInfo2?.isExplicitMut && classSym.varKind === 'const') {
         throw ctx.errorCode('E013');
       }
       if (methodInfo2) {
+        ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo2.params), lines, depth);
         return `${classSym.ctype}_${prop}(&${objC}${argsC ? ', ' + argsC : ''})`;
       }
     }
@@ -968,6 +980,60 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
       return `${classSym.ctype}_${prop}(&${objC}${argsC ? ', ' + argsC : ''})`;
     }
     return `${objC}.${prop}(${argsC})`;
+}
+
+// #366/#367: move-marking for owned value-class call arguments, mirroring the
+// plain-function call site (call-dispatch.ts): E002 on re-use, E003 on a
+// const source (strict: W008 + zeroing), zero the C-side source after the
+// call so the caller's cleanup and the callee's param release do not both
+// free the same payload. Driven by the callee's resolved C param types —
+// borrows (Ref<T>/Mut<T>/Arc<T>, `X *`) and @heap pointers are skipped, and
+// synthesized shape classes (_userClass === false) never take a callee-side
+// release, so they are never marked here either.
+export function _moveMarkOwnedArgs(ctx: CodeGenContext, args: Argument[], paramTypes: (string | null | undefined)[], lines: string[], depth: number) {
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      const pt = paramTypes[i];
+      if (!pt || a.spread || a.expr.kind !== 'Ident') continue;
+      if (pt.endsWith(' *') || pt === 'void *') continue;
+      if (!ctx.classes.get(pt)?._userClass) continue;
+      const sym = ctx.lookup(a.expr.name);
+      if (!sym) continue;
+      if (sym.isRefParam) {
+        throw ctx.errorCode('E016', a.expr, { borrow_type: 'Ref<T>', name: a.expr.name });
+      }
+      if (sym.isMutParam) {
+        throw ctx.errorCode('E016', a.expr, { borrow_type: 'Mut<T>', name: a.expr.name });
+      }
+      if (sym.isArc) {
+        throw ctx.errorCode('E016', a.expr, { borrow_type: 'Arc<T>', name: a.expr.name });
+      }
+      if (sym.varKind === 'const') {
+        if (ctx._strictRules?.size) {
+          ctx.warnCode('W008', a.expr, { name: a.expr.name });
+        } else {
+          throw ctx.errorCode('E003', a.expr);
+        }
+      }
+      if (sym._moved) {
+        throw ctx.errorCode('E002', a.expr, { name: a.expr.name });
+      }
+      sym._moved = true;
+      sym._movedLine = a.expr.line;
+      sym._movedSourceNode = a.expr;
+      if (sym.varKind === 'let' || sym._isFnParam
+        || (sym.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, pt))) {
+        if (!ctx._postStmtCleanups) ctx._postStmtCleanups = [];
+        const I = ' '.repeat(ctx.indent * depth);
+        ctx._postStmtCleanups.push(`${I}${a.expr.name} = (${pt}){0};`);
+      }
+    }
+}
+
+// Resolve a callee's AST params into C types for _moveMarkOwnedArgs; `this`
+// params (methods) and params without an annotation yield null (never marked).
+export function _resolveMarkableParams(ctx: CodeGenContext, params: { name: string; typeAnn?: TypeAnn | null }[] | null | undefined): (string | null)[] {
+    return (params ?? []).map((p) => (p.name === 'this' || !p.typeAnn) ? null : ctx.resolveType(p.typeAnn));
 }
 
 export function argsToC(ctx: CodeGenContext, args: Argument[], lines: string[], depth: number) {

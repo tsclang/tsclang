@@ -140,6 +140,9 @@ export interface MethodInfo {
   isExplicitMut: boolean;
   isMoveMethod: boolean;
   isIfaceMethod: boolean;
+  // #367: source params of the method (AST) — call sites use them to
+  // move-mark owned value-class arguments (E002/E003/W008 + zeroing).
+  params?: Param[];
   _isThrowsFunc?: boolean;
   _resultType?: string;
   _resultIsVoid?: boolean;
@@ -2474,6 +2477,8 @@ class Context {
   _dispatchConversion(node: Call, lines: string[], depth: number) { return callsFns._dispatchConversion(this, node, lines, depth); }
   methodCall(callee: Member, args: Argument[], lines: string[], depth: number) { return callsFns.methodCall(this, callee, args, lines, depth); }
   argsToC(args: Argument[], lines: string[], depth: number) { return callsFns.argsToC(this, args, lines, depth); }
+  _moveMarkOwnedArgs(args: Argument[], paramTypes: (string | null | undefined)[], lines: string[], depth: number) { return callsFns._moveMarkOwnedArgs(this, args, paramTypes, lines, depth); }
+  _resolveMarkableParams(params: { name: string; typeAnn?: TypeAnn | null }[] | null | undefined) { return callsFns._resolveMarkableParams(this, params); }
   _getIfaceParamName(typeAnn: TypeAnn | null | undefined) { return callsFns._getIfaceParamName(this, typeAnn); }
   _extractCallbackFn(arg: Argument, lines: string[], depth: number) { return callsFns._extractCallbackFn(this, arg, lines, depth); }
   _ensureImplicitVtable(className: string, ifaceName: string) { return callsFns._ensureImplicitVtable(this, className, ifaceName); }

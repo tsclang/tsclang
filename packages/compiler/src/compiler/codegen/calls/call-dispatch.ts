@@ -256,6 +256,9 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
     if (_cloSym && (!_cloSym.funcName || _cloSym.funcPtr) && callee.kind === 'Ident') {
       const argsC = ctx.argsToC(args, lines, depth);
       const paramTypes = _cloSym.closureParamTypes ?? (node.args ?? []).map((a: Argument) => ctx.inferType(a.expr) ?? 'void *');
+      // #366: the closure's value-class params get a callee-side release —
+      // move-mark/zero owned Ident args at this call site, as for functions.
+      ctx._moveMarkOwnedArgs(args, paramTypes, lines, depth);
       const retType = _cloSym.closureRetType ?? ctx.inferType(node) ?? 'void';
       ctx._releaseQuarantineBy(callee.name);
       const sigArgs = paramTypes.length > 0 ? ['void *', ...paramTypes].join(', ') : 'void *';
@@ -277,6 +280,8 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
           if (arrSym?._arrElemClosureRet) retType = arrSym._arrElemClosureRet;
         }
         if (!paramTypes) paramTypes = (node.args ?? []).map((a: Argument) => ctx.inferType(a.expr) ?? 'void *');
+        // #366: expression callee holding a closure — same move-marking rules.
+        ctx._moveMarkOwnedArgs(args, paramTypes, lines, depth);
         const sigArgs = ['void *', ...paramTypes].join(', ');
         // #295: a callee that itself contains a call (e.g. makeAdder(7)) must be
         // evaluated once — inlining calleeC into both `.fn` and `.env` would run

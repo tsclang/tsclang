@@ -60,6 +60,9 @@ Tuple-поля: strict не затирает (C-декларация объек�
 | `foo(a)`, `a` — параметр текущей функции | Move + zero-out (как `let`) | `foo(a); a = (User){0};` |
 | параметр `u: User` внутри `foo` | **Callee владеет параметром** | `User_free(&u)` в конце тела и на каждом `return` |
 | `return u;` (параметр) | Move наружу — release подавлен | `return u;` без `User_free(&u)` |
+| `obj.m(a)` — метод (static / value / `@heap` / через интерфейс) | Те же move-правила, что и `foo(a)` (#367) | `Obj_m(&obj, a); a = (User){0};`; vtable: `s.vtable->m(s.self, a);` + zero-out |
+| `show(a)` — лямбда/замыкание (`tsc_closure`) | Те же move-правила, что и `foo(a)` (#366) | `((void (*)(void *, User))show.fn)(show.env, a); a = (User){0};` |
+| параметр `it: User` внутри лямбды/замыкания | **Callee владеет параметром** (#366) | `User_free(&it)` в конце тела; expr-тело: temp + free + return; forward-декларация `User_free` в секции fwd (лямбды эмитятся выше topLevel) |
 
 ```typescript
 function process(u: User): void { /* владеет u */ }
@@ -79,6 +82,10 @@ memset(&user, 0, sizeof(User));  // zero-out после вызова
 ```
 
 Обоснование (#355 follow-up): value-параметр класса — owned-локаль callee. Раньше callee не освобождал его (утечка heap-payload при move-вызове: источник затирался `{0}`, его cleanup становился no-op, а копия в callee жила вечно). Zero-out источника распространён на параметры и `const`+strict (`W008`) — без него cleanup источника и освобождение параметра в callee дважды освобождали бы один payload. `return u;` отдаёт владение вызывающему — release подавляется тем же механизмом, что и для локалей (`_suppressCleanupFor`).
+
+Те же правила действуют для всех видов вызова (#366, #367): методы (static, value `X_m(&obj, …)`, `@heap` `X_m(obj, …)`, вызов через интерфейс `obj.vtable->m(obj.self, …)`) и вызовы лямбд/замыканий (`tsc_closure` через `.fn/.env`, оба пути hoist — без captures и с env). Caller маркирует и затирает owned-аргументы идентично `foo(a)` (`_moveMarkOwnedArgs` по resolved C-типам параметров callee); callee (метод — через `emitFuncBody`, лямбда/замыкание — через `_pendingParamCleanups` в hoist-путях) освобождает параметр тем же механизмом, что и функция. Для expr-тела лямбды значение сначала вычисляется в temp, затем параметры освобождаются, затем `return temp` (выражение может читать их поля); `return it;` — move наружу, release подавлен.
+
+**Shape-классы не участвуют.** Синтезированные shape-классы (`_anon_*`, `Pick`/`Omit`/`Partial`) — `_userClass === false` в `ClassMeta` — могут алиасить заимствованные поля и не получают callee-side release (#355), поэтому на call-site они тоже не move-маркируются. Это осознанное ограничение: ownership для shapes регулируется отдельно на уровне полей-источников.
 
 ### Ref\<T\> / Mut\<T\>
 

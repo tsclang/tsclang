@@ -1,0 +1,6 @@
+class Item { name: string; constructor(n: string) { this.name = n; } }
+function main(): void {
+    const show = (it: Item): void => { console.log(it.name); };
+    const a = new Item("b");
+    show(a);
+}

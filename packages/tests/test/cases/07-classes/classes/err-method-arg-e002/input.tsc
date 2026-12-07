@@ -1,0 +1,8 @@
+class Item { name: string; constructor(n: string) { this.name = n; }
+  take(it: Item): void { console.log(it.name); } }
+function main(): void {
+    let a = new Item("b");
+    let b = new Item("q");
+    a.take(b);
+    console.log(b.name);
+}

@@ -1,0 +1,7 @@
+class Item { name: string; constructor(n: string) { this.name = n; } }
+function main(): void {
+    const pass = (it: Item): Item => it;
+    let b = pass(new Item("x"));
+    console.log(b.name);
+    native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

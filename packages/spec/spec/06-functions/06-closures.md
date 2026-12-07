@@ -132,6 +132,8 @@ const fn = [a: Mut<number>](): number => a;                      // error[E128] 
 
 **ARC env (#290, реализовано):** замыкание = ARC-значение. Каждый compiler-generated env struct начинается с заголовка `tsc_env_hdr { int _refcount; void (*_destroy)(void *); }`. Создание — refcount 1; копирование из Ident (`const g = f`) — `tsc_env_retain`; результат фабричного вызова (`const f = makeCounter()`) — move без retain; пере-присваивание — release старого env (после записи нового + retain при копировании из Ident); scope-exit — `tsc_env_release`. Refcount → 0: destroy (release захваченных строк) + dealloc. Параметры-замыкания — строгий borrow (без retain/release). Escape через копию и пере-присваивание безопасны.
 
+**Value-class параметры лямбды/замыкания (#366, реализовано):** capture-модель не затрагивается — правило про параметры. Value-класс как параметр лямбды (`const show = (it: Item): void => …`) — owned-локаль callee: `Item_free(&it)` в конце тела (оба hoist-пути — без captures и с env), `return it;` — move наружу с подавлением release, expr-тело — temp + free + `return temp`. Соответственно call-site (`show(a)`) move-маркирует источник идентично вызову функции: E002/E003/W008 + zero-out. Поскольку hoisted лямбды эмитятся выше topLevel-определений companion-функций, для `X_free` в секцию fwd добавляется forward-декларация. Подробности и границы (shape-классы) — [07-classes-ownership.md](../07-classes/07-classes-ownership.md), раздел «Передача в функцию».
+
 Альтернативы отклонены:
 - Stack-allocated env — dangling pointer для фабрик, ломает базовые TS-паттерны.
 - Borrow checker (как Rust) — слишком сложно, нарушает П2 (TS compat).

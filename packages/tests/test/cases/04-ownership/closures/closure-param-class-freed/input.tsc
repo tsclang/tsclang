@@ -1,0 +1,7 @@
+class Item { name: string; constructor(n: string) { this.name = n; } }
+function main(): void {
+    let prefix = "p:";
+    const show = (it: Item): void => { console.log(prefix + it.name); };
+    show(new Item("x"));
+    native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

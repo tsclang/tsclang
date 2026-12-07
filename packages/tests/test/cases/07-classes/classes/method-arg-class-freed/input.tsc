@@ -1,0 +1,9 @@
+class Item { name: string; constructor(n: string) { this.name = n; } }
+class Box { n: i32; constructor(v: i32) { this.n = v; }
+  take(it: Item): void { console.log(it.name); } }
+function main(): void {
+    let box = new Box(1);
+    let b = new Item("q");
+    box.take(b);
+    native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

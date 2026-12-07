@@ -1,0 +1,2 @@
+error[E002]
+use of moved value: "a"

@@ -1,0 +1,2 @@
+error[E003]
+cannot move out of "const" binding
