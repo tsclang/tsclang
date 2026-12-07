@@ -1,4 +1,4 @@
-﻿import type { FuncDecl, Decorator, Block, Stmt, While, DoWhile, For, ForOf, Expression, TypeRef, TypeUnion } from '@tsclang/ast';
+﻿import type { FuncDecl, Decorator, Block, Stmt, While, DoWhile, For, ForOf, Expression, TypeRef, TypeUnion, Await } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import { emitThrowsResultTypedef } from '../types/result.js';
 import { liftAwaits } from './lift.js';
@@ -95,6 +95,10 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
 
     const stateType = `${name}_state`;
     const pollFn = `${name}_poll`;
+
+    // Stored-promise registry is per-function (#362 p.2): names must not
+    // leak into the next async body.
+    ctx._deferredPromises.clear();
 
     // Register BEFORE scanning the body: a self-recursive `await name(...)`
     // (or a forward reference to a not-yet-emitted async fn) must resolve to
@@ -621,6 +625,8 @@ export function _checkAwaitTarget(ctx: CodeGenContext, awaitNode: { expr?: Expre
     const expr = awaitNode?.expr;
     if (!expr) return;
     if (expr.kind === 'Ident') {
+      // Stored promise (#362 p.2): a deferred async call — a valid await
+      if (ctx._deferredPromises?.has(expr.name)) return;
       // Check inlined consts (they're not async)
       const rawType = ctx._selfCtx?.inlinedTypes?.get(expr.name);
       if (rawType !== undefined) {
@@ -630,5 +636,15 @@ export function _checkAwaitTarget(ctx: CodeGenContext, awaitNode: { expr?: Expre
       if (sym && !sym._isAsync && sym.varKind) {
         throw ctx.errorCode('E112', awaitNode, { detail: `"await" can only be applied to Promise<T>, got ${sym.ctype ?? 'unknown'}` });
       }
+    }
+    // Method call that no known awaitable route claims (#362 p.1): without
+    // per-method state machines there is nothing to poll — the await used to
+    // vanish silently, leaving an undeclared result symbol in the C output.
+    if (expr.kind === 'Call' && expr.callee?.kind === 'Member' && !ctx._awaitInfoOf(awaitNode as Await)) {
+      const m = expr.callee;
+      const objName = m.object?.kind === 'Ident' ? `${m.object.name}.` : '';
+      throw ctx.errorCode('E415', awaitNode, {
+        detail: `TypeError: await on a method call '${objName}${m.prop}()' is not supported yet — async methods need state machines; await an async function called by name instead`,
+      });
     }
 }

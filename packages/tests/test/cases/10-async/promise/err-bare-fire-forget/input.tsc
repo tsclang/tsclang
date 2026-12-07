@@ -1,0 +1,5 @@
+// A bare async call discards the promise and swallows errors — reject it.
+async function a(): i32 { return 1; }
+async function main(): void {
+    a();
+}

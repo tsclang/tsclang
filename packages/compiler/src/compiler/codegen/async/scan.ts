@@ -1,6 +1,6 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { Stmt, Expression, Param, Block, Ident, ArrayPatternElement, Call, TypeRef, Await, Yield, Spawn } from '@tsclang/ast';
-import { _awaitItemCallName } from './helpers.js';
+import { _awaitItemCallNameResolved } from './helpers.js';
 
 export interface FieldInfo { name: string; ctype: string; }
 export interface SpawnInfo { userVar: string; threadVar: string; envType: string; fnName: string; envVar: string; freeVars: { name: string; ctype: string; selfField?: boolean }[]; throwsTypeName: string | null; }
@@ -70,11 +70,40 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
             inlinedTypes.set(name, (typeAnn as TypeRef | undefined)?.name ?? 'i32');
           } else if (!seen.has(name)) {
             seen.add(name);
+            // Stored promise (#362 p.2): `const p = a()` defers the call until
+            // the first `await p` — no frame field; the await reserves its own
+            // state slot when it resolves the deferred name.
+            if (init?.kind === 'Call' && init.callee?.kind === 'Ident' && ctx._asyncFuncs?.has(init.callee.name)) {
+              ctx._deferredPromises.set(name, { callName: init.callee.name, args: init.args ?? [] });
+              continue;
+            }
             let ct;
             if (init?.kind === 'Await') {
               const ai = ctx._awaitInfoOf(init);
               ct = ai?.resultCType || 'int32_t';
               if (!ct) ct = 'int32_t';
+              // Promise.all tuple binding (#362 p.3): homogeneous items bind
+              // to an Array_T view over a fixed _data[N] frame field (both
+              // promoted — the view must outlive the poll step it was made
+              // in and its data lives in the frame).
+              if (ai?.kind === 'promise-all' && ai.items?.length) {
+                const valTypes: (string | null)[] = ai.items.map((item: { expr?: Expression }) => {
+                  const callName = _awaitItemCallNameResolved(ctx, item?.expr);
+                  const sub = callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) : null;
+                  if (!sub) return null;
+                  return sub.resultCType?.startsWith('Result_') ? (sub.innerResultCType ?? null) : (sub.resultCType ?? null);
+                });
+                const first = valTypes[0];
+                if (first && valTypes.every((t) => t === first)) {
+                  const elemIdent = ctx.cTypeToIdent(first);
+                  // Frame fields render as `${ctype} ${name}` — a fixed C array
+                  // needs its count AFTER the name, so the suffix rides on the
+                  // name. Harmless for promoted/class/string filters: the
+                  // emitter addresses vals_data directly, never by symbol.
+                  bodyFields.push({ name: `${name}_data[${ai.items.length}]`, ctype: first });
+                  ct = `Array_${elemIdent}`;
+                }
+              }
             } else if (typeAnn) {
               ct = ctx.resolveType(typeAnn);
             } else if (init?.kind === 'Call' && init.callee?.kind === 'Ident') {
@@ -98,25 +127,54 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
         }
         // VarDestructArr (const [x, y] = ...)
         if (s.kind === 'VarDestructArr') {
-          let arrElemType = 'int32_t';
-          const initType = s.init ? ctx.inferType(s.init) : null;
-          const initSym = s.init?.kind === 'Ident' ? ctx.lookup(s.init.name) : null;
-          let arrType = initType;
-          if (initSym?.isRefParam && initSym?.derefType?.startsWith('Array_')) {
-            arrType = initSym.derefType;
+          // Promise group destructure (#362 p.4): element types come from the
+          // group items (race/any: the single value's type; allSettled: each
+          // item's full result type), not from an array type inference.
+          let groupHandled = false;
+          if (s.init?.kind === 'Await') {
+            const gai = ctx._awaitInfoOf(s.init);
+            if (gai?.kind === 'promise-race' || gai?.kind === 'promise-any') {
+              groupHandled = true;
+              const gElems = s.pattern as unknown as (ArrayPatternElement | null)[];
+              const named = (gElems || []).filter((e): e is ArrayPatternElement => !!e);
+              if (named[0]?.name && gai.resultCType && !seen.has(named[0].name)) {
+                seen.add(named[0].name);
+                bodyFields.push({ name: named[0].name, ctype: gai.resultCType });
+              }
+            } else if (gai?.kind === 'promise-allSettled') {
+              groupHandled = true;
+              const gElems = s.pattern as unknown as (ArrayPatternElement | null)[];
+              for (let j = 0; j < (gElems || []).length; j++) {
+                const elem = gElems[j];
+                if (!elem?.name || seen.has(elem.name)) continue;
+                const callName = _awaitItemCallNameResolved(ctx, gai.items?.[j]?.expr);
+                const sub = callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) : null;
+                seen.add(elem.name);
+                bodyFields.push({ name: elem.name, ctype: sub?.resultCType || 'int32_t' });
+              }
+            }
           }
-          if (arrType?.startsWith('Array_')) {
-            const elemIdent = arrType.slice(6);
-            arrElemType = ctx._arrIdentToCType(elemIdent);
-          }
-          const patElems = s.pattern as unknown as (ArrayPatternElement | null)[];
-          for (const elem of (patElems || [])) {
-            if (!elem || seen.has(elem.name)) continue;
-            seen.add(elem.name!);
-            if (elem.rest && arrType?.startsWith('Array_')) {
-              bodyFields.push({ name: elem.name!, ctype: arrType });
-            } else {
-              bodyFields.push({ name: elem.name!, ctype: arrElemType });
+          if (!groupHandled) {
+            let arrElemType = 'int32_t';
+            const initType = s.init ? ctx.inferType(s.init) : null;
+            const initSym = s.init?.kind === 'Ident' ? ctx.lookup(s.init.name) : null;
+            let arrType = initType;
+            if (initSym?.isRefParam && initSym.derefType?.startsWith('Array_')) {
+              arrType = initSym.derefType;
+            }
+            if (arrType?.startsWith('Array_')) {
+              const elemIdent = arrType.slice(6);
+              arrElemType = ctx._arrIdentToCType(elemIdent);
+            }
+            const patElems = s.pattern as unknown as (ArrayPatternElement | null)[];
+            for (const elem of (patElems || [])) {
+              if (!elem || seen.has(elem.name)) continue;
+              seen.add(elem.name!);
+              if (elem.rest && arrType?.startsWith('Array_')) {
+                bodyFields.push({ name: elem.name!, ctype: arrType });
+              } else {
+                bodyFields.push({ name: elem.name!, ctype: arrElemType });
+              }
             }
           }
         }
@@ -175,6 +233,10 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
       ]);
       const filtered = bodyFields.filter((f) =>
         needsPromotion.has(f.name) || !safeLocal.has(f.ctype) || f.name.startsWith('_forof_idx_')
+        // Promise.all tuple backing arrays (`<name>_data[N]`): the Array view
+        // is built in one poll step and read after reschedule, so the fixed
+        // backing storage must live in the frame (#362 p.3)
+        || /_data\[\d+\]$/.test(f.name)
       );
       if (filtered.length < bodyFields.length) {
         for (const f of bodyFields) {
@@ -433,7 +495,7 @@ export function _collectAwaitStates(ctx: CodeGenContext, body: Block | null) {
                                   ai?.kind === 'promise-any' || ai?.kind === 'promise-allSettled';
           if (_isMultiPromise) {
             for (const item of ai!.items ?? []) {
-              const callName = _awaitItemCallName(item?.expr);
+              const callName = _awaitItemCallNameResolved(ctx, item?.expr);
               const sub = callName && ctx._asyncFuncs?.has(callName)
                 ? ctx._asyncFuncs.get(callName) : null;
               result.push({ fieldName: `_await_${awaitIdx++}`,

@@ -1,0 +1,5 @@
+async function a(): i32 { return 1; }
+async function b(): i32 { return 2; }
+async function main(): void {
+    const [x, y] = await Promise.race([a(), b()]);
+}

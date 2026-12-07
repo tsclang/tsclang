@@ -2,7 +2,7 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { AsyncEmitCtx } from './async-emit.js';
 import type { SpawnInfo } from './scan.js';
-import { _awaitItemCallName, _validatePromiseGroupItems } from './helpers.js';
+import { _awaitItemCallNameResolved, _validatePromiseGroupItems } from './helpers.js';
 import { ensureResultFree, emitThrowsResultTypedef } from '../types/result.js';
 import { droppedValueRelease } from '../stmt/match.js';
 import { _captureOwnershipLines } from '../misc/emit-helpers.js';
@@ -410,6 +410,14 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       return;
     }
 
+    // ── stored promise VarDecl (#362 p.2): `const p = a()` defers the call —
+    // nothing to emit here; `await p` resolves the deferred name, reserves a
+    // state slot and starts the call ──
+    if (s.kind === 'VarDecl' && s.init?.kind === 'Call' && s.init.callee?.kind === 'Ident' &&
+        ctx._deferredPromises.has(s.name)) {
+      return;
+    }
+
     // ── await in VarDecl ──
     if (s.kind === 'VarDecl' && s.init?.kind === 'Await') {
       ctx._checkAwaitTarget(s.init);
@@ -417,12 +425,80 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       const ai = ctx._awaitInfoOf(s.init);
       if (!ai) return;
 
-      // Promise.all / allSettled bound to a single variable: only the
-      // destructured form is supported — the whole-group value would need a
-      // tuple type (#355 p.12)
-      if (ai.kind === 'promise-all' || ai.kind === 'promise-allSettled') {
-        const comb = ai.kind.slice('promise-'.length);
-        throw ctx.errorCode('E415', s, { detail: `TypeError: Promise.${comb}() result must be destructured — 'const [x, y] = await Promise.${comb}([...])'; binding the whole group to a variable is not supported yet` });
+      // Promise.all bound to a single variable (#362 p.3): homogeneous items
+      // bind to an Array_T view over the <name>_data[N] frame field scanned
+      // above — a non-owning view (capacity = 0, tsc_array_free skips it).
+      // Heterogeneous value types still require the destructured form.
+      if (ai.kind === 'promise-all') {
+        _validatePromiseGroupItems(ctx, ai, s);
+        const valTypes: (string | null)[] = (ai.items ?? []).map((item: { expr?: Expression }) => {
+          const callName = _awaitItemCallNameResolved(ctx, item?.expr);
+          const sub = callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) : null;
+          if (!sub) return null;
+          return sub.resultCType?.startsWith('Result_') ? (sub.innerResultCType ?? null) : (sub.resultCType ?? null);
+        });
+        const first = valTypes[0] ?? null;
+        if (!ai.items?.length || !first || valTypes.some((t) => t !== first)) {
+          const seen = valTypes.length ? valTypes.map((t) => t ?? 'void').join(', ') : 'void';
+          throw ctx.errorCode('E415', s, { detail: `TypeError: Promise.all() items have heterogeneous value types (${seen}) — destructure the group: 'const [x, y] = await Promise.all([...])'` });
+        }
+        const subOf = (j: number): AsyncSub | null => {
+          const callName = _awaitItemCallNameResolved(ctx, ai!.items![j]?.expr);
+          return callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) ?? null : null;
+        };
+        const baseIdx = actx.awaitIdx;
+        for (let j = 0; j < ai.items.length; j++) {
+          const sub = subOf(j);
+          if (sub) {
+            const idx = actx.awaitIdx++;
+            lines.push(`${I}self->_await_${idx} = (${sub.stateType}){0};`);
+            copyAwaitItemArgs(ctx, ai.items[j]?.expr, lines, I, idx);
+          }
+        }
+        ctx._emitAsyncTransition(lines, actx, I);
+        const notDone: string[] = [];
+        for (let j = 0; j < ai.items.length; j++) {
+          const callName = _awaitItemCallNameResolved(ctx, ai.items[j]?.expr);
+          const sub = subOf(j);
+          if (sub) {
+            lines.push(`${I}${sub.pollFn}(&self->_await_${baseIdx + j});`);
+            notDone.push(`!self->_await_${baseIdx + j}._done`);
+            actx.awaitMeta.push({ idx: baseIdx + j, name: callName });
+          }
+        }
+        if (notDone.length) lines.push(`${I}if (${notDone.join(' || ')}) return;`);
+        // Fail-fast before any .value read — same as the destructured form (#354)
+        for (let j = 0; j < ai.items.length; j++) {
+          const callName = _awaitItemCallNameResolved(ctx, ai.items[j]?.expr);
+          const sub = callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) : null;
+          if (!sub?.throwsKey) continue;
+          if (!ctx._inAsyncTryCatch) {
+            _emitAsyncAutoprop(ctx, baseIdx + j, lines, I, callName, s);
+          } else if (ctx._asyncTryCatchDivert) {
+            lines.push(`${I}if (!self->_await_${baseIdx + j}._result.ok) ${ctx._asyncTryCatchDivert};`);
+            _recordDivertSite(ctx, lines, I, baseIdx + j, callName, s);
+          }
+        }
+        for (let j = 0; j < ai.items.length; j++) {
+          const sub = subOf(j);
+          if (!sub) continue;
+          const needsUnwrap = sub.resultCType?.startsWith('Result_');
+          const rhs = needsUnwrap
+            ? `self->_await_${baseIdx + j}._result.value`
+            : `self->_await_${baseIdx + j}._result`;
+          lines.push(`${I}self->${s.name}_data[${j}] = ${rhs};`);
+        }
+        const elemIdent = ctx.cTypeToIdent(first);
+        lines.push(`${I}self->${s.name} = (Array_${elemIdent}){.data = self->${s.name}_data, .length = ${ai.items.length}, .capacity = 0};`);
+        ctx.define(s.name, { ctype: `Array_${elemIdent}`, varKind: s.varKind, isPointer: false, arrElemCType: first });
+        return;
+      }
+
+      // Promise.allSettled bound to a single variable: only the destructured
+      // form is supported — a settled tuple type is not a single value
+      // (#355 p.12, still true after #362 p.3)
+      if (ai.kind === 'promise-allSettled') {
+        throw ctx.errorCode('E415', s, { detail: `TypeError: Promise.allSettled() result must be destructured — 'const [x, y] = await Promise.allSettled([...])'; binding the whole group to a variable is not supported yet` });
       }
       _validatePromiseGroupItems(ctx, ai, s);
 
@@ -431,7 +507,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         const baseIdx = actx.awaitIdx;
         const doneConds: { idx: number; sub: AsyncSub }[] = [];
         for (const item of ai!.items!) {
-          const callName = _awaitItemCallName(item?.expr);
+          const callName = _awaitItemCallNameResolved(ctx, item?.expr);
           const sub = callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) : null;
           if (sub) {
             const idx = actx.awaitIdx++;
@@ -546,13 +622,103 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
     if (s.kind === 'VarDestructArr' && s.init?.kind === 'Await') {
       ctx._checkBorrowsAcrossAwait(s.init);
       const ai = ctx._awaitInfoOf(s.init);
-      if (!ai || ai.kind !== 'promise-all') return;
+      if (!ai || !ai.kind.startsWith('promise-')) return;
       _validatePromiseGroupItems(ctx, ai, s);
+      const patElems = s.pattern as unknown as (ArrayPatternElement | null)[];
+
+      // Promise.race / Promise.any in destructured form (#362 p.4): the group
+      // settles with a single value — the same poll-all + first-done
+      // emission as the VarDecl form, bound to the single pattern element.
+      if (ai.kind === 'promise-race' || ai.kind === 'promise-any') {
+        const comb = ai.kind.slice('promise-'.length);
+        const namedElems = (patElems || []).filter((e): e is ArrayPatternElement => !!e);
+        if (namedElems.length > 1) {
+          throw ctx.errorCode('E415', s, { detail: `TypeError: Promise.${comb}() settles with a single value — destructure with one pattern element: 'const [x] = await Promise.${comb}([...])'` });
+        }
+        const target = namedElems[0] ?? null;
+        const baseIdx = actx.awaitIdx;
+        const doneConds: { idx: number; sub: AsyncSub }[] = [];
+        for (const item of ai!.items!) {
+          const callName = _awaitItemCallNameResolved(ctx, item?.expr);
+          const sub = callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) : null;
+          if (sub) {
+            const idx = actx.awaitIdx++;
+            lines.push(`${I}self->_await_${idx} = (${sub.stateType}){0};`);
+            copyAwaitItemArgs(ctx, item?.expr, lines, I, idx);
+            doneConds.push({ idx: baseIdx + doneConds.length, sub });
+          }
+        }
+        ctx._emitAsyncTransition(lines, actx, I);
+        for (const { idx, sub } of doneConds) lines.push(`${I}${sub.pollFn}(&self->_await_${idx});`);
+        if (doneConds.length) {
+          lines.push(`${I}if (${doneConds.map(({ idx }) => `!self->_await_${idx}._done`).join(' && ')}) return;`);
+        }
+        if (ai.resultCType && target) {
+          let rhs = `self->_await_${doneConds[doneConds.length - 1].idx}._result`;
+          for (let j = doneConds.length - 2; j >= 0; j--) {
+            rhs = `self->_await_${doneConds[j].idx}._done ? self->_await_${doneConds[j].idx}._result : ${rhs}`;
+          }
+          if (ctx._selfCtx!.promoted.has(target.name!)) {
+            lines.push(`${I}self->${target.name} = ${rhs};`);
+          } else {
+            lines.push(`${I}${ai.resultCType} ${target.name} = ${rhs};`);
+          }
+          ctx.define(target.name!, { ctype: ai.resultCType, varKind: s.varKind, isPointer: ai.resultCType.endsWith(' *') });
+        }
+        return;
+      }
+
+      // Promise.allSettled in destructured form (#362 p.4): every item
+      // settles — the group never throws. Poll all, wait for ALL done and
+      // bind each element its item's FULL _result (the Result_T_E union for
+      // a throws item, the plain value otherwise) with no unwrap and no
+      // ok-checks.
+      if (ai.kind === 'promise-allSettled') {
+        const baseIdx = actx.awaitIdx;
+        for (let j = 0; j < ai!.items!.length; j++) {
+          const callName = _awaitItemCallNameResolved(ctx, ai!.items![j]?.expr);
+          const sub = callName && ctx._asyncFuncs?.has(callName)
+            ? ctx._asyncFuncs.get(callName) : null;
+          if (sub) {
+            const idx = actx.awaitIdx++;
+            lines.push(`${I}self->_await_${idx} = (${sub.stateType}){0};`);
+            copyAwaitItemArgs(ctx, ai!.items![j]?.expr, lines, I, idx);
+          }
+        }
+        ctx._emitAsyncTransition(lines, actx, I);
+        const notDone: string[] = [];
+        for (let j = 0; j < ai!.items!.length; j++) {
+          const callName = _awaitItemCallNameResolved(ctx, ai!.items![j]?.expr);
+          const sub = callName && ctx._asyncFuncs?.has(callName)
+            ? ctx._asyncFuncs.get(callName) : null;
+          if (sub) {
+            lines.push(`${I}${sub.pollFn}(&self->_await_${baseIdx + j});`);
+            notDone.push(`!self->_await_${baseIdx + j}._done`);
+          }
+        }
+        if (notDone.length) lines.push(`${I}if (${notDone.join(' || ')}) return;`);
+        for (let j = 0; j < (patElems || []).length && j < ai!.items!.length; j++) {
+          const elem = patElems[j];
+          if (!elem) continue;
+          const callName = _awaitItemCallNameResolved(ctx, ai!.items![j]?.expr);
+          const sub = callName && ctx._asyncFuncs?.has(callName)
+            ? ctx._asyncFuncs.get(callName) : null;
+          if (!sub) continue;
+          const rhs = `self->_await_${baseIdx + j}._result`;
+          if (ctx._selfCtx!.promoted.has(elem.name!)) {
+            lines.push(`${I}self->${elem.name} = ${rhs};`);
+          } else {
+            lines.push(`${I}${sub.resultCType || 'int32_t'} ${elem.name} = ${rhs};`);
+          }
+          ctx.define(elem.name!, { ctype: sub.resultCType || 'int32_t', varKind: s.varKind, isPointer: (sub.resultCType || '').endsWith(' *') });
+        }
+        return;
+      }
 
       const baseIdx = actx.awaitIdx;
       // Init all sub-states
       for (let j = 0; j < ai!.items!.length; j++) {
-        const callName = _awaitItemCallName(ai!.items![j]?.expr);
+        const callName = _awaitItemCallNameResolved(ctx, ai!.items![j]?.expr);
         const sub = callName && ctx._asyncFuncs?.has(callName)
           ? ctx._asyncFuncs.get(callName) : null;
         if (sub) {
@@ -566,7 +732,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       // Poll all + combined done check
       const notDone: string[] = [];
       for (let j = 0; j < ai!.items!.length; j++) {
-        const callName = _awaitItemCallName(ai!.items![j]?.expr);
+        const callName = _awaitItemCallNameResolved(ctx, ai!.items![j]?.expr);
         const sub = callName && ctx._asyncFuncs?.has(callName)
           ? ctx._asyncFuncs.get(callName) : null;
         if (sub) {
@@ -586,7 +752,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       // a later throws await outside this group, #355). Outside a try,
       // auto-propagate like any awaited Result.
       for (let j = 0; j < ai!.items!.length; j++) {
-        const callName = _awaitItemCallName(ai!.items![j]?.expr);
+        const callName = _awaitItemCallNameResolved(ctx, ai!.items![j]?.expr);
         const sub = callName && ctx._asyncFuncs?.has(callName)
           ? ctx._asyncFuncs.get(callName) : null;
         if (!sub?.throwsKey) continue;
@@ -600,11 +766,10 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
 
       // Assign results to destructured vars (unwrap .value for Result_T_Err types)
       // NOTE: VarDestructArr.pattern is an array at runtime (parser emits elems directly)
-      const patElems = s.pattern as unknown as (ArrayPatternElement | null)[];
       for (let j = 0; j < (patElems || []).length; j++) {
         const elem = patElems[j];
         if (!elem) continue;
-        const callName = _awaitItemCallName(ai!.items![j]?.expr);
+        const callName = _awaitItemCallNameResolved(ctx, ai!.items![j]?.expr);
         const sub = callName && ctx._asyncFuncs?.has(callName)
           ? ctx._asyncFuncs.get(callName) : null;
         if (sub) {
@@ -717,7 +882,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         const baseIdx = actx.awaitIdx;
         const subItems: { idx: number; sub: AsyncSub }[] = [];
         for (const item of ai!.items!) {
-          const callName = _awaitItemCallName(item?.expr);
+          const callName = _awaitItemCallNameResolved(ctx, item?.expr);
           const sub = callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) : null;
           if (sub) {
             const idx = actx.awaitIdx++;
@@ -742,7 +907,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         // (errors are values / first-wins), so only promise-all lands here.
         if (ai.kind === 'promise-all') {
           for (let j = 0; j < ai!.items!.length; j++) {
-            const callName = _awaitItemCallName(ai!.items![j]?.expr);
+            const callName = _awaitItemCallNameResolved(ctx, ai!.items![j]?.expr);
             const sub = callName && ctx._asyncFuncs?.has(callName)
               ? ctx._asyncFuncs.get(callName) : null;
             if (!sub?.throwsKey) continue;

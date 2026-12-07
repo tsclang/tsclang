@@ -1,0 +1,6 @@
+// A stored promise is not a value — it must be awaited before use.
+async function a(): i32 { return 1; }
+async function main(): void {
+    const p = a();
+    console.log(p);
+}

@@ -1,0 +1,8 @@
+// await on a class method call: async methods need state machines — reject
+// instead of silently dropping the await and emitting an undeclared symbol.
+class C { m(): i32 { return 1; } }
+async function main(): void {
+    const c = new C();
+    const v = await c.m();
+    console.log(v);
+}

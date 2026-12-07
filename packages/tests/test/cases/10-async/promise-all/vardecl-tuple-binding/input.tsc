@@ -1,0 +1,7 @@
+async function a(): i32 { return 1; }
+async function b(): i32 { return 2; }
+async function main(): void {
+    const vals = await Promise.all([a(), b()]);
+    console.log(vals[0] + vals[1]);
+    console.log(vals.length);
+}

@@ -1,0 +1,8 @@
+class Err { message: string; }
+async function a(): i32 { return 1; }
+async function b(): i32 throws Err { return 2; }
+async function main(): void {
+    const [x, r] = await Promise.allSettled([a(), b()]);
+    console.log(x);
+    console.log(r.ok);
+}

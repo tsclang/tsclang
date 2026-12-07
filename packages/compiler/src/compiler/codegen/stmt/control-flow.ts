@@ -274,6 +274,13 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
     switch (node.kind) {
       case 'ExprStmt': {
         const expr = node.expr;
+        // Bare async call discards the promise and swallows errors (#362
+        // p.2): the async fn has no C symbol, so the call would not link.
+        if (expr?.kind === 'Call' && expr.callee?.kind === 'Ident' && ctx._asyncFuncs?.has(expr.callee.name)) {
+          throw ctx.errorCode('E415', node, {
+            detail: `TypeError: async call '${expr.callee.name}()' discards its promise — store it and await it: 'const p = ${expr.callee.name}(); const v = await p'`,
+          });
+        }
         // Auto-propagate calls to throws functions inside a throws function or math try/catch
         if ((ctx._throwsCtx || ctx._inMathTry) && expr.kind === 'Call') {
           const callee = expr.callee;

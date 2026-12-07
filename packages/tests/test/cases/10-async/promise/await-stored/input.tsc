@@ -1,0 +1,8 @@
+// Storing a promise in a variable and awaiting it later: the call is
+// deferred until the first await (#362 p.2).
+async function a(): i32 { return 1; }
+async function main(): void {
+    const p = a();
+    const v = await p;
+    console.log(v);
+}

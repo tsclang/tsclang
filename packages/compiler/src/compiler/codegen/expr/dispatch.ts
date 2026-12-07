@@ -26,6 +26,13 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
 
       case 'Ident': {
         if (node.name === 'keyof') throw ctx.errorCode('E414', node, { detail: '"keyof" can only be used in type position' });
+        // Stored promise read as a value (#362 p.2): the deferred call has
+        // not run, there is no C symbol to read — it must be awaited.
+        if (ctx._deferredPromises?.has(node.name)) {
+          throw ctx.errorCode('E415', node, {
+            detail: `TypeError: stored promise '${node.name}' is used as a value — await it first: 'const v = await ${node.name}' (the deferred call starts at the first await)`,
+          });
+        }
         const kw: Record<string, string> = {
           'true': 'true', 'false': 'false', 'null': 'NULL',
           'undefined': 'NULL',

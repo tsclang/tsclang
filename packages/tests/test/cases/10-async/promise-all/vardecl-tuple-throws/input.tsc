@@ -1,0 +1,13 @@
+// Binding the whole Promise.all group to a variable — homogeneous throws
+// items: each value is unwrapped into the array (fail-fast via autoprop).
+class Err { message: string; }
+async function a(): i32 throws Err { return 1; }
+async function b(): i32 throws Err { return 2; }
+async function main(): void {
+    try {
+        const vals = await Promise.all([a(), b()]);
+        console.log(vals[0]);
+    } catch (e: Err) {
+        console.log("error");
+    }
+}

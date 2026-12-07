@@ -1,0 +1,8 @@
+// Heterogeneous Promise.all items cannot be bound to one array variable —
+// only the destructured form compiles (#362 p.3).
+async function a(): i32 { return 1; }
+async function b(): string { return "x"; }
+async function main(): void {
+    const vals = await Promise.all([a(), b()]);
+    console.log(vals[0]);
+}

@@ -532,6 +532,9 @@ class Context {
   _fromEntriesCount!: number;
   _staticTasks!: StaticTask[];
   _asyncFuncs!: Map<string, AsyncFuncInfo>;
+  // Stored promises (#362 p.2): `const p = a()` in an async function defers
+  // the call until the first `await p` — var name → the deferred call.
+  _deferredPromises!: Map<string, { callName: string; args: Argument[] }>;
   _generatorFuncs!: Map<string, GenFuncInfo>;
   _capturedSignalMap!: Map<string, string>;
   _persistentCaptureRefs!: Map<string, string>;
@@ -923,6 +926,7 @@ class Context {
     this._fromEntriesCount = 0;
     this._staticTasks = [];
     this._asyncFuncs = new Map();
+    this._deferredPromises = new Map();
     this._generatorFuncs = new Map();
     this._capturedSignalMap = new Map();
     this._persistentCaptureRefs = new Map();

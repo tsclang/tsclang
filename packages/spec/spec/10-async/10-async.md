@@ -262,6 +262,24 @@ const [a, b, c] = await Promise.all([taskA(), taskB(), taskC()]);
 - Fail-fast: первая ошибка побеждает, остальные задачи отменяются через AbortSignal
 - Типы элементов выводятся компилятором из переданных Promise
 
+**Формы захвата результата (#362):**
+
+```typescript
+// 1. Деструктурирование (гетерогенные типы — единственная форма для них):
+const [a, b] = await Promise.all([taskA(), taskB()]);
+
+// 2. Биндинг всей группы в переменную — только гомогенные value-типы (#362 п.3):
+const vals = await Promise.all([make(1), make(2)]);   // vals: Array_T
+console.log(vals[0] + vals[1]);
+console.log(vals.length);                              // 2
+```
+
+Биндинг всей группы компилируется в **non-owning view** (`capacity = 0`) поверх
+фиксированного backing-массива `<имя>_data[N]` в state-кадре: значения
+раскладываются по слотам items, view живёт до конца кадра, cleanup его не
+фрит (guard `capacity > 0`). Гетерогенные value-типы (`i32` и `string` вместе)
+или пустой список — E415: деструктурируй группу.
+
 **Throws-union:** если промисы бросают разные типы ошибок — компилятор выводит их union. Throws-union допустим только в позиции `throws` (не как тип значения), все члены обязаны наследовать `Error`:
 
 ```typescript
@@ -289,8 +307,9 @@ try {
 Ждёт **первого успешного**. Если все задачи завершились ошибкой — бросает ошибку последней:
 
 ```typescript
-// возвращает первый успешно загруженный ресурс
-const data = await Promise.any([
+// возвращает первый успешно загруженный ресурс — settles с единственным
+// значением, поэтому destructuring с одним элементом паттерна (#362 п.4):
+const [data] = await Promise.any([
     fetchFromMirror1(url),
     fetchFromMirror2(url),
     fetchFromMirror3(url),
@@ -300,6 +319,7 @@ const data = await Promise.any([
 - Тип результата: `T` (общий тип всех Promise)
 - Если хотя бы одна задача успешна — остальные отменяются
 - Если все задачи бросают — `Promise.any` бросает ошибку последней завершившейся
+- Группа сходится (settles) с одним значением: паттерн из одного элемента; несколько элементов — E415
 
 ### Promise.race
 
@@ -312,7 +332,8 @@ async function withTimeout(ms: i32): never throws TimeoutError {
     throw new TimeoutError()
 }
 
-const result = await Promise.race([
+// первое завершившееся — единственное значение: один элемент паттерна (#362 п.4)
+const [result] = await Promise.race([
     fetchData(url),
     withTimeout(5000),
 ])
@@ -321,6 +342,7 @@ const result = await Promise.race([
 - Возвращает результат первой завершившейся задачи (или бросает её ошибку)
 - Остальные задачи отменяются
 - Тип результата: общий тип всех Promise в массиве
+- Группа сходится с одним значением: паттерн из одного элемента; несколько элементов — E415
 
 ### Promise.allSettled
 
@@ -365,6 +387,7 @@ match (r1) {
 
 - `await` только внутри `async` функции — иначе ошибка компилятора
 - `await` только на `Promise<T>` — `await` на обычном значении ошибка компилятора
+- `await` на вызове метода (`obj.m()`) — E415: async-методам нужны state-машины (#382); await'ить async-функцию, вызванную по имени
 
 ```typescript
 // ✅ ok
@@ -382,7 +405,46 @@ async function bad2(): void {
     const x: i32 = 42;
     await x;   // error: cannot await i32, expected Promise<T>
 }
+
+// ❌ await на method call
+async function bad3(): void {
+    const c = new C();
+    const v = await c.m();   // E415: method call — async methods need state machines
+}
 ```
+
+### Stored promises (`const p = a()`)
+
+Промис можно сохранить в переменную и await'нуть позже (#362 п.2). Вызов
+**отложен** (lazy): работа стартует в точке первого `await p`, не в точке
+декларации.
+
+```typescript
+async function a(): i32 { return 1; }
+
+async function main(): void {
+    const p = a();          // вызов отложен — C-символа нет, кадр не тронут
+    const v = await p;      // здесь вызов стартует: sub-state + poll + unwrap
+    console.log(v);         // 1
+}
+```
+
+Stored promises работают и как items групп:
+
+```typescript
+const x = a();
+const y = b();
+const vals = await Promise.all([x, y]);   // оба резолвятся через реестр deferred
+```
+
+**Ограничения (E415):**
+
+- Использование `p` как значения (`console.log(p)`, арифметика) — промис
+  не является значением: await'ь его первым (`const v = await p`).
+- Голый вызов `a();` без захвата — fire-and-forget отбрасывает промис и
+  глотает ошибки: `const p = a(); const v = await p`.
+- Повторный `await p` перезапускает отложенный вызов (sub-state
+  переинициализируется) — сохранённый результат не кэшируется.
 
 ### Позиции await и передача аргументов
 

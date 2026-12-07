@@ -1,9 +1,0 @@
-// Binding the whole Promise.all group to a variable is not supported yet —
-// only the destructured form compiles (#355 p.12).
-class Err { message: string; }
-async function a(): i32 throws Err { return 1; }
-async function b(): i32 throws Err { return 2; }
-async function main(): void {
-    const vals = await Promise.all([a(), b()]);
-    console.log(vals[0]);
-}

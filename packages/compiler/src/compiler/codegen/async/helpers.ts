@@ -24,22 +24,37 @@ export function _awaitItemCallName(expr: Expression | undefined): string | null 
   return callee.kind === 'Ident' ? callee.name : null;
 }
 
+// _awaitItemCallName that also resolves stored-promise idents (#362 p.2):
+// `const p = a(); Promise.all([p, b()])` — the item names the deferred call.
+export function _awaitItemCallNameResolved(ctx: CodeGenContext, expr: Expression | undefined): string | null {
+  return _awaitItemCallName(expr) ?? _deferredCallName(ctx, expr);
+}
+
 // Promise group items must be direct async function calls by name (#355 p.12).
 // The group emitters silently skip anything _awaitItemCallName can't name —
 // a method call, a promise stored in a variable, any other expression never
 // gets a state slot, is never polled (hang) and never fail-checks. Reject
 // them up front until real support (method-state typing / stored-promise
 // awaitables) lands.
+// Stored promises (`const p = a()`, #362 p.2) resolve through the deferred
+// call registry and are accepted as items.
 export function _validatePromiseGroupItems(ctx: CodeGenContext, ai: AwaitInfo, node: unknown) {
   if (!ai.kind.startsWith('promise-') || !ai.items) return;
   for (let i = 0; i < ai.items.length; i++) {
-    const callName = _awaitItemCallName(ai.items[i]?.expr);
+    const callName = _awaitItemCallName(ai.items[i]?.expr) ?? _deferredCallName(ctx, ai.items[i]?.expr);
     if (callName && ctx._asyncFuncs?.has(callName)) continue;
     const comb = ai.kind.slice('promise-'.length);
     throw ctx.errorCode('E415', node, {
       detail: `TypeError: Promise.${comb}() items must be direct async function calls by name — method calls, promise values and other expressions are not supported yet (item ${i})`,
     });
   }
+}
+
+// Name of the deferred async call a stored-promise expression refers to, or
+// null when the expression is not a stored promise variable.
+export function _deferredCallName(ctx: CodeGenContext, expr: Expression | undefined): string | null {
+  if (!expr || expr.kind !== 'Ident') return null;
+  return ctx._deferredPromises?.get(expr.name)?.callName ?? null;
 }
 
 export function _initAsync(ctx: CodeGenContext) {
@@ -84,10 +99,24 @@ export function _constLiteralC(ctx: CodeGenContext, init: Expression) {
   // ─── Await info ───────────────────────────────────────────────────────────
 
 export function _awaitInfoOf(ctx: CodeGenContext, awaitNode: Await): AwaitInfo | null {
-    const expr = awaitNode.expr;
-    if (!expr) return null;
+  const expr = awaitNode.expr;
+  if (!expr) return null;
 
-    if (expr.kind === 'Call') {
+  // Stored promise (#362 p.2): `await p` where `const p = a()` deferred the
+  // call — resolve to the same AwaitInfo a direct `await a(...)` would give;
+  // the deferred call starts here, at the first await.
+  if (expr.kind === 'Ident') {
+    const deferred = ctx._deferredPromises?.get(expr.name);
+    if (deferred && ctx._asyncFuncs?.has(deferred.callName)) {
+      const info = ctx._asyncFuncs.get(deferred.callName)!;
+      const isResult = info.resultCType?.startsWith('Result_');
+      const valueCType = isResult ? info.innerResultCType : info.resultCType;
+      return { kind: 'async', name: deferred.callName, stateType: info.stateType,
+               pollFn: info.pollFn, resultCType: valueCType, isResult, args: deferred.args };
+    }
+  }
+
+  if (expr.kind === 'Call') {
       const callee = expr.callee?.kind === 'Ident' ? expr.callee.name : null;
 
       if (callee === 'sleep') {
