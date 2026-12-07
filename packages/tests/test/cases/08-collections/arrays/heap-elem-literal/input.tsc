@@ -1,0 +1,6 @@
+@heap class Node { val: i32; constructor(v: i32) { this.val = v; } }
+function main(): void {
+    let arr = [new Node(10), new Node(20)];
+    console.log(arr.length.toString());
+    console.log(arr[1].val.toString());
+}

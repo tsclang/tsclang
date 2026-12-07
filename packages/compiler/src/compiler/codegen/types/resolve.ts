@@ -200,7 +200,10 @@ export function resolveType(ctx: CodeGenContext, typeNode: TypeAnn | string | nu
       // Function pointer arrays use native C array syntax, not Array_T struct
       if (typeNode.element?.kind === 'TypeFunc') return 'tsc_closure';
       const et = ctx.resolveType(typeNode.element);
-      const arrName = `Array_${ctx.cTypeToIdent(et)}`;
+      // #361: @heap class elements name the bare class (Array_Node), not the
+      // pointer-mangled ident (Array_Node__) — macros match the C pair
+      // (`Node *` elements, `tsc_array_*_Node` names).
+      const arrName = `Array_${ctx._arrayElemIdent(et)}`;
       ctx._ensureArrayStruct(arrName, et);
       return arrName;
     }

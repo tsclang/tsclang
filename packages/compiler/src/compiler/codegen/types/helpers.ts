@@ -152,7 +152,24 @@ export function _arrIdentToCType(ctx: CodeGenContext, ident: string) {
                 'f32':'float','f64':'double','bool':'bool','string':'String',
                 'usize':'size_t','char':'char',
                 'd8':'d8_t','d16':'d16_t','d32':'d32_t','d64':'d64_t' };
-    return m[ident] ?? ident;
+    const base = m[ident] ?? ident;
+    // #361: @heap class elements are pointers — `Array_Node`'s element C
+    // type is `Node *`, not `Node`. Without the upgrade the ident → C-type
+    // round-trip loses pointerhood and push/free macros mismatch the struct.
+    if (ctx.classes.get(base)?._isHeap) return `${base} *`;
+    return base;
+}
+
+  // #361: canonical element ident for Array_ naming — @heap class elements
+  // are pointers (`X *`) in C, but the array/macro names use the bare class
+  // name: Array_Node, tsc_array_push_Node. Keeps the C-type → ident side of
+  // the round-trip lossless on both directions.
+export function _arrayElemIdent(ctx: CodeGenContext, et: string) {
+    if (et.endsWith(' *')) {
+        const base = et.slice(0, -2);
+        if (ctx.classes.get(base)?._isHeap) return base;
+    }
+    return ctx.cTypeToIdent(et);
 }
 
   // Returns map suffix if ctype is Map_* or TscMap_*, otherwise null
@@ -272,19 +289,6 @@ export function _ensureRefArrayStruct(ctx: CodeGenContext, arrName: string, et: 
     }
 }
 
-// #355 item 10 / #361: arrays of @heap classes are not implemented — the
-// element resolves to `X *` while the array struct, create/push/free macros
-// and member access disagree (elem ident vs C type), emitting invalid C.
-// Reject at the array-construction entry points until pointer elements are
-// supported.
-export function _rejectHeapClassArrayElem(ctx: CodeGenContext, node: Expression | null, et: string | null | undefined): void {
-  if (!et || !et.endsWith(' *')) return;
-  const base = et.slice(0, -2);
-  if (ctx.classes.get(base)?._isHeap) {
-    throw ctx.errorCode('E416', node, { detail: `arrays of @heap classes are not supported yet ('${base}'): store a plain class by value, or Ref<${base}>/Arc<${base}> instead` });
-  }
-}
-
   // Emit Array_T struct typedef (idempotent)
 export function _ensureArrayStruct(ctx: CodeGenContext, arrName: string, et: string) {
     if (!ctx._emittedArrayStructs.has(arrName)) {
@@ -300,6 +304,17 @@ export function _ensureArrayStruct(ctx: CodeGenContext, arrName: string, et: str
         // freeing the backing store.
         ctx._ensureArrayFreeMacro('tsc_closure', arrName, et);
         ctx._ensureArrayPushMacro('tsc_closure', arrName, et);
+      }
+      if (et.endsWith(' *')) {
+        const base = et.slice(0, -2);
+        if (ctx.classes.get(base)?._isHeap) {
+          // #361: @heap class elements are owned pointer allocations — the
+          // free macro cascades X_destructor + tsc_free per element. Ensure
+          // the destructor exists first so the macro can reference it.
+          ctx._ensureHeapDestructor(base);
+          ctx._ensureArrayFreeMacro(base, arrName, et);
+          ctx._ensureArrayPushMacro(base, arrName, et);
+        }
       }
       if (et !== 'tsc_unknown' && et !== 'tsc_closure' && !ctx._isOptType(et) && ctx.classes.has(et)) {
         // #354: class-typed elements are owned by the array — the free macro
@@ -335,6 +350,13 @@ export function _ensureArrayFreeMacro(ctx: CodeGenContext, elemIdent: string, ar
         // before the backing store.
         const efree = ctx.classes.get(et)!._classFreeFn!;
         ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) ${efree}(&_a_->data[_i_]); if (_a_->capacity > 0) free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
+    } else if (et.endsWith(' *') && ctx.classes.get(et.slice(0, -2))?._isHeap) {
+        // #361: @heap class elements are owned pointer allocations — release
+        // each through X_destructor + tsc_free (NULL slots skipped: a moved-out
+        // source or an unset entry owns nothing), then the backing store
+        // (owning arrays only, capacity > 0).
+        const base = et.slice(0, -2);
+        ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) { if (_a_->data[_i_]) { ${base}_destructor(_a_->data[_i_]); tsc_free(_a_->data[_i_]); } } if (_a_->capacity > 0) free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     } else {
       ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data && _a_->capacity > 0) free(_a_->data); _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     }

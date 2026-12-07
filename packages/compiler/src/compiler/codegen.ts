@@ -2275,6 +2275,7 @@ class Context {
   _numericTypeInfo(ct: string) { return helpers._numericTypeInfo(this, ct); }
   _isSafeWidening(src: string, dst: string) { return helpers._isSafeWidening(this, src, dst); }
   _arrIdentToCType(ident: string) { return helpers._arrIdentToCType(this, ident); }
+  _arrayElemIdent(et: string) { return helpers._arrayElemIdent(this, et); }
   _mapSuffix(ctype: string) { return helpers._mapSuffix(this, ctype); }
   _ensureMapStruct(suffix: string) { return helpers._ensureMapStruct(this, suffix); }
   _ensureMapEntry(suffix: string, kCType: string, vCType: string) { return helpers._ensureMapEntry(this, suffix, kCType, vCType); }

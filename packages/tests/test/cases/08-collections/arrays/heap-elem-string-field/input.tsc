@@ -1,0 +1,8 @@
+@heap class Person { name: string; constructor(n: string) { this.name = n; } }
+function main(): void {
+    let arr: Person[] = [];
+    arr.push(new Person("Ada"));
+    arr.push(new Person("Bob"));
+    console.log(arr[0].name);
+    console.log(arr[1].name);
+}

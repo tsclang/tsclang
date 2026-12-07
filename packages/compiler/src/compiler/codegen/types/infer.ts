@@ -268,7 +268,8 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
         if (node.name === 'WebSocketServer') return 'TscWebSocketServer';
         if (node.name === 'Array' || node.name === 'ReadonlyArray') {
           const et = node.typeArgs?.[0] ? ctx.resolveType(node.typeArgs[0]) : 'int32_t';
-          return `Array_${ctx.cTypeToIdent(et)}`;
+          // #361: @heap class elements name the bare class (Array_Node)
+          return `Array_${ctx._arrayElemIdent(et)}`;
         }
         if (node.name === 'Map') {
           const [kt, vt] = (node.typeArgs ?? []).map((t: TypeAnn) => ctx.resolveType(t));
@@ -315,7 +316,8 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
       case 'ArrayLit': {
         const first = node.elems.find((e: { expr: Expression; spread?: boolean }) => !e.spread);
         const et = first ? ctx.inferType(first.expr) : 'int32_t';
-        return `Array_${ctx.cTypeToIdent(et)}`;
+        // #361: @heap class elements name the bare class (Array_Node)
+        return `Array_${ctx._arrayElemIdent(et)}`;
       }
       case 'Index': {
         // req.params["key"] → String
@@ -363,7 +365,12 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
           const primMap: Record<string, string> = { i8:'int8_t', i16:'int16_t', i32:'int32_t', i64:'int64_t',
                             u8:'uint8_t', u16:'uint16_t', u32:'uint32_t', u64:'uint64_t',
                             f32:'float', f64:'double', bool:'bool', usize:'size_t', string:'String' };
-          return (primMap as Record<string, string>)[etIdent] ?? etIdent;
+          const prim = primMap[etIdent];
+          if (prim) return prim;
+          // #361: @heap class elements are pointers — indexing hands back
+          // `X *`, so member access on it emits `arr.data[i]->field`.
+          if (ctx.classes.get(etIdent)?._isHeap) return `${etIdent} *`;
+          return etIdent;
         }
         // T * → T  (pointer element type)
         if (objType.endsWith(' *')) return objType.slice(0, -2);

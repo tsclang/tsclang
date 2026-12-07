@@ -1,7 +1,5 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { New, Argument, TypeAnn, Arrow, FuncExpr, Expression, Param } from '@tsclang/ast';
-import { _rejectHeapClassArrayElem } from '../types/helpers.js';
-
 interface RtCtorMethod { name: string; }
 interface RtClassField { name?: string; modifiers?: string[]; init?: Expression; decorators?: { name: string }[]; typeAnn?: TypeAnn | null; _ctype?: string; }
 interface RtTypeParam { name: string; }
@@ -95,8 +93,7 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
       let et = 'int32_t';
       if (node.typeArgs?.[0]) et = ctx.resolveType(node.typeArgs[0]);
       else if (ctx._newArrayElemHint) et = ctx._newArrayElemHint;
-      _rejectHeapClassArrayElem(ctx, node, et);
-      const elemIdent = ctx.cTypeToIdent(et);
+      const elemIdent = ctx._arrayElemIdent(et);
       const arrName = `Array_${elemIdent}`;
       ctx._ensureArrayStruct(arrName, et);
       ctx._ensureArrayCreateMacro(elemIdent, arrName, et);

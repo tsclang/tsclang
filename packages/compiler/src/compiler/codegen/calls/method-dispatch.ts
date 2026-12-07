@@ -141,7 +141,18 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           const _prevET_push = ctx._expectedType;
           const _pushDecBase = resolveDecimalBase(ctx, etC);
           ctx._expectedType = _pushDecBase ?? etC;
-          let elemC = args[0] ? ctx.exprToC(args[0].expr, [], depth) : '0';
+          // #361: a New argument has already emitted its temp declaration into
+          // `lines` via argsToC above — re-evaluating the expression would
+          // emit a second declaration and reference an undeclared temp
+          // (`_heap_0` declared, `_heap_1` used). argsToC joins the parts into
+          // one string, so this reuse is only safe for a single argument.
+          let elemC = '0';
+          if (args[0] && args[0].expr.kind === 'New' && argsForC.length === 1 && !args[0].spread) {
+            elemC = argsC;
+          } else if (args[0]) {
+            ctx._expectedType = _pushDecBase ?? etC;
+            elemC = ctx.exprToC(args[0].expr, [], depth);
+          }
           ctx._expectedType = _prevET_push;
           // #352 (W017): array elements are long-lived storage
           if (args[0] && (et === 'string' || etC === 'String') && ctx._isHeapStringInit(args[0].expr)) {
@@ -189,7 +200,10 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
                 if (_pushCls && !_pushIsArr
                   && (_pushSym.varKind === 'let'
                     || (_pushSym.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, _pushSym.ctype ?? '')))) {
-                  ctx._pushPostStmtCleanup(`${' '.repeat(ctx.indent * depth)}${args[0].expr.name} = (${etC}){0};`);
+                  // #361: @heap pointer elements zero to NULL (struct init
+                  // `{0}` does not apply to a pointer source).
+                  const _zeroC = etC.endsWith(' *') ? 'NULL' : `(${etC}){0}`;
+                  ctx._pushPostStmtCleanup(`${' '.repeat(ctx.indent * depth)}${args[0].expr.name} = ${_zeroC};`);
                 }
               }
             }
@@ -799,6 +813,16 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
       if (objType5 && !objType5.startsWith('Array_') && !ctx._mapSuffix(objType5) &&
           !objType5.startsWith('opt_') && objType5 !== 'void') {
         const etId5 = ctx.cTypeToIdent(objType5);
+        // Runtime ships to_string helpers for the 64-bit widths only
+        // (i32/i64/u64/f64/bool/d8–d64); narrower idents and usize route to
+        // the closest helper with an explicit cast (`tsc_usize_to_string`
+        // does not exist — e.g. `arr.length.toString()`).
+        const _tsAlias: Record<string, [string, string]> = {
+          usize: ['u64', 'uint64_t'], u8: ['u64', 'uint64_t'], u16: ['u64', 'uint64_t'], u32: ['u64', 'uint64_t'],
+          i8: ['i32', 'int32_t'], i16: ['i32', 'int32_t'], f32: ['f64', 'double'], char: ['i32', 'int32_t'],
+        };
+        const alias5 = _tsAlias[etId5];
+        if (alias5) return `tsc_${alias5[0]}_to_string((${alias5[1]})(${objC}))`;
         return `tsc_${etId5}_to_string(${objC})`;
       }
     }

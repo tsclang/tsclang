@@ -2,7 +2,7 @@ import type { CodeGenContext } from '../../codegen.js';
 // dispatch.ts
 import type { Expression, ObjLitProp } from '@tsclang/ast';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
-import { _guardResultValue, _rejectHeapClassArrayElem } from '../types/helpers.js';
+import { _guardResultValue } from '../types/helpers.js';
 import { _checkClassMember } from '../misc/emit-helpers.js';
 
 // Base expression for a heap-class member access on an Ident: the raw name
@@ -635,7 +635,6 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
         if (!elemType) elemType = elems.length ? ctx.inferType(elems[0].expr) : null;
         if (elemType === 'String *') elemType = 'String';
         if (!elemType) elemType = 'int32_t';
-        _rejectHeapClassArrayElem(ctx, node, elemType);
         if (!ctx._expectedType?.startsWith('Array_') && elems.length > 1) {
           const elemTypes = elems.map((e: { expr: Expression }) => {
             const t = ctx.inferType(e.expr);
@@ -647,7 +646,9 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
             throw ctx.errorCode('E120', node, { detail: `mixed array literal — specify type: [${unique.join(', ')}] (tuple) or T[]` });
           }
         }
-        const arrType = `Array_${ctx.cTypeToIdent(elemType)}`;
+        // #361: @heap class elements name the bare class (Array_Node) — see
+        // _arrayElemIdent. elemType stays the C pair (`Node *`).
+        const arrType = `Array_${ctx._arrayElemIdent(elemType)}`;
         ctx._ensureArrayStruct(arrType, elemType);
         // Empty literal: NULL storage. A zero-length C array (`T x[] = {}`)
         // has static storage — a later `push` would realloc a non-heap

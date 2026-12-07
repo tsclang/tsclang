@@ -1,0 +1,2 @@
+warning[W008]
+cannot move from const binding 'n' in strict mode

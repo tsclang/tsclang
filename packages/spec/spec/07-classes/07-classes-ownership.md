@@ -49,7 +49,7 @@ Tuple-поля: strict не затирает (C-декларация объек�
 
 Почему `arr[i] = it` — retain-копия, а `push(it)` — move: оператор `=` зеркалит field-assign #354 (RHS обычно живой lvalue — источник сохраняет свою ссылку, заменяемый элемент освобождается), а `push` — явная передача владения в коллекцию, зеркально `foo(a)`. Без zero-out после `push` cleanup источника и поэлементный free массива дважды освобождали один payload; без retain-copy в `arr[i] = it` — то же самое.
 
-**`Array<@heap-класс>` не поддержан** → `E416` (issue #361): элемент резолвится в указатель, а структура массива, макросы и member-access расходятся в типах. Храните класс по значению или `Ref<T>`/`Arc<T>`.
+**`Array<@heap-класс>`** — поддержан (#361): элементы — указатели `X *`, каноническая пара `Array_X`/`X *`, массив владеет аллокациями (free-каскад), push = move. Подробности — [08-arrays-ownership.md](../08-collections/08-arrays-ownership.md), раздел «Массивы @heap-классов».
 
 ### Передача в функцию
 
@@ -783,7 +783,7 @@ console.log(a.valuee); // ❌ error[E130]: class 'Node' has no member 'valuee'
 - **Только `allocator: "heap"`** — на `allocator: "static"` → compile error
 - **Без наследования** — `@heap` + `extends` → compile error
 - **Не совместим с `@pool`/`@struct`** — `@heap` исключает другие декораторы аллокации
-- **`Array<@heap-класс>`** — не поддержан: `new Array<T>()` и литералы дают `E416` (см. выше, #361); храните класс по значению или `Ref<T>`/`Arc<T>`
+- **`Array<@heap-класс>`** — поддержан (#361): элементы `X *`, массив владеет аллокациями (см. 08-arrays-ownership.md)
 - **Move from const** — `E003` (strict mode: `W008`), zero-out только у `let`; marking binding как moved исключает двойной free
 
 ---

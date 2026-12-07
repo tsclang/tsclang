@@ -106,6 +106,48 @@ const s = arr[0];  // ✅ ARC Copy (string → String struct in C)
 } while(0)
 ```
 
+### Массивы @heap-классов (#361)
+
+`Array<X>`, где `X` — `@heap`-класс, хранит **указатели** на heap-аллокации. Каноническая
+пара имён: `Array_X` (голое имя класса, без pointer-манглинга) + C-тип элемента `X *`:
+
+```typescript
+@heap class Node { val: i32; constructor(v: i32) { this.val = v; } }
+let arr = new Array<Node>(0);       // или: Node[] = [], или литерал [new Node(1)]
+arr.push(new Node(1));              // push = transfer ownership
+console.log(arr[0].val.toString()); // индексация → X * → доступ через ->
+```
+
+```c
+typedef struct { Node **data; size_t length; size_t capacity; } Array_Node;
+Node *_heap_0 = (Node *)tsc_malloc(sizeof(Node)); *_heap_0 = Node_new(1);
+tsc_array_push_Node(&arr, _heap_0);           // одна эмиссия аргумента-New
+int32_t v = arr.data[0]->val;                 // элементы — указатели
+tsc_array_free_Node(&arr);                    // cleanup массива
+```
+
+**Владение и уничтожение.** Массив — единственный владелец каждого элемента. Free-макрос
+каскадом освобождает каждый non-NULL элемент (`X_destructor` — release string-полей, затем
+`tsc_free`), затем backing store (owning `capacity > 0` only). NULL-слоты пропускаются —
+после move источника его cleanup-guard не деструкторит дважды.
+
+**Push = move.** Push `@heap`-значения передаёт владение массиву: источник помечается
+moved (`E002` при дальнейшем использовании), `let`-источник затирается `= NULL`,
+`const`-источник — `E003` (default) / `W008` + `= NULL` (strict). Прямой
+`arr.push(new X(...))` владеет свежей аллокацией сразу; New-аргумент эмитится один раз.
+
+| Паттерн | Семантика | C-вывод |
+|---------|-----------|---------|
+| `arr.push(new Node(1))` | Массив владеет аллокацией | `Node *_heap_N = ...; tsc_array_push_Node(&arr, _heap_N);` |
+| `let n = new Node(1); arr.push(n)` | Move: `n = NULL`, чтение `n` → `E002` | `tsc_array_push_Node(&arr, n); n = NULL;` |
+| `const n = ...; arr.push(n)` | default `E003`; strict `W008` + `n = NULL` | — |
+| `arr[i].field` | Индексация возвращает `X *` | `arr.data[i]->field` |
+| cleanup массива | Каскад по элементам | `tsc_array_free_Node(&arr)` |
+
+Элемент-макросы зовутся по голому имени класса: `tsc_array_create_Node`,
+`tsc_array_push_Node`, `tsc_array_free_Node`. Деструктор `Node_destructor`
+генерируется автоматически при первом упоминании `Array_Node` (release всех string-полей).
+
 ### Поведение внутри функций
 
 **Обычные функции** — передача массива по значению = move всего массива:

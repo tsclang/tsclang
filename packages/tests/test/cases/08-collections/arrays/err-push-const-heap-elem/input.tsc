@@ -1,0 +1,6 @@
+@heap class Node { val: i32; constructor(v: i32) { this.val = v; } }
+function main(): void {
+    let arr: Node[] = [];
+    const n = new Node(5);
+    arr.push(n);
+}

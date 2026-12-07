@@ -25,6 +25,9 @@ const HEAP_ARRAY_KEYWORDS = ['tsc_array_create', 'tsc_array_filter', 'tsc_array_
 // mutable collections keep it off; tuples and scalar aliases stay `const` and
 // must not be written through (#355 item 9 — W008 strict moves).
 export function _moveZeroableC(ctx: CodeGenContext, ctype: string): boolean {
+  // #361: @heap class pointers zero to NULL — safe to write through, and the
+  // scope-exit cleanup guards on non-NULL (no double free after a move).
+  if (ctype.endsWith(' *')) return !!ctx.classes.get(ctype.slice(0, -2))?._isHeap;
   const d = ctx.classes.get(ctype);
   if (d) return d.isStruct || (!d.isEnum && !d.isTuple && !d.isScalarAlias && !d.isKeyOf && !d.isMutable);
   return ctype.startsWith('Array_') && _isInteriorMutableCollection(ctype);
@@ -1146,12 +1149,13 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // TypeArray С‚Р–Рў managed Array_T struct
+        // TypeArray → managed Array_T struct
         if (typeAnn?.kind === 'TypeArray' && typeAnn.element?.kind !== 'TypeFunc') {
           const et = ctx.resolveType(typeAnn.element);
-          const arrName = `Array_${ctx.cTypeToIdent(et)}`;
+          // #361: @heap class elements — bare-class array name + `X *` C pair
+          const arrName = `Array_${ctx._arrayElemIdent(et)}`;
           ctx._ensureArrayStruct(arrName, et);
-          const elemIdent = ctx.cTypeToIdent(et);
+          const elemIdent = ctx._arrayElemIdent(et);
 
           // new T[N] С‚Р–Рў stack array + Array_T struct
           if (init?.kind === 'New' && init.arraySize != null) {
