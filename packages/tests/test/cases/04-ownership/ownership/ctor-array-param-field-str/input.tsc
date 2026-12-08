@@ -1,0 +1,6 @@
+class Box { names: string[]; constructor(a: string[]) { this.names = a; } }
+function main(): void {
+    const b = new Box(["x", "y"]);
+    console.log(b.names[0]);
+    console.log(b.names[1]);
+}

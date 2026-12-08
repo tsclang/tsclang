@@ -110,7 +110,7 @@ const b = arr2[0].clone();                          // ✅ deep copy (элеме
 
 ### Присваивание в массив-поле (#386)
 
-`o.arr = rhs` — присваивание в owned-массив-поле (`o` — локальный `Ident`). Инвариант: после любого такого присваивания payload поля — **heap-аллокация или нули** (free-макрос null/zero-safe, `Box_free` каскадом освобождает поле без условий). Прежний payload освобождается **до** записи нового (`tsc_array_free_Inner(&o.arr);` — free-макрос безопасен и для `{0}`-слота).
+`o.arr = rhs` — присваивание в owned-массив-поле (`o` — локальный `Ident`, включая `this` в конструкторе/методе — рендерится как `self.items` / `self->items`). Инвариант: после любого такого присваивания payload поля — **heap-аллокация или нули** (free-макрос null/zero-safe, `Box_free` каскадом освобождает поле без условий). Прежний payload освобождается **до** записи нового (`tsc_array_free_Inner(&o.arr);` — free-макрос безопасен и для `{0}`-слота).
 
 | Паттерн | Семантика | C-вывод |
 |---------|-----------|---------|
@@ -119,13 +119,14 @@ const b = arr2[0].clone();                          // ✅ deep copy (элеме
 | `o.arr = new Inner[3]` | Heap + zero-init | `Inner *_d_0 = _tsc_xmalloc(3 * sizeof(Inner)); memset(_d_0, 0, ...); tsc_array_free_Inner(&o.arr); o.arr = (Array_Inner){.data = _d_0, .length = 3, .capacity = 3};` |
 | `o.arr = a` (`a: let`, heap-источник) | **Move**: handle переносится, источник затирается | `tsc_array_free_Inner(&o.arr); o.arr = a; a = (Array_Inner){0};` |
 | `o.arr = a` (`a` — стек-литерал) | Heapify-копия: payload копируется в heap, источник затирается | `tsc_array_free_Inner(&o.arr); Inner *_d_1 = _tsc_xmalloc(a.length * ...); memcpy(_d_1, a.data, ...); o.arr = (Array_Inner){.data = _d_1, ...}; a = (Array_Inner){0};` |
+| `o.arr = a` / `this.arr = a` (`a` — параметр-массив функции/метода, включая конструктор) | Heapify-копия с retain: callee не владеет параметрами (single free, вызывающий чистит свой handle), параметр остаётся жив — читать `a` после можно, затирания нет | `tsc_array_free_Inner(&o.arr); Inner *_d_1 = _tsc_xmalloc(a.length * ...); memcpy(_d_1, a.data, ...); for (size_t _ri_ = 0; ...) tsc_string_retain(_d_1[_ri_].tag); o.arr = (Array_Inner){.data = _d_1, .length = a.length, .capacity = a.length};` — retain-цикл по контракту push-макроса (String-элементы и String-слоты классов; примитивы — без цикла) |
 | `o.arr = a` (`a: const`) | ❌ `E003` / strict: ⚠️ `W008` + move | как move из const-источника |
 | чтение `a` после `o.arr = a` | ❌ `E002: use of moved value` | — |
 | `o.arr = xs[0]` (`xs: Inner[][]`) | ❌ `E009: cannot move out of array by index` | — |
 | `o.arr = a.clone()` / вызов | Transfer: свежий payload от callee, free старого | `tsc_array_free_Inner(&o.arr); o.arr = tsc_array_clone_Inner(&a);` |
 | `o.arr.push(x)` | Push в поле — elemType из типа поля (не падает в i32-макрос) | `tsc_array_push_Inner(&o.arr, ...);` |
 
-Литералы и `new T[n]` в поле обрабатываются и в инициализации по умолчанию (`arr: Inner[] = [new Inner("d")]` — heapify в конструкторе), и в теле конструктора (`this.arr = [...]`), и в присваивании после создания. Ограничение: generic-инстанциации (`Tree_i32`) не попадают в таблицу классов компилятора — их free-макрос строится по generic-ветке без per-element-каскада (как и для let-переменных generic-типа).
+Литералы и `new T[n]` в поле обрабатываются и в инициализации по умолчанию (`arr: Inner[] = [new Inner("d")]` — heapify в конструкторе), и в теле конструктора (`this.arr = [...]`), и в присваивании после создания. Параметр-массив в конструкторе (`constructor(a: Inner[]) { this.arr = a; }`) — та же heapify-копия с retain (строка таблицы выше): раньше это был молчаливый перенос handle параметра в поле — краш на стек-литерале (`free()` стековой памяти) и double free на heap-аргументе. Ограничение: generic-инстанциации (`Tree_i32`) не попадают в таблицу классов компилятора — их free-макрос строится по generic-ветке без per-element-каскада (как и для let-переменных generic-типа).
 
 ### Массивы строк
 

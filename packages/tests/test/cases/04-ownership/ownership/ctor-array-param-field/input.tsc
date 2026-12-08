@@ -1,0 +1,7 @@
+class Item { tag: string; constructor(t: string) { this.tag = t; } }
+class Box { items: Item[]; constructor(a: Item[]) { this.items = a; } }
+function main(): void {
+    const b = new Box([new Item("a"), new Item("b")]);
+    console.log(b.items[0].tag);
+    console.log(b.items[1].tag);
+}

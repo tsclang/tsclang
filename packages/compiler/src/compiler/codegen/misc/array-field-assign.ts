@@ -16,6 +16,9 @@ import {
 //    zeroed; a heap source transfers its cleanup registration (registerDst=
 //    false — the cascade, not a scope frame, owns the field payload), a
 //    stack-literal source is heap-copied;
+//  - param RHS (`this.arr = a` in a ctor, `o.arr = a` in any function) →
+//    heapify-copy with a per-element retain (#388): the callee never owns
+//    params, so only a copy can legally land in the field;
 //  - field RHS (`o2.arr = o1.arr`) → the #384 A3 field move-out guard plus
 //    marking (the source field is zeroed, its cascade skips it);
 //  - Index RHS of a nested owned array → E009 for non-primitive elements
@@ -91,6 +94,29 @@ export function _tryArrayFieldAssign(
 
   if (right?.kind === 'Ident') {
     const src = ctx.lookup(right.name);
+    // #388: an array param is never owned by the callee — the caller passes
+    // a handle copy and keeps the cleanup (single free, spec 08). Storing it
+    // into an owned field must heap-copy the payload with a per-element
+    // retain (the push contract: String slots of class elements), leaving
+    // the param fully usable afterwards. Params carry no `isArray` flag, so
+    // without this branch they fell into the generic fallthrough below —
+    // a raw handle copy the owner's cascade later released (stack literal
+    // args crashed, heap args double-freed).
+    if (src?._isFnParam && src.ctype === fieldCType && !src.rest) {
+      const heap = `_d_${ctx.tempCount++}`;
+      p(freeOld);
+      p(`${et} *${heap} = (${et} *)_tsc_xmalloc(${right.name}.length * sizeof(${et}));`);
+      p(`memcpy(${heap}, ${right.name}.data, ${right.name}.length * sizeof(${et}));`);
+      const retains = et === 'String'
+        ? [`tsc_string_retain(${heap}[_ri_]);`]
+        : (ctx.classes.has(et) ? ctx._classRetainCalls(et, `${heap}[_ri_]`) : []);
+      if (retains.length > 0) {
+        p(`for (size_t _ri_ = 0; _ri_ < ${right.name}.length; _ri_++) ${retains.join(' ')}`);
+      }
+      p(`${dstC} = (${fieldCType}){.data = ${heap}, .length = ${right.name}.length, .capacity = ${right.name}.length};`);
+      revive();
+      return true;
+    }
     if (src?.isArray && src.ctype === fieldCType) {
       // Move semantics — mirrors tryArrayMoveDecl and the #360 Ident branch.
       if (src._moved) throw ctx.errorCode('E002', right, { name: right.name });

@@ -1,0 +1,13 @@
+class Box {
+    items: i32[];
+    fill(a: i32[]): void {
+        this.items = a;
+        console.log(a.length);
+    }
+}
+function main(): void {
+    const o = new Box();
+    const src: i32[] = [1, 2, 3];
+    o.fill(src);
+    console.log(o.items[1]);
+}
