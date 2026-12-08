@@ -361,6 +361,12 @@ static inline void tsc_string_release(String s) {
 }
 #endif
 
+/* Value-returning string clone for `s.clone()` / structuredClone(s) (#384):
+   bumps the refcount (desktop ARC; no-op on AVR static pool) and hands the
+   same handle back, so the destination owns its own stake. tsc_string_retain
+   returns void and cannot be used in expression position. */
+static inline String tsc_string_clone(String s) { tsc_string_retain(s); return s; }
+
 /* -------------------------------------------------------------------------
  * TSC_STRING_GET_CHAR РІР‚вЂќ PROGMEM-aware single-char read
  * On AVR, strings with capacity==0 are in PROGMEM (flash).

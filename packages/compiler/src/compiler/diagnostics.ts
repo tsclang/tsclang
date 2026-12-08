@@ -162,7 +162,7 @@ moving the field.
     severity: 'error',
     title: 'cannot move out of field',
     message: `cannot move out of field '{field}'`,
-    help: ['borrow it with Ref<T>, or copy explicitly'],
+    help: ['borrow it with Ref<T>, clone it with .clone() (implements Clone), or copy explicitly'],
     body: `
 A field of an owned type (a user class) lives inside its owner: moving it out
 is only sound when the owner's slot is zeroed afterwards, which is possible
@@ -176,10 +176,11 @@ premature release followed by a double release.
   let b = this.inner;    // error[E007]
   return this.inner;     // error[E007]
 
-Fix: borrow the field with \`Ref<T>\`, or make an explicit copy through a
-constructor:
+Fix: borrow the field with \`Ref<T>\`, clone it (deep copy), or make an
+explicit copy through a constructor:
 
   lookRef(this.inner);                  // borrow — the owner keeps the field
+  take(this.inner.clone());             // clone — requires "implements Clone"
   let b = new Inner(this.inner.tag);    // explicit copy — b owns a fresh value
 `,
   },
@@ -476,6 +477,34 @@ Mut<T> requires exclusive mutable access, which const forbids.
   takesMut(x);   // error[E024]: x is const, Mut<FooIFace> expected
 
 Fix: declare x as \`let\`, or pass a mutable binding.
+`,
+  },
+
+  E025: {
+    code: 'E025',
+    severity: 'error',
+    title: 'class does not implement Clone',
+    message: `{name} does not implement Clone`,
+    help: ['add "implements Clone" to the class — the compiler derives a deep clone() automatically', 'a hand-written clone() method counts as implementing Clone'],
+    body: `
+Deep copy is explicit opt-in in TSClang: \`structuredClone(x)\` and \`x.clone()\`
+require the class to implement the \`Clone\` interface. The compiler then
+derives a \`X_clone\` that copies the value and retains/re-clones every owned
+field (strings, nested owned classes, arrays), so both the source and the
+clone own their payloads.
+
+  class Inner { tag: string; }
+  let a = new Inner("bolt");
+  let b = structuredClone(a);   // error[E025]: Inner does not implement Clone
+
+Fix: opt in explicitly —
+
+  class Inner implements Clone { tag: string; }
+  let b = structuredClone(a);   // ok — derived deep clone
+
+A hand-written \`clone()\` method wins over the derived one. Cloneability is
+viral: an owning field of a class that does not implement Clone makes the
+outer class non-cloneable too (the error names the inner class).
 `,
   },
 

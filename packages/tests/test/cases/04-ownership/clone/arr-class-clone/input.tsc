@@ -1,0 +1,4 @@
+class Inner implements Clone { tag: string; constructor(t: string) { this.tag = t; } }
+let arr: Inner[] = [new Inner("bo" + "lt"), new Inner("xy")];
+let c = arr.clone();
+console.log(c.length);

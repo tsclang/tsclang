@@ -1,0 +1,3 @@
+let s = "bo" + "lt";
+let t = s.clone();
+console.log(t);

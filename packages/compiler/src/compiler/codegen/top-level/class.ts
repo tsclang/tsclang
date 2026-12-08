@@ -693,4 +693,172 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
     ctx.addTop('');
 }
 
+// #384 A2: a user class is cloneable when it opts in through "implements
+// Clone" or defines its own clone() method (the hand-written one wins the
+// dispatch — nothing is derived for it). Primitives, strings and arrays are
+// cloneable by nature and never reach this predicate.
+export function _classCloneable(ctx: CodeGenContext, className: string): boolean {
+    const cls = ctx.classes.get(className);
+    if (!cls?._userClass) return false;
+    if (cls._methodNames?.has('clone')) return true;
+    return (cls.implements_ ?? []).some((i) => _implName(i) === 'Clone');
+}
+
+// #384 A2: derive the deep-copy X_clone for an "implements Clone" class.
+// Signature `static X X_clone(const X *self)` — a borrow: the source keeps
+// owning everything, the clone gets fresh refs (strings retained, nested
+// owned classes re-cloned, nullable blocks re-malloc'ed, owning arrays
+// deep-copied). A hand-written clone() makes this a no-op (same signature,
+// user code wins).
+export function _ensureClassClone(ctx: CodeGenContext, className: string, node: unknown) {
+    const cls = ctx.classes.get(className);
+    if (!cls || cls._classCloneEmitted) return;
+    // A hand-written clone() wins the dispatch (same X_clone name and the
+    // same borrowing signature): never derive a colliding duplicate.
+    if (cls._methodNames?.has('clone')) return;
+    // Mark before the field scan: nested _ensureClassClone calls below can
+    // recurse back into this class through cyclic field graphs, and this flag
+    // is what terminates them (a back-edge clone is dropped, not looped).
+    cls._classCloneEmitted = true;
+    const stringFields = ctx._getStringFields(className);
+    const isThrowsClass = !!cls._isThrowsClass;
+    // Nested owned values are re-cloned through their own X_clone — the
+    // cloneability gate is viral: a non-cloneable nested class fails the
+    // whole clone with E025 naming the nested class.
+    const classFields: { name: string; ftype: string }[] = [];
+    // Nullable user-class fields (X*): fresh tsc_malloc block + cloned pointee.
+    const nullableFields: { name: string; innerName: string }[] = [];
+    // Owning array fields (Array_T): element-wise deep copy.
+    const arrayFields: { name: string; argType: string }[] = [];
+    for (const f of cls.fields ?? []) {
+        const fname = typeof f === 'string' ? f : (f.name ?? f);
+        const ftype = ctx._fieldTypeCType(f);
+        if (ftype === 'String') continue;              // handled by stringFields
+        if (ftype.startsWith('Array_')) {
+            arrayFields.push({ name: fname, argType: ftype });
+            continue;
+        }
+        if (ctx.classes.has(ftype)) {
+            if (!ctx._classCloneable(ftype)) {
+                throw ctx.errorCode('E025', node, { name: ftype });
+            }
+            ctx._ensureClassClone(ftype, node);
+            classFields.push({ name: fname, ftype });
+            continue;
+        }
+        // Strict shape check (not just `X*`): Weak<T>/Ref<T>/Arc<T> fields
+        // also resolve to pointers but are shared/borrowed — a shallow copy
+        // of the pointer is the correct clone for them.
+        const nptr = ctx._nullableUserClassFieldPtr(f);
+        if (nptr) {
+            const innerName = nptr.slice(0, -2);
+            const inner = ctx.classes.get(innerName);
+            // Inner still mid-emission (self/mutual nullable cycle): its
+            // X_clone is being written right now — the name is deterministic
+            // and the function is guaranteed to exist (see _ensureClassFree).
+            const inProgress = inner?._classCloneEmitted && !inner?._classCloneFn && !inner?._methodNames?.has('clone');
+            if (inProgress && innerName !== className) {
+                // Mutual nullable cycle: the inner X_clone body lands after
+                // this one — declare it so the clone call is not an implicit
+                // function declaration (a hard error on C99+).
+                ctx.addTop(`static ${innerName} ${innerName}_clone(const ${innerName} *);`);
+            }
+            if (!ctx._classCloneable(innerName)) {
+                throw ctx.errorCode('E025', node, { name: innerName });
+            }
+            ctx._ensureClassClone(innerName, node);
+            nullableFields.push({ name: fname, innerName });
+        }
+    }
+    cls._classCloneFn = `${className}_clone`;
+    // Trivial value (no owned resources): struct copy IS the deep copy.
+    if (stringFields.length === 0 && classFields.length === 0 && nullableFields.length === 0 && arrayFields.length === 0 && !isThrowsClass) {
+        ctx.addTop(`static ${className} ${className}_clone(const ${className} *self) {`);
+        ctx.addTop(`    return *self;`);
+        ctx.addTop(`}`);
+        ctx.addTop('');
+        return;
+    }
+    // Discriminated union: only the payload of the active variant is alive in
+    // the C union — clone per tag (switch for a string tag, if/else for a
+    // bool tag), never the slots of the dormant variants (same discipline as
+    // _ensureClassFree, #354).
+    if (cls.isDiscriminatedUnion && cls.tagField && cls.tagVariantFields) {
+        const owned = new Set(stringFields);
+        const classByTag = new Map<string, { name: string; ftype: string }[]>();
+        for (const cf of classFields) {
+            for (const [tag, fields] of Object.entries(cls.tagVariantFields)) {
+                if (!(fields as string[]).includes(cf.name)) continue;
+                const arr = classByTag.get(tag) ?? [];
+                arr.push(cf);
+                classByTag.set(tag, arr);
+            }
+        }
+        const nullableByTag = new Map<string, { name: string; innerName: string }[]>();
+        for (const nf of nullableFields) {
+            for (const [tag, fields] of Object.entries(cls.tagVariantFields)) {
+                if (!(fields as string[]).includes(nf.name)) continue;
+                const arr = nullableByTag.get(tag) ?? [];
+                arr.push(nf);
+                nullableByTag.set(tag, arr);
+            }
+        }
+        const arms = Object.entries(cls.tagVariantFields)
+            .map(([tag, fields]) => ({
+                tag,
+                parts: [
+                    ...(fields as string[]).filter((fn: string) => owned.has(fn))
+                        .map((fn: string) => `tsc_string_retain(_r.${fn});`),
+                    ...(classByTag.get(tag) ?? []).map((c) => `_r.${c.name} = ${c.ftype}_clone(&self->${c.name});`),
+                    ...(nullableByTag.get(tag) ?? []).map((n) => `if (self->${n.name} != NULL) { _r.${n.name} = (${n.innerName} *)tsc_malloc(sizeof(${n.innerName})); *_r.${n.name} = ${n.innerName}_clone(self->${n.name}); }`),
+                ],
+            }))
+            .filter((v) => v.parts.length > 0);
+        ctx.addTop(`static ${className} ${className}_clone(const ${className} *self) {`);
+        ctx.addTop(`    ${className} _r = *self;`);
+        if (arms.length > 0) {
+            if (cls.tagKind === 'bool') {
+                for (const v of arms) {
+                    const cond = v.tag === 'true' ? `_r.${cls.tagField}` : `!_r.${cls.tagField}`;
+                    ctx.addTop(`    if (${cond}) { ${v.parts.join(' ')} }`);
+                }
+            } else {
+                ctx.addTop(`    switch (_r.${cls.tagField}) {`);
+                for (const v of arms) {
+                    ctx.addTop(`        case ${cls.enumConstPrefix ?? className}_${v.tag}: ${v.parts.join(' ')} break;`);
+                }
+                ctx.addTop(`        default: break;`);
+                ctx.addTop(`    }`);
+            }
+        }
+        ctx.addTop(`    return _r;`);
+        ctx.addTop(`}`);
+        ctx.addTop('');
+        return;
+    }
+    ctx.addTop(`static ${className} ${className}_clone(const ${className} *self) {`);
+    ctx.addTop(`    ${className} _r = *self;`);
+    if (isThrowsClass) {
+        ctx.addTop(`    tsc_string_retain(_r._base.message);`);
+    }
+    for (const fname of stringFields) {
+        ctx.addTop(`    tsc_string_retain(_r.${fname});`);
+    }
+    for (const cf of classFields) {
+        ctx.addTop(`    _r.${cf.name} = ${cf.ftype}_clone(&self->${cf.name});`);
+    }
+    for (const nf of nullableFields) {
+        ctx.addTop(`    if (self->${nf.name} != NULL) {`);
+        ctx.addTop(`        _r.${nf.name} = (${nf.innerName} *)tsc_malloc(sizeof(${nf.innerName}));`);
+        ctx.addTop(`        *_r.${nf.name} = ${nf.innerName}_clone(self->${nf.name});`);
+        ctx.addTop(`    }`);
+    }
+    for (const af of arrayFields) {
+        ctx.addTop(`    _r.${af.name} = ${ctx._arrayCloneCall(af.argType, `self->${af.name}`, node)};`);
+    }
+    ctx.addTop(`    return _r;`);
+    ctx.addTop(`}`);
+    ctx.addTop('');
+}
+
   // ----------------------------------------------------------------

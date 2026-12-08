@@ -1,0 +1,6 @@
+class Inner implements Clone { tag: string; n: i32; constructor(t: string) { this.tag = t; this.n = 7; } }
+function use(x: Inner): void { console.log(x.tag); }
+let a = new Inner("bo" + "lt");
+let b = structuredClone(a);
+use(b);
+use(a);

@@ -290,20 +290,30 @@ export function _dispatchConversion(ctx: CodeGenContext, node: Call, lines: stri
       return `tsc_try_parse_f64(${ctx.exprToC(args[0].expr, lines, depth)})`;
     }
 
-    // structuredClone(x) в†’ C struct copy for primitives/structs, array clone for arrays
+    // structuredClone(x) → deep copy. Primitives/shapes: C struct copy.
+    // Strings: retain. Owning arrays: element-wise clone. User classes: the
+    // E025 gate ("implements Clone" / a hand-written clone()) + X_clone (#384 A2).
     if (callee.kind === 'Ident' && callee.name === 'structuredClone' && args.length === 1) {
       const argNode = args[0].expr;
       const argType = ctx.inferType(argNode);
       let argC = ctx.exprToC(argNode, lines, depth);
       if (argType?.startsWith('Array_')) {
-        const et = argType.slice(6);
-        const etIdent = ctx.cTypeToIdent(et);
         if (!['Ident', 'Literal'].includes(argNode.kind)) {
           const tmp = `_tsc_clone_${ctx.tempCount++}`;
           lines.push(`${' '.repeat(ctx.indent * depth)}${argType} ${tmp} = ${argC};`);
           argC = tmp;
         }
-        return `tsc_array_slice_${etIdent}(${argC}, 0, (int32_t)${argC}.length)`;
+        return ctx._arrayCloneCall(argType, argC, argNode);
+      }
+      if (argType === 'String') {
+        return `tsc_string_clone(${argC})`;
+      }
+      if (argType && ctx.classes.get(argType)?._userClass) {
+        if (!ctx._classCloneable(argType)) {
+          throw ctx.errorCode('E025', argNode, { name: argType });
+        }
+        ctx._ensureClassClone(argType, argNode);
+        return `${argType}_clone(&${argC})`;
       }
       // For structs/primitives: C assignment = copy by value
       return `(${argType})(${argC})`;

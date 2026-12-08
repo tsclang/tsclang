@@ -1,0 +1,4 @@
+class Pair implements Clone { a: i32; b: i32; constructor(x: i32, y: i32) { this.a = x; this.b = y; } }
+let p = new Pair(1, 2);
+let q = structuredClone(p);
+console.log(q.a + q.b);

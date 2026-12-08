@@ -1,0 +1,5 @@
+let a: string[] = ["bo" + "lt", "xy"];
+let b = a.clone();
+console.log(a.length);
+console.log(b.length);
+console.log(b[0]);

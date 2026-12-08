@@ -1054,6 +1054,13 @@ export function _inferMemberCall(ctx: CodeGenContext, node: Call): string | null
       };
       if (Object.hasOwn(_sret, prop)) return (_sret as Record<string, string>)[prop];
     }
+    // #384 A2: .clone() returns the receiver type — the String refcount
+    // clone, a hand-written clone(), or the derived X_clone ("implements
+    // Clone"). Arrays were typed above (filter/concat/clone → objType).
+    if (prop === 'clone' && !(node.args?.length > 0)) {
+      if (objType === 'String' || objType === 'String *') return 'String';
+      if (objType && ctx.classes.get(objType)?._userClass) return objType;
+    }
     if (prop === 'fromValue' && obj.kind === 'Ident') {
       const ed = ctx.classes.get(obj.name);
       if (ed?.isEnum) return `opt_${obj.name}`;

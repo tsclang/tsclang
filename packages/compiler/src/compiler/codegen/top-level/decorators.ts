@@ -534,8 +534,10 @@ export function emitMethod(ctx: CodeGenContext, className: string, m: CodeGenMet
         ctx.warnCode('W009', null, { name: className, method: String(m.name) });
       }
     }
-    // Move-method: returns the class itself by value → self passed by value
-    const isMoveMethod = !isStatic && m.name !== 'new' && retType === className;
+    // Move-method: returns the class itself by value → self passed by value.
+    // clone() is excluded: it returns the class but BORROWS self — the source
+    // must stay alive and owning after `let b = a.clone()` (#384 A2).
+    const isMoveMethod = !isStatic && m.name !== 'new' && m.name !== 'clone' && retType === className;
 
     // Interface-implements style: method takes (void *_self) for explicit implements
     const isIfaceMethod = !isStatic && m.name !== 'new' && explicitImplements.length > 0;

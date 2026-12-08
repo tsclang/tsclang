@@ -1,0 +1,3 @@
+class Inner { tag: string; constructor(t: string) { this.tag = t; } }
+let a = new Inner("bo" + "lt");
+let b = structuredClone(a);

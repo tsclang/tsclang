@@ -1,0 +1,6 @@
+class Inner implements Clone { tag: string; constructor(t: string) { this.tag = t; } }
+function take(x: Inner): void { console.log(x.tag); }
+class Outer { inner: Inner; constructor(i: Inner) { this.inner = i; }
+  go(): void { take(this.inner.clone()); } }
+let o = new Outer(new Inner("bo" + "lt"));
+o.go();

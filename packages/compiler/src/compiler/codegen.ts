@@ -220,6 +220,13 @@ export interface ClassMeta {
   _stringFields?: string[];
   _classFreeFn?: string;
 
+  // Clone metadata (#384 A2): derived X_clone for "implements Clone" classes.
+  // _classCloneEmitted is set before the field scan so cyclic field graphs
+  // terminate; _classCloneFn stays unset when the class has a hand-written
+  // clone() (user method wins the dispatch, nothing is derived).
+  _classCloneEmitted?: boolean;
+  _classCloneFn?: string;
+
   // Method metadata
   _methodNames?: Map<string, MethodInfo>;
 
@@ -2376,6 +2383,8 @@ class Context {
   _ensureArrayIndexOfMacro(et: string, etC: string, isLast: boolean) { return helpers._ensureArrayIndexOfMacro(this, et, etC, isLast); }
   _ensureArrayConcatMacro(et: string, etC: string) { return helpers._ensureArrayConcatMacro(this, et, etC); }
   _ensureArraySliceMacro(et: string, etC: string) { return helpers._ensureArraySliceMacro(this, et, etC); }
+  _ensureArrayCloneMacro(et: string, node: unknown) { return helpers._ensureArrayCloneMacro(this, et, node); }
+  _arrayCloneCall(argType: string, arrC: string, node: unknown) { return helpers._arrayCloneCall(this, argType, arrC, node); }
   _ensureArrayFlatMacro(et: string, etC: string) { return helpers._ensureArrayFlatMacro(this, et, etC); }
   _ensureArrayAtMacro(et: string, etC: string) { return helpers._ensureArrayAtMacro(this, et, etC); }
   _ensureArrayWithMacro(et: string, etC: string) { return helpers._ensureArrayWithMacro(this, et, etC); }
@@ -2563,6 +2572,8 @@ class Context {
   emitVtableConstant(className: string, ifaceName: string, classNode: ClassDecl | null = null) { return topLevelFns.emitVtableConstant(this, className, ifaceName, classNode); }
   _getStringFields(className: string) { return topLevelFns._getStringFields(this, className); }
   _ensureClassFree(className: string) { return topLevelFns._ensureClassFree(this, className); }
+  _classCloneable(className: string) { return topLevelFns._classCloneable(this, className); }
+  _ensureClassClone(className: string, node: unknown) { return topLevelFns._ensureClassClone(this, className, node); }
   _classRetainCalls(className: string, varC: string) { return topLevelFns._classRetainCalls(this, className, varC); }
   _analyzeClassDecorator(decFn: Parameters<typeof topLevelFns._analyzeClassDecorator>[1]) { return topLevelFns._analyzeClassDecorator(this, decFn); }
   _deepSubstOrigApply(node: unknown, replacement: Expression, isVoid = false) { return topLevelFns._deepSubstOrigApply(this, node, replacement, isVoid); }

@@ -846,6 +846,82 @@ export function _ensureArraySliceMacro(ctx: CodeGenContext, et: string, etC: str
     ]);
 }
 
+// #384 A2: deep clone of an owning array. Element policy:
+//  • String / runtime primitive elements → runtime tsc_array_slice_* (the
+//    string slice retains every element; primitives are a memcpy);
+//  • other primitive elements → emitted memcpy slice macro;
+//  • user-class elements → E025 gate + per-element X_clone (derived or
+//    hand-written — same signature) through a tsc_array_clone_<T> macro;
+//  • nested Array_T elements → recursive clone (inner macro, or the inner
+//    slice when the innermost elements are trivially cloneable);
+//  • @heap pointer elements → E025: the array owns its pointees (#361), a
+//    shallow pointer copy would double-free them.
+// arrC must be an lvalue naming the array struct (the macro takes a pointer).
+export function _arrayCloneCall(ctx: CodeGenContext, argType: string, arrC: string, node: unknown): string {
+    const et = argType.slice('Array_'.length);
+    const ident = ctx.cTypeToIdent(et);
+    if (et.endsWith(' *') && ctx.classes.get(et.slice(0, -2))?._isHeap) {
+        throw ctx.errorCode('E025', node, { name: et.slice(0, -2) }, { help: ['deep clone of @heap element arrays is not supported yet'] });
+    }
+    if (et === 'String' || _RUNTIME_ET.has(ident)) {
+        return `tsc_array_slice_${ident}(${arrC}, 0, (int32_t)${arrC}.length)`;
+    }
+    if (!ctx.classes.has(et) && !et.startsWith('Array_')) {
+        ctx._ensureArraySliceMacro(ident, et);
+        return `tsc_array_slice_${ident}(${arrC}, 0, (int32_t)${arrC}.length)`;
+    }
+    _ensureArrayCloneMacro(ctx, et, node);
+    return `tsc_array_clone_${ident}(&${arrC})`;
+}
+
+// Emit the element-wise deep-clone macro for a class / nested-array element
+// type. The E025 gate and the derived X_clone are ensured here, so
+// cloneability is viral through arrays as well. Macro-local names are
+// _ca_/_cr_/_ci_ — the runtime slice macros reuse _a_, and this macro may
+// expand one per nested-array element, so the names must not collide.
+export function _ensureArrayCloneMacro(ctx: CodeGenContext, et: string, node: unknown) {
+    const elemIdent = ctx.cTypeToIdent(et);
+    const key = `clone_${elemIdent}`;
+    if (ctx._emittedHelpers.has(key)) return;
+    ctx._emittedHelpers.add(key);
+    if (et.endsWith(' *') && ctx.classes.get(et.slice(0, -2))?._isHeap) {
+        throw ctx.errorCode('E025', node, { name: et.slice(0, -2) }, { help: ['deep clone of @heap element arrays is not supported yet'] });
+    }
+    let elemStmt: string;
+    if (ctx.classes.has(et)) {
+        if (!ctx._classCloneable(et)) throw ctx.errorCode('E025', node, { name: et });
+        ctx._ensureClassClone(et, node);
+        elemStmt = `_cr_.data[_ci_] = ${et}_clone(&_ca_->data[_ci_]);`;
+    } else if (et.startsWith('Array_')) {
+        const innerEt = et.slice('Array_'.length);
+        const innerIdent = ctx.cTypeToIdent(innerEt);
+        if (innerEt.endsWith(' *') && ctx.classes.get(innerEt.slice(0, -2))?._isHeap) {
+            throw ctx.errorCode('E025', node, { name: innerEt.slice(0, -2) }, { help: ['deep clone of @heap element arrays is not supported yet'] });
+        }
+        if (innerEt === 'String' || _RUNTIME_ET.has(innerIdent) || (!ctx.classes.has(innerEt) && !innerEt.startsWith('Array_'))) {
+            if (innerEt !== 'String' && !_RUNTIME_ET.has(innerIdent)) ctx._ensureArraySliceMacro(innerIdent, innerEt);
+            elemStmt = `_cr_.data[_ci_] = tsc_array_slice_${innerIdent}(_ca_->data[_ci_], 0, (int32_t)_ca_->data[_ci_].length);`;
+        } else {
+            _ensureArrayCloneMacro(ctx, innerEt, node);
+            elemStmt = `_cr_.data[_ci_] = tsc_array_clone_${innerIdent}(&_ca_->data[_ci_]);`;
+        }
+    } else {
+        // Primitive elements never get here — _arrayCloneCall routes them to
+        // the memcpy slice. Kept as a safe fallback (plain value copy).
+        elemStmt = `_cr_.data[_ci_] = _ca_->data[_ci_];`;
+    }
+    const arrName = `Array_${elemIdent}`;
+    ctx._ensureArrayStruct(arrName, et);
+    ctx.addFwd(`#define tsc_array_clone_${elemIdent}(arr) ({ \\`);
+    ctx.addFwd(`    ${arrName} *_ca_ = (arr); \\`);
+    ctx.addFwd(`    ${arrName} _cr_; \\`);
+    ctx.addFwd(`    _cr_.data = (${et}*)_tsc_xmalloc(_ca_->length * sizeof(${et})); \\`);
+    ctx.addFwd(`    _cr_.length = _ca_->length; _cr_.capacity = _ca_->length; \\`);
+    ctx.addFwd(`    for (size_t _ci_ = 0; _ci_ < _ca_->length; _ci_++) { ${elemStmt} } \\`);
+    ctx.addFwd(`    _cr_; \\`);
+    ctx.addFwd(`})`);
+}
+
 export function _ensureArrayFlatMacro(ctx: CodeGenContext, et: string, etC: string) {
     if (_RUNTIME_FLAT.has(et)) return;
     const name = `tsc_array_flat_${et}`;

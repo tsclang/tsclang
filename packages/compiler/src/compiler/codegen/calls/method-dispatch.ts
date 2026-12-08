@@ -490,13 +490,15 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           return `tsc_array_to_spliced_${et}(${arrObjC}, ${tsArgs})`;
         }
         case 'clone': {
+          // #384 A2: element-wise deep clone — strings retain, user classes
+          // re-clone through X_clone (E025 gate), primitives stay a memcpy.
           if (baseObject.kind === 'Ident') {
-            return `tsc_array_slice_${et}(${arrObjC}, 0, (int32_t)${arrObjC}.length)`;
+            return ctx._arrayCloneCall(`Array_${etC}`, arrObjC, callee);
           }
           const arrType = ctx.inferType(baseObject) ?? `Array_${etC}`;
           const tmp = `_tsc_arr_${ctx.tempCount++}`;
           lines.push(`${' '.repeat(ctx.indent * depth)}${arrType} ${tmp} = ${arrObjC};`);
-          return `tsc_array_slice_${et}(${tmp}, 0, (int32_t)${tmp}.length)`;
+          return ctx._arrayCloneCall(arrType, tmp, callee);
         }
       }
     }
@@ -956,6 +958,37 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
       if (methodInfo2) {
         ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo2.params), lines, depth);
         return `${classSym.ctype}_${prop}(&${objC}${argsC ? ', ' + argsC : ''})`;
+      }
+      // #384 A2: derived clone — "implements Clone" without a user clone().
+      // A hand-written clone() is a regular methodInfo2 above (borrowing
+      // self); without the gate this would fall into the blind fallback
+      // below and emit a call to an undeclared X_clone.
+      if (prop === 'clone' && args.length === 0) {
+        if (!ctx._classCloneable(classSym.ctype)) {
+          throw ctx.errorCode('E025', callee, { name: classSym.ctype });
+        }
+        ctx._ensureClassClone(classSym.ctype, callee);
+        return `${classSym.ctype}_clone(&${objC})`;
+      }
+    }
+
+    // #384 A2: clone on non-Ident receivers — string values (retain) and
+    // user-class field/element receivers such as `this.inner.clone()`: the
+    // documented E007 escape. Only .clone() is routed here; other methods on
+    // member receivers remain unsupported (the blind fallback emits invalid C
+    // for them). Array member receivers never reach this point — the
+    // isArrayObj switch above handles them by inferred type.
+    if (prop === 'clone' && args.length === 0) {
+      const cloneType = ctx.inferType(baseObject);
+      if (cloneType === 'String') {
+        return `tsc_string_clone(${objC})`;
+      }
+      if (cloneType && ctx.classes.has(cloneType) && ctx.classes.get(cloneType)?._userClass) {
+        if (!ctx._classCloneable(cloneType)) {
+          throw ctx.errorCode('E025', callee, { name: cloneType });
+        }
+        ctx._ensureClassClone(cloneType, callee);
+        return `${cloneType}_clone(&${objC})`;
       }
     }
 
