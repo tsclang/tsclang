@@ -83,6 +83,18 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
       etC = ctx._arrIdentToCType(et);
     }
 
+    // #386: a Member receiver (`o.arr.push(...)`) has no symbol row to read
+    // elemType from — derive the element ident from the inferred receiver
+    // type, or every field-array push degrades to the default i32 macros
+    // (invalid C for class elements).
+    if (!sym) {
+      const _memberArrT = ctx.inferType(baseObject);
+      if (_memberArrT?.startsWith('Array_')) {
+        et = _memberArrT.slice(6);
+        etC = ctx._arrIdentToCType(et);
+      }
+    }
+
     // Ref<T[]> / Mut<T[]>: dereference pointer for array operations
     if (sym?.isRefParam && sym?.derefType?.startsWith('Array_')) {
       et = sym.derefType.slice(6);

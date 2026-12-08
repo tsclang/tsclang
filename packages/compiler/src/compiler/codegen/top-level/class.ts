@@ -4,6 +4,7 @@ import type { ClassDecField, ClassDecInit, DecoratorFn } from './decorators.js';
 // class.ts
 import { DEFAULT_TARGET } from '@tsclang/shared';
 import { _warnedFieldInits } from '../misc/new-expr.js';
+import { _isOwnedArrayCType } from '../stmt/vardecl.js';
 
 function _implName(iface: TypeRef | string): string {
     return typeof iface === 'string' ? iface : iface.name;
@@ -576,6 +577,12 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
     // #359 item 1: nullable user-class fields (X*) own their malloc block —
     // free the pointee through its class's _free, then the block itself.
     const nullableFields: { name: string; freeFn: string | null }[] = [];
+    // #386: owned array fields (Array_T, by value) — the payload is released
+    // through the element-wise free macro (class elements cascade into their
+    // _free, @heap elements into destructor+tsc_free — both ensured by
+    // _ensureArrayStruct). Without this branch an array-field class got no
+    // _free at all: the buffer AND the elements' owned strings leaked.
+    const arrayFields: { name: string; freeMacro: string }[] = [];
     for (const f of cls.fields ?? []) {
         const fname = typeof f === 'string' ? f : (f.name ?? f);
         const ftype = ctx._fieldTypeCType(f);
@@ -583,6 +590,15 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
             ctx._ensureClassFree(ftype);
             const nested = ctx.classes.get(ftype)?._classFreeFn;
             if (nested) classFields.push({ name: fname, freeFn: nested });
+        } else if (_isOwnedArrayCType(ftype)) {
+            const elemIdent = ftype.slice(6);
+            const et = ctx._arrIdentToCType(elemIdent);
+            ctx._ensureArrayStruct(ftype, et);
+            // Primitive-element free macros are emitted lazily (only where a
+            // cleanup/push is emitted) — the cascade reference below needs the
+            // macro to exist for every element type. Idempotent otherwise.
+            ctx._ensureArrayFreeMacro(elemIdent, ftype, et);
+            arrayFields.push({ name: fname, freeMacro: `tsc_array_free_${elemIdent}` });
         } else {
             // Strict shape check (not just `X*`): Weak<T>/Ref<T>/Arc<T> fields
             // also resolve to pointers but must NOT enter the nullable cascade.
@@ -606,7 +622,7 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
             }
         }
     }
-    if (stringFields.length === 0 && classFields.length === 0 && nullableFields.length === 0 && !isThrowsClass) return;
+    if (stringFields.length === 0 && classFields.length === 0 && nullableFields.length === 0 && arrayFields.length === 0 && !isThrowsClass) return;
     cls._stringFields = stringFields;
     const freeFn = `${className}_free`;
     cls._classFreeFn = freeFn;
@@ -640,6 +656,17 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
                 nullableByTag.set(tag, arr);
             }
         }
+        // #386: owned array payload fields cascade per tag too — the buffer
+        // is owned only while its variant is the active one.
+        const arrayByTag = new Map<string, { name: string; freeMacro: string }[]>();
+        for (const af of arrayFields) {
+            for (const [tag, fields] of Object.entries(cls.tagVariantFields)) {
+                if (!(fields as string[]).includes(af.name)) continue;
+                const arr = arrayByTag.get(tag) ?? [];
+                arr.push(af);
+                arrayByTag.set(tag, arr);
+            }
+        }
         const releases = Object.entries(cls.tagVariantFields)
             .map(([tag, fields]) => ({
                 tag,
@@ -648,6 +675,7 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
                         .map((fn: string) => `tsc_string_release(self->${fn});`),
                     ...(classByTag.get(tag) ?? []).map((c) => `${c.freeFn}(&self->${c.name});`),
                     ...(nullableByTag.get(tag) ?? []).map((n) => `if (self->${n.name} != NULL) { ${n.freeFn ? `${n.freeFn}(self->${n.name}); ` : ''}tsc_free(self->${n.name}); }`),
+                    ...(arrayByTag.get(tag) ?? []).map((a) => `${a.freeMacro}(&self->${a.name});`),
                 ],
             }))
             .filter((v) => v.parts.length > 0);
@@ -689,7 +717,10 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
         const innerDrop = nf.freeFn ? `${nf.freeFn}(self->${nf.name}); ` : '';
         ctx.addTop(`    if (self->${nf.name} != NULL) { ${innerDrop}tsc_free(self->${nf.name}); }`);
     }
-    ctx.addTop(`}`);
+    for (const af of arrayFields) {
+        ctx.addTop(`    ${af.freeMacro}(&self->${af.name});`);
+    }
+    ctx.addTop('}');
     ctx.addTop('');
 }
 

@@ -5,7 +5,7 @@ import { resolveDecimalBase } from '../types/decimal.js';
 import { RUNTIME_CHANNEL_IDENTS, _arcValueSlotInner } from '../types/helpers.js';
 import { ensureAtomicCType, ensureChannelCType, ensureSignalCType } from '../types/infer.js';
 import { _isInteriorMutableCollection } from '../misc/emit-helpers.js';
-const PRIMITIVE_IDENTS = new Set(['i8','i16','i32','i64','u8','u16','u32','u64','f32','f64','d8','d16','d32','d64','boolean','usize']);
+export const PRIMITIVE_IDENTS = new Set(['i8','i16','i32','i64','u8','u16','u32','u64','f32','f64','d8','d16','d32','d64','boolean','usize']);
 
 // True when the expression contains an n-suffixed literal anywhere
 // (`42n`, `42n + 1`, `-(x + 2n)`, ternary branches).
@@ -132,15 +132,27 @@ export function _guardArrayFieldMoveOut(
 
 // #384 A3: post-emit half of the array-field move — zero the owner's slot
 // (a zeroed Array_ {NULL,0,0} is skipped by every free guard) and record
-// the moved field so later reads get E006. No cleanup transfer: the field
-// payload's heap-ness is not statically known until #386 (field-bound
-// literals are stack-backed today), so the receiver stays cleanup-free —
-// a leak, never a double free.
+// the moved field so later reads get E006. #386: every field payload is now
+// heap-or-zeroed (literals landing in fields are heapified by the field-
+// assign interceptor / classInitLiteral; moves transfer heap handles or
+// heap-copies), so the receiver registers a cleanup — its free is always
+// sound and the previous "receiver stays cleanup-free — a leak" caveat is
+// gone. The source's memset makes the owner's cascade skip the field, so
+// the payload is freed exactly once. `receiverCleanupName` (#386): the
+// scope-owned destination to register (the let-declared local); field
+// destinations omit it — the owner's cascade, not a scope frame, owns them.
 export function _markArrayFieldMoved(
   ctx: CodeGenContext, p: (s: string) => void, node: VarDecl, init: Expression & { kind: 'Member'; object: { kind: 'Ident'; name: string }; prop: string },
   info: { objSym: NonNullable<ReturnType<CodeGenContext['lookup']>>; prop: string; fieldCType: string },
+  receiverCleanupName?: string,
 ): void {
   const { objSym, prop, fieldCType } = info;
+  const elemIdent = fieldCType.slice(6);
+  const et = ctx._arrIdentToCType(elemIdent);
+  ctx._ensureArrayStruct(fieldCType, et);
+  // Primitive-element free macros are emitted lazily — the cleanup below
+  // references the macro for every element type. Idempotent otherwise.
+  ctx._ensureArrayFreeMacro(elemIdent, fieldCType, et);
   if (!objSym._movedFields) objSym._movedFields = [];
   objSym._movedFields.push(prop);
   objSym._movedFieldLine = objSym._movedFieldLine ?? {};
@@ -148,6 +160,9 @@ export function _markArrayFieldMoved(
   objSym._movedFieldSourceNode = objSym._movedFieldSourceNode ?? {};
   objSym._movedFieldSourceNode[prop] = init;
   p(`memset(&${init.object.name}.${prop}, 0, sizeof(${fieldCType}));`);
+  if (receiverCleanupName !== undefined) {
+    ctx._registerSymCleanup(receiverCleanupName, `tsc_array_free_${elemIdent}(&${receiverCleanupName})`);
+  }
 }
 export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[], depth: number) {
     ctx._currentNode = node;
@@ -1279,7 +1294,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
               p(`${qualifier}${arrName} ${name} = ${initC};`);
             }
             if (_afGuard) {
-              _markArrayFieldMoved(ctx, p, node, init as Expression & { kind: 'Member'; object: { kind: 'Ident'; name: string }; prop: string }, _afGuard);
+              _markArrayFieldMoved(ctx, p, node, init as Expression & { kind: 'Member'; object: { kind: 'Ident'; name: string }; prop: string }, _afGuard, name);
             }
             // Register cleanup if heap-allocated (new Array or method returning new array)
             if (HEAP_ARRAY_KEYWORDS.some((k: string) => initC.includes(k))) {
@@ -1344,7 +1359,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
             p(`${ctx.varDecl(effQual2, ctype, name)} = ${initC};`);
           }
           if (_afGuard) {
-            _markArrayFieldMoved(ctx, p, node, init as Expression & { kind: 'Member'; object: { kind: 'Ident'; name: string }; prop: string }, _afGuard);
+            _markArrayFieldMoved(ctx, p, node, init as Expression & { kind: 'Member'; object: { kind: 'Ident'; name: string }; prop: string }, _afGuard, name);
           }
           ctx.define(name, { ctype, elemType: elemIdent, arrElemCType: etC2, isArray: true, varKind });
           if (ctx._lastHalRead) { p(`(void)${name};`); ctx._lastHalRead = null; }

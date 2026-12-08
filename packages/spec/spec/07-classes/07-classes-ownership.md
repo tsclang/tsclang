@@ -1,6 +1,6 @@
 # 07 — Классы: ownership и семантика присваивания
 
-> Spec status: unverified · #205
+> Spec status: verified · 2026-12-08 · #386
 
 Классы — **move semantics**. Присваивание передаёт ownership, оригинал обнуляется.
 
@@ -31,7 +31,7 @@ W008-затирание в strict требует, чтобы C-декларац�
 | Паттерн | Семантика | C-вывод |
 |---------|-----------|---------|
 | `let b = o.inner` (`o: let`) | Move + zero-out слота поля | `Inner b = o.inner; memset(&o.inner, 0, sizeof(Inner));` |
-| `let b = o.arr` (`o.arr: Inner[]`, `o: let`) | Move + zero-out слота поля (#384 A3) | `Array_Inner b = o.arr; memset(&o.arr, 0, sizeof(Array_Inner));` |
+| `let b = o.arr` (`o.arr: Inner[]`, `o: let`) | Move + zero-out слота поля + cleanup получателя (#384 A3, #386) | `Array_Inner b = o.arr; memset(&o.arr, 0, sizeof(Array_Inner));` + `tsc_array_free_Inner(&b)` в scope-выходе |
 | `let b = o.inner` (`o: const`) | ❌ E003 / strict: ⚠️ W008 + zero-out | как для Ident-источника (таблица выше) |
 | `let b = refParam.inner` (параметр `Ref<T>`) | ❌ E004 | — |
 | `let b = this.inner` / `let b = param.inner` (владелец без zero-out-слота) | ❌ `E007: cannot move out of field` (#384) | — |
@@ -40,7 +40,7 @@ W008-затирание в strict требует, чтобы C-декларац�
 
 Tuple-поля: strict не затирает (C-декларация объекта остаётся `const`) — см. таблицу выше. Деструктуризация (`const { inner } = o`) — по-прежнему copy-семантика, на move из поля не влияет.
 
-**E007 и zero-out-слот (#384).** Move из поля звук только когда слот владельца затирается после копии — это умеет только локальный `let` (и `const`+strict). У `this` и value-параметров zero-out-слота нет: cleanup владельца (метод освобождает receiver-объект после возврата, callee — параметр) освобождает и поле, и копию — преждевременный release + double release. Раньше такие позиции молча компилировались в сырую поверхностную копию; теперь это `E007`. Ошибка действует только для полей-классов **с реальным `_free`** (string/nested/nullable-поля): класс из одних примитивов (например, `Pair { a: i32; b: i32; }`) тривиально копируем — геттер `return this.pair;` для него остаётся легальным. **Массив-поля (#384 A3)** — всегда owned-handle, исключение «тривиально копируем» к ним не применимо: `return this.arr` / `let b = param.arr` — `E007` при любом типе элементов. При легальном move (`let`-владелец) получатель **не получает** cleanup-регистрацию: heap-ность payload поля компилятору неизвестна (см. [#386](https://github.com/tsclang/tsclang/issues/386)) — возможна утечка, но не double free. Обходные пути: `Ref<T>`-заимствование (`look(this.inner)` при `look(x: Ref<Inner>)` → `look_ref_Inner(&self.inner)`), глубокая копия через `.clone()` / `structuredClone` (`take(this.inner.clone())` → `take_Inner(Inner_clone(&self->inner))`, гейт `implements Clone` — см. [04-clone.md](../04-ownership/04-clone.md), #384 A2) или явная копия через конструктор (`new Inner(this.inner.tag)`); для массивов — `this.arr.clone()` → `tsc_array_clone_<T>` (элементы должны реализовать `Clone`).
+**E007 и zero-out-слот (#384).** Move из поля звук только когда слот владельца затирается после копии — это умеет только локальный `let` (и `const`+strict). У `this` и value-параметров zero-out-слота нет: cleanup владельца (метод освобождает receiver-объект после возврата, callee — параметр) освобождает и поле, и копию — преждевременный release + double release. Раньше такие позиции молча компилировались в сырую поверхностную копию; теперь это `E007`. Ошибка действует только для полей-классов **с реальным `_free`** (string/nested/nullable-поля): класс из одних примитивов (например, `Pair { a: i32; b: i32; }`) тривиально копируем — геттер `return this.pair;` для него остаётся легальным. **Массив-поля (#384 A3)** — всегда owned-handle, исключение «тривиально копируем» к ним не применимо: `return this.arr` / `let b = param.arr` — `E007` при любом типе элементов. При легальном move (`let`-владелец) получатель получает cleanup-регистрацию (`tsc_array_free_<T>(&b)`): инвариант #386 гарантирует, что payload массив-поля — heap-аллокация или нули (литералы и `new T[n]` в поле heapify-ятся, присваивания идут через перехватчик с free старого payload), так что cleanup получателя всегда безопасен — ни утечки, ни double free. Обходные пути: `Ref<T>`-заимствование (`look(this.inner)` при `look(x: Ref<Inner>)` → `look_ref_Inner(&self.inner)`), глубокая копия через `.clone()` / `structuredClone` (`take(this.inner.clone())` → `take_Inner(Inner_clone(&self->inner))`, гейт `implements Clone` — см. [04-clone.md](../04-ownership/04-clone.md), #384 A2) или явная копия через конструктор (`new Inner(this.inner.tag)`); для массивов — `this.arr.clone()` → `tsc_array_clone_<T>` (элементы должны реализовать `Clone`).
 
 ### Присваивание элементу массива и `push` (#355 п.10)
 
@@ -190,7 +190,7 @@ class Parser {
 
 ### Классы с string-полями
 
-Компилятор автоматически генерирует `ClassName_free()` — деструктор, который вызывает `tsc_string_release` для каждого string-поля. Функция **не** вызывает `free(self)` — классы размещаются на стеке как value types. Генерируется для классов, имеющих string-поля, а также для **всех** `extends Error` классов — встроенный `TscError _base` владеет `message`, поэтому `X_free` release'ит `self->_base.message` независимо от того, участвует ли класс в `throws` (#369: раньше не-throws-использование `const e = new MyErr("x")` утекало message — `_free` не эмитился; `e.message` давал невалидный C).
+Компилятор автоматически генерирует `ClassName_free()` — деструктор, который вызывает `tsc_string_release` для каждого string-поля и `tsc_array_free_<T>(&self->field)` для каждого owned массив-поля (`Array_<T>` без `*`). Функция **не** вызывает `free(self)` — классы размещаются на стеке как value types. Генерируется для классов, имеющих string-поля или owned массив-поля, а также для **всех** `extends Error` классов — встроенный `TscError _base` владеет `message`, поэтому `X_free` release'ит `self->_base.message` независимо от того, участвует ли класс в `throws` (#369: раньше не-throws-использование `const e = new MyErr("x")` утекало message — `_free` не эмитился; `e.message` давал невалидный C).
 
 ```typescript
 class User {
@@ -204,6 +204,19 @@ static void User_free(User *self) {
     if (!self) return;
     tsc_string_release(self->name);
     tsc_string_release(self->email);
+}
+```
+
+**Каскад массив-полей (#386).** Для owned `Array_<T>`-поля деструктор освобождает весь payload: `tsc_array_free_<T>(&self->arr)` — per-element `T_free` + backing store. Инвариант: payload массив-поля всегда heap-или-нули (литералы/`new T[n]` в поле heapify-ятся на всех путях инициализации, присваивание в поле освобождает старый payload — см. [08-arrays-ownership.md](../08-collections/08-arrays-ownership.md), «Присваивание в массив-поле»), поэтому безусловный free в деструкторе безопасен.
+
+```typescript
+class Box { arr: Inner[]; constructor() { this.arr = [new Inner("bolt")]; } }
+```
+
+```c
+static void Box_free(Box *self) {
+    if (!self) return;
+    tsc_array_free_Inner(&self->arr);
 }
 ```
 

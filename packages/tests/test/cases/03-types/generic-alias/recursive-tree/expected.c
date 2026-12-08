@@ -2,8 +2,14 @@
 
 typedef struct Tree_i32 Tree_i32;
 typedef struct { Tree_i32 *data; size_t length; size_t capacity; } Array_Tree_i32;
-
 struct Tree_i32 { int32_t value; Array_Tree_i32 kids; };
+
+#define tsc_array_free_Tree_i32(arr) do { Array_Tree_i32 *_a_ = (arr); if (_a_->data && _a_->capacity > 0) free(_a_->data); _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)
+
+static void Tree_i32_free(Tree_i32 *self) {
+    if (!self) return;
+    tsc_array_free_Tree_i32(&self->kids);
+}
 
 int main(void) {
     TSC_INIT();
@@ -12,5 +18,6 @@ int main(void) {
     tsc_out_ch('\n');
     tsc_out_u64((uint64_t)leaf.kids.length);
     tsc_out_ch('\n');
+    Tree_i32_free(&leaf);
     return 0;
 }

@@ -1463,7 +1463,7 @@ class Context {
   // whichever frame holds it (block / loop-body / throws-owned) and registers
   // the destination's in its declaration frame. Returns true when the source
   // owned a cleanup (i.e. a transfer happened).
-  _arrayCleanupTransfer(srcName: string, dstName: string, elemIdent: string): boolean {
+  _arrayCleanupTransfer(srcName: string, dstName: string, elemIdent: string, registerDst = true): boolean {
     const srcStmt = `tsc_array_free_${elemIdent}(&${srcName})`;
     const dstStmt = `tsc_array_free_${elemIdent}(&${dstName})`;
     const tryRemove = (lst: string[] | null | undefined): boolean => {
@@ -1486,10 +1486,15 @@ class Context {
     if (!found) return false;
     // The destination inherits ownership — register its cleanup unless it
     // already owns one (e.g. it was itself a heap array being overwritten).
-    const has = (lst: string[] | null | undefined) => !!lst && lst.includes(dstStmt);
-    const dstHas = this._blockCleanupStack.some((l) => has(l.list))
-      || has(this._loopBodyCleanups) || has(this._throwsOwnedVars);
-    if (!dstHas) this._registerSymCleanup(dstName, dstStmt);
+    // registerDst=false (#386): the destination is a class FIELD — its
+    // payload is owned by the owner's _free cascade, not by a standalone
+    // scope cleanup; only the source's registration is dropped.
+    if (registerDst) {
+      const has = (lst: string[] | null | undefined) => !!lst && lst.includes(dstStmt);
+      const dstHas = this._blockCleanupStack.some((l) => has(l.list))
+        || has(this._loopBodyCleanups) || has(this._throwsOwnedVars);
+      if (!dstHas) this._registerSymCleanup(dstName, dstStmt);
+    }
     return true;
   }
 

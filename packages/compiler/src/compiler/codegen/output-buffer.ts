@@ -43,7 +43,13 @@ export class OutputBuffer {
     if (line.startsWith('typedef ') || line.startsWith('typedef\t') || line.startsWith('struct ')) {
       this.typedefs.push(line);
       this._lastAddedToTypedefs = true;
-      if (!line.includes('}')) this._inTypedefBlock = true;
+      // A complete declaration (ends in ';') does not open a multi-line
+      // block: a self-referential forward typedef (`typedef struct Tree_i32
+      // Tree_i32;`) must not swallow the following top-level definitions —
+      // #386 hit this with X_free landing in the typedefs section, above the
+      // array free macro it references (uncompilable C: the macro is defined
+      // in the fwd section, which renders after typedefs).
+      if (!line.includes('}') && !line.includes(';')) this._inTypedefBlock = true;
     } else if (this._lastAddedToTypedefs && (line.startsWith('static const ') || line === '')) {
       if (line !== '') this.typedefs.push(line);
     } else {

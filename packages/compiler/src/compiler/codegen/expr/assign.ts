@@ -4,6 +4,7 @@ import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { _checkClassMember } from '../misc/emit-helpers.js';
 import { _moveZeroableC } from '../stmt/vardecl.js';
 import { classInitLiteral } from '../misc/new-expr.js';
+import { _tryArrayFieldAssign } from '../misc/array-field-assign.js';
 // assign.ts
   // Assignment
 export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], depth: number): string | null {
@@ -54,6 +55,12 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
       if (objSym?._mutQuarantined) {
         throw ctx.errorCode('E011', node, { name: node.left.object.name });
       }
+    }
+    // #386: assignment into an owned Array_ field — the whole statement is
+    // owned by the field-assign interceptor (heapify / move / E009 guards);
+    // the pre-checks above have already run for it.
+    if (node.op === '=' && node.left.kind === 'Member' && node.left.object.kind === 'Ident') {
+      if (_tryArrayFieldAssign(ctx, node, lines, depth)) return null;
     }
     // Check readonly tuple assignment: t[n] = ...
     if (node.left.kind === 'Index' && node.left.object.kind === 'Ident') {

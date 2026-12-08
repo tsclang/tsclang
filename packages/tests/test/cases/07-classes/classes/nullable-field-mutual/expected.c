@@ -3,7 +3,6 @@
 
 typedef struct B B;
 typedef struct { B *b; } A;
-
 struct B { A *a; };
 
 static void A_free(A *);

@@ -13,11 +13,36 @@ export const _warnedFieldInits = new WeakSet<object>();
 export function classInitLiteral(ctx: CodeGenContext, cls: { fields?: RtClassField[] }, lines: string[], depth: number): string {
     const inited = (cls.fields ?? []).filter((f) => f.init);
     if (inited.length === 0) return '{0}';
+    const I = ' '.repeat(ctx.indent * depth);
     const parts = inited.map((f) => {
         const ftype = ctx._fieldTypeCType(f);
         if (ftype === 'String' && ctx._isHeapStringInit(f.init!) && !_warnedFieldInits.has(f.init!)) {
             _warnedFieldInits.add(f.init!);
             ctx._warnTransientStringStore(f.init, f.name ?? 'field');
+        }
+        // #386: an array literal as a field default lands in long-lived
+        // storage released by the owner's _free cascade — heapify it (the
+        // stack-buffer literal would be free()d by the cascade, UB). The
+        // xmalloc/memcpy statements go into `lines` before the enclosing
+        // `{ ... }` initializer is consumed. Spread literals keep the legacy
+        // path for now (same shape as the #298 s3 gate in vardecl).
+        if (f.init!.kind === 'ArrayLit' && ftype.startsWith('Array_') && !ftype.endsWith(' *')
+            && !(f.init as { elems?: { spread?: boolean }[] }).elems?.some((e) => e.spread)) {
+            const elemIdent = ftype.slice(6);
+            const et = ctx._arrIdentToCType(elemIdent);
+            ctx._ensureArrayStruct(ftype, et);
+            ctx._ensureArrayFreeMacro(elemIdent, ftype, et);
+            const prevET = ctx._expectedType;
+            ctx._expectedType = et.startsWith('Array_') ? et : null;
+            const elems = ctx.arrayLitToC(f.init as never, et, lines, depth);
+            ctx._expectedType = prevET;
+            if (elems.length === 0) return `.${f.name} = (${ftype}){0}`;
+            const bufVar = `_lit_${ctx.tempCount++}`;
+            const heapVar = `_d_${ctx.tempCount++}`;
+            lines.push(`${I}${et} ${bufVar}[] = {${elems.join(', ')}};`);
+            lines.push(`${I}${et} *${heapVar} = (${et}*)_tsc_xmalloc(${elems.length} * sizeof(${et}));`);
+            lines.push(`${I}memcpy(${heapVar}, ${bufVar}, ${elems.length} * sizeof(${et}));`);
+            return `.${f.name} = (${ftype}){.data = ${heapVar}, .length = ${elems.length}, .capacity = ${elems.length}}`;
         }
         const prev = ctx._expectedType;
         ctx._expectedType = ftype;

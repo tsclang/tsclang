@@ -20,8 +20,11 @@ static void Inner_free(Inner *self) {
 
 static Box Box_new(void) {
     Box self = {0};
-    Inner _arr_data_0[] = {Inner_new(STR_LIT("bolt"))};
-    self.arr = (Array_Inner){.data = _arr_data_0, .length = 1, .capacity = 1};
+    tsc_array_free_Inner(&self.arr);
+    Inner _lit_0[] = {Inner_new(STR_LIT("bolt"))};
+    Inner *_d_1 = (Inner *)_tsc_xmalloc(1 * sizeof(Inner));
+    memcpy(_d_1, _lit_0, 1 * sizeof(Inner));
+    self.arr = (Array_Inner){.data = _d_1, .length = 1, .capacity = 1};
     return self;
 }
 
@@ -30,9 +33,15 @@ void take_Array_Inner(Array_Inner a) {
     tsc_out_ch('\n');
 }
 
+static void Box_free(Box *self) {
+    if (!self) return;
+    tsc_array_free_Inner(&self->arr);
+}
+
 void _tsc_main(void) {
     Box o = Box_new();
     take_Array_Inner(o.arr);
+    Box_free(&o);
 }
 
 int main(void) {

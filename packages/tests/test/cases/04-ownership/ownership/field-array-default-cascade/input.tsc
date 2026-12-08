@@ -1,0 +1,11 @@
+class Inner {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+}
+class Box {
+    arr: Inner[] = [new Inner("d")];
+}
+function main(): void {
+    let o = new Box();
+    console.log(o.arr[0].tag);
+}
