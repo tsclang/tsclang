@@ -1,0 +1,16 @@
+// [R] #391: inferred Arc bindings own a reference — `let b = a` retains the
+// copied handle, the fn-result binding releases at scope exit. after=0.
+class Node { value: i32; }
+function mk(): Arc<Node> {
+    const n: Arc<Node> = new Node();
+    n.value = 3;
+    return n;
+}
+function run(): void {
+    let a = mk();
+    let b = a;
+    console.log(b.value);
+}
+native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_arcs());";
+run();
+native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_arcs());";

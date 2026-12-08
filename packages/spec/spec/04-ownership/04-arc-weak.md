@@ -14,10 +14,21 @@ let node: Arc<Node> = new Node();  // refcount = 1
 
 | Паттерн | Семантика | C-вывод |
 |---------|-----------|---------|
-| `let b = a` | ARC Retain | `Node *b = a; tsc_arc_retain(b);` + cleanup: `tsc_arc_release(b);` |
-| `const b = a` | ARC Retain | `const Node *b = a; tsc_arc_retain(b);` + cleanup: `tsc_arc_release(b);` |
+| `let b = a` | ARC Retain | `Node *b = tsc_arc_retain(a);` + cleanup: `tsc_arc_release(b);` |
+| `const b = a` | ARC Retain | `Node *b = tsc_arc_retain(a);` + cleanup: `tsc_arc_release(b);` |
 | `b = a` (reassign) | ARC Retain | retain new + release old + assign |
 | `a.clone()` / `structuredClone(a)` | **Deep copy** — новый Arc, не retain (#387) | `Counter *b = Counter_clone(a);` — `tsc_arc_alloc` + копия полей, `refcount = 1`; требует `implements Clone` (см. [04-clone.md](04-clone.md)) |
+
+Инферред-биндинги (без аннотации типа) владеют ссылкой наравне с аннотированными (#391):
+
+| Паттерн (инферред) | Семантика | C-вывод |
+|--------------------|-----------|---------|
+| `let b = a` (источник уже Arc) | ARC Retain | `Node *b = tsc_arc_retain(a);` + cleanup: `tsc_arc_release(b);` |
+| `let a = mk()` (fn возвращает `Arc<T>`) | Владение результатом | `Node *a = mk();` + cleanup: `Node_free(a); tsc_arc_release(a);` (X_free только если есть string-поля) |
+| `let c = a.clone()` / `structuredClone(a)` | Владение свежим блоком | `Node *c = Node_clone(a);` + cleanup: `tsc_arc_release(c);` |
+| `let y = a.field` / `let e = arr[i]` | **Заём** — копия хендла, владелец жив | `Node *y = a->field;` — без cleanup |
+
+C-квалификатор `const` на Arc-биндингах не эмитится: `tsc_arc_release` декрементирует `_refcount` pointee, а const-указатель делает его read-only. Семантическая константность `const` (запрет переприсваивания) проверяется на уровне TSClang.
 
 ### Weak\<T\> — weak reference
 

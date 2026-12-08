@@ -1,0 +1,12 @@
+// [R] #391: an inferred clone binding (fresh tsc_arc_alloc block, refcount=1)
+// releases at scope exit. after=0.
+class Node implements Clone { value: i32; }
+function run(): void {
+    let a = new Arc<Node>();
+    a.value = 7;
+    let c = a.clone();
+    console.log(c.value);
+}
+native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_arcs());";
+run();
+native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_arcs());";

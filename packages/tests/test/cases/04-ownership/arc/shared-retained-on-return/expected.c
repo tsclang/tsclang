@@ -14,6 +14,7 @@ int main(void) {
     Counter *result = identity_arc_Counter(counter);
     tsc_out_i32(result->val);
     tsc_out_ch('\n');
+    tsc_arc_release(result);
     tsc_arc_release(counter);
     return 0;
 }

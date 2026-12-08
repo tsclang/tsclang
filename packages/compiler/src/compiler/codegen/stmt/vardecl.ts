@@ -1051,11 +1051,35 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
         const enumDef2 = ctx.classes.get(ctype);
         const isGenericClassInst = !enumDef2 && ctx._genericClasses &&
           [...ctx._genericClasses.keys()].some((n: string) => ctype.startsWith(n + '_'));
+        // #391: an inferred `X *` binding where X is Arc-managed owns one
+        // reference — but only for fresh-owned sources: a fn declared to
+        // return Arc<T> (it retains for the caller), .clone()/structuredClone
+        // (a fresh tsc_arc_alloc block). Borrows must NOT release: field and
+        // index reads copy a handle the owner still holds, and a Weak<T>
+        // return is not an owning reference (the annotated Weak path emits no
+        // cleanup either). An Ident source never reaches here: the isArc copy
+        // branch above retains and returns early, non-arc idents are borrows.
+        const _inferredArcInner = !typeAnn && ctype?.endsWith(' *')
+          ? ctype.slice(0, -2).trim() : null;
+        let _isInferredArc = false;
+        if (_inferredArcInner && init?.kind === 'Call' && ctx._arcClasses.get(_inferredArcInner)?.arc) {
+          if (init.callee?.kind === 'Ident') {
+            const _fnSymArc = ctx.lookup(init.callee.name);
+            const _rtArc = _fnSymArc?.returnType;
+            _isInferredArc = (_rtArc?.kind === 'TypeRef' && _rtArc.name === 'Arc')
+              || init.callee.name === 'structuredClone';
+          } else if (init.callee?.kind === 'Member' && init.callee.prop === 'clone') {
+            _isInferredArc = true;
+          }
+        }
         // opt_ types suppress const only when inferred (no type annotation); with explicit T|null annotation, keep const
         // #365: a `const` decl emitted without its initializer (promoted-static
         // split-init) is completed by a runtime assignment — the storage is
         // written after declaration, so the C const qualifier must not apply.
-        const suppressConst = !init || (enumDef2?.isEnum && !enumDef2?.isConst && !enumDef2?.isStringLiteralUnion) || enumDef2?.isKeyOf || enumDef2?.isMutable || enumDef2?.isStruct || (ctype.startsWith('opt_') && !typeAnn) || ctype.startsWith('_anon_') || ctype === 'Slice_u8' || (enumDef2 && !enumDef2.isEnum && !enumDef2.isStruct && !enumDef2.isScalarAlias && !enumDef2.isTuple) || isGenericClassInst || ctype.startsWith('volatile ') || ctype === 'Date' || _isInteriorMutableCollection(ctype);
+        // #391: an inferred Arc binding must drop the C const qualifier too —
+        // tsc_arc_release decrements the pointee refcount, which a const
+        // pointer makes read-only (same reason Arc paths emit no const).
+        const suppressConst = !init || (enumDef2?.isEnum && !enumDef2?.isConst && !enumDef2?.isStringLiteralUnion) || enumDef2?.isKeyOf || enumDef2?.isMutable || enumDef2?.isStruct || (ctype.startsWith('opt_') && !typeAnn) || ctype.startsWith('_anon_') || ctype === 'Slice_u8' || (enumDef2 && !enumDef2.isEnum && !enumDef2.isStruct && !enumDef2.isScalarAlias && !enumDef2.isTuple) || isGenericClassInst || ctype.startsWith('volatile ') || ctype === 'Date' || _isInteriorMutableCollection(ctype) || _isInferredArc;
         const qualifier = (varKind === 'const' && !suppressConst) ? 'const ' : '';
 
         // #298 s3: literal-backed array marked by the block/top-level
@@ -2193,12 +2217,29 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
             ? { _isAtomic: true, _atomicInner: ctx._arrIdentToCType(ctype.slice(7)) }
           : {}
         ) : {};
+        // #391 flags (_inferredArcInner / _isInferredArc) are computed near
+        // suppressConst above — the declaration needs them for the const
+        // qualifier decision.
         ctx.define(name, { ctype, varKind, constValue, initNode: init,
                             ...(isStringRef ? { isStringRef: true } : {}),
                             ...(_refInnerType ? { isPointer: true, derefType: _refInnerType } : {}),
                             ...(_isPtrByCtype ? { isPointer: true } : {}),
+                            ...(_isInferredArc ? { isPointer: true, isArc: true, derefType: _inferredArcInner! } : {}),
                             ...(_resSym ? { _resultType: _resSym._resultType, _resultIsVoid: _resSym._resultIsVoid, _resultValueType: _resSym._resultValueType, _resultErrKey: _resSym._resultErrKey, _resultErrTypes: _resSym._resultErrTypes } : {}),
                             ..._splitWrapperFlags });
+        // #391: release the inferred Arc reference at scope exit — string
+        // fields cascade through X_free first (same shape as `new Arc<T>()`).
+        if (_isInferredArc) {
+          const sFieldsInf = ctx._getStringFields(_inferredArcInner!);
+          if (sFieldsInf.length > 0) {
+            ctx._ensureClassFree(_inferredArcInner!);
+            const freeFnInf = ctx.classes.get(_inferredArcInner!)?._classFreeFn;
+            if (freeFnInf) ctx._registerCleanup(`${freeFnInf}(${name}); tsc_arc_release(${name})`);
+            else ctx._registerCleanup(`tsc_arc_release(${name})`);
+          } else {
+            ctx._registerCleanup(`tsc_arc_release(${name})`);
+          }
+        }
         // Register cleanup for class variables with owned resources: string
         // fields, a throws _base message, or class-typed fields that cascade
         // into their own _free (#354)

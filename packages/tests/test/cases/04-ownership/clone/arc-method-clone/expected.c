@@ -11,6 +11,11 @@ static Counter *Counter_clone(const Counter *self) {
     return _r;
 }
 
+static void Counter_free(Counter *self) {
+    if (!self) return;
+    tsc_string_release(self->tag);
+}
+
 int main(void) {
     TSC_INIT();
     Counter *a = tsc_arc_alloc(sizeof(Counter));
@@ -24,6 +29,7 @@ int main(void) {
     tsc_out_ch('\n');
     tsc_out_string(b->tag);
     tsc_out_ch('\n');
+    Counter_free(b); tsc_arc_release(b);
     tsc_arc_release(a);
     return 0;
 }

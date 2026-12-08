@@ -17,6 +17,11 @@ static Outer *Outer_clone(const Outer *self) {
     return _r;
 }
 
+static void Outer_free(Outer *self) {
+    if (!self) return;
+    tsc_string_release(self->tag);
+}
+
 int main(void) {
     TSC_INIT();
     Outer *a = tsc_arc_alloc(sizeof(Outer));
@@ -31,6 +36,7 @@ int main(void) {
     tsc_out_ch('\n');
     tsc_out_string(b->tag);
     tsc_out_ch('\n');
+    Outer_free(b); tsc_arc_release(b);
     tsc_arc_release(a);
     return 0;
 }

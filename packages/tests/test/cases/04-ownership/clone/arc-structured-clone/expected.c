@@ -20,6 +20,7 @@ int main(void) {
     tsc_out_ch('\n');
     tsc_out_i32(b->v);
     tsc_out_ch('\n');
+    tsc_arc_release(b);
     tsc_arc_release(a);
     return 0;
 }
