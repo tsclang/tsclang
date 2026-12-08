@@ -519,9 +519,16 @@ export function emitVtableConstant(ctx: CodeGenContext, className: string, iface
     // Verify all interface methods are implemented
     const classDef = ctx.classes.get(className);
     for (const im of ifaceMethods) {
-      const methodExists = classDef?.methods?.some((mm) => mm.name === im.name);
-      if (!methodExists) {
+      const impl = classDef?.methods?.find((mm) => mm.name === im.name);
+      if (!impl) {
         throw ctx.errorCode('E118', null, { detail: `class "${className}" does not implement method "${im.name}" from interface "${ifaceName}"` });
+      }
+      // #385 follow-up: a move method takes self by value, but the vtable
+      // slot is typed `void (*)(void *self)` and calls it with a pointer —
+      // the fn-pointer assignment is incompatible and the call would
+      // reinterpret the pointer as a struct. Reject at the declaration.
+      if (impl.modifiers?.includes('move')) {
+        throw ctx.errorCode('E412', null, { detail: `method "${im.name}" of class "${className}" is "move" and cannot implement interface method "${ifaceName}.${im.name}": interface dispatch passes self by reference` });
       }
     }
     const vtableName = `${className}_${ifaceName}_vtable`;

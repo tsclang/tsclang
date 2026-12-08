@@ -1,0 +1,24 @@
+interface Eater {
+    consume(): void;
+}
+
+class Impl implements Eater {
+    tag: string;
+    constructor(t: string) {
+        this.tag = t;
+    }
+    move consume(): void {
+        console.log(this.tag);
+    }
+}
+
+function feed(e: Eater): void {
+    e.consume();
+}
+
+function main(): void {
+    const a = new Impl("x");
+    feed(a);
+}
+
+main();

@@ -1,0 +1,2 @@
+method "consume" of class "Impl" is "move" and cannot implement interface method "Eater.consume": interface dispatch passes self by reference
+error[E412]
