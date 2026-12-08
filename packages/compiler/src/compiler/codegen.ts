@@ -2580,7 +2580,7 @@ class Context {
   consoleCall(method: string, args: Argument[], lines: string[], depth: number) { return callsFns.consoleCall(this, method, args, lines, depth); }
   _dispatchConversion(node: Call, lines: string[], depth: number) { return callsFns._dispatchConversion(this, node, lines, depth); }
   methodCall(callee: Member, args: Argument[], lines: string[], depth: number) { return callsFns.methodCall(this, callee, args, lines, depth); }
-  argsToC(args: Argument[], lines: string[], depth: number) { return callsFns.argsToC(this, args, lines, depth); }
+  argsToC(args: Argument[], lines: string[], depth: number, paramTypes?: (string | null | undefined)[] | null) { return callsFns.argsToC(this, args, lines, depth, paramTypes); }
   _moveMarkOwnedArgs(args: Argument[], paramTypes: (string | null | undefined)[], lines: string[], depth: number) { return callsFns._moveMarkOwnedArgs(this, args, paramTypes, lines, depth); }
   _resolveMarkableParams(params: { name: string; typeAnn?: TypeAnn | null }[] | null | undefined) { return callsFns._resolveMarkableParams(this, params); }
   _getIfaceParamName(typeAnn: TypeAnn | null | undefined) { return callsFns._getIfaceParamName(this, typeAnn); }

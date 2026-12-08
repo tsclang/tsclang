@@ -1,0 +1,39 @@
+#include "runtime.h"
+
+typedef struct { int32_t *data; size_t length; size_t capacity; } Array_i32;
+typedef struct { Array_i32 items; Array_u8 tags; } B;
+
+static void B_fill(B *self, Array_i32 a) {
+    tsc_array_free_i32(&self->items);
+    int32_t *_d_0 = (int32_t *)_tsc_xmalloc(a.length * sizeof(int32_t));
+    memcpy(_d_0, a.data, a.length * sizeof(int32_t));
+    self->items = (Array_i32){.data = _d_0, .length = a.length, .capacity = a.length};
+}
+
+static void B_fillAt(B *self, int32_t n, Array_u8 t) {
+    tsc_array_free_u8(&self->tags);
+    uint8_t *_d_1 = (uint8_t *)_tsc_xmalloc(t.length * sizeof(uint8_t));
+    memcpy(_d_1, t.data, t.length * sizeof(uint8_t));
+    self->tags = (Array_u8){.data = _d_1, .length = t.length, .capacity = t.length};
+}
+
+static void B_free(B *self) {
+    if (!self) return;
+    tsc_array_free_i32(&self->items);
+    tsc_array_free_u8(&self->tags);
+}
+
+void _tsc_main(void) {
+    B o = {0};
+    int32_t _arr_data_2[] = {1, 2, 3};
+    B_fill(&o, (Array_i32){.data = _arr_data_2, .length = 3, .capacity = 3});
+    uint8_t _arr_data_3[] = {4, 5};
+    B_fillAt(&o, 7, (Array_u8){.data = _arr_data_3, .length = 2, .capacity = 2});
+    B_free(&o);
+}
+
+int main(void) {
+    TSC_INIT();
+    _tsc_main();
+    return 0;
+}

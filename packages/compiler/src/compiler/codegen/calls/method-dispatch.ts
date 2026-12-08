@@ -169,7 +169,13 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
         argsForC = [];
       }
     }
-    const argsC = ctx.argsToC(argsForC, lines, depth);
+    // #389: arg literals type against the callee's declared params — without
+    // this a `[1,2,3]` argument to `fill(a: i32[])` degrades to Array_f64.
+    // Aligned with argsForC (the callback paths slice off consumed leading
+    // args; those receivers are arrays/promises, so _mpt is null there).
+    const _mpt = _methodParamTypes(ctx, baseObject, sym, prop);
+    const _mptForC = _mpt && argsForC !== args ? _mpt.slice(args.length - argsForC.length) : _mpt;
+    const argsC = ctx.argsToC(argsForC, lines, depth, _mptForC);
     if (isArrayObj) {
       switch (prop) {
         case 'push': {
@@ -1175,9 +1181,41 @@ export function _resolveMarkableParams(ctx: CodeGenContext, params: { name: stri
     return (params ?? []).map((p) => (p.name === 'this' || !p.typeAnn) ? null : ctx.resolveType(p.typeAnn));
 }
 
-export function argsToC(ctx: CodeGenContext, args: Argument[], lines: string[], depth: number) {
+// #389: resolve the dispatched method's param C types for the arg emitter —
+// literals passed to `o.fill([1,2,3])` need `fill(a: i32[])`'s Array_i32 as
+// _expectedType, or they fall back to the default number type (invalid C).
+// Lookup order mirrors the dispatch branches of methodCall: static/pool
+// classes named by the ident itself, interface receivers, then instance
+// methods on @heap `X *`, opt_ref_ and plain class symbols.
+function _methodParamTypes(ctx: CodeGenContext, baseObject: Expression, sym: SymbolInfo | null, prop: string): (string | null)[] | null {
+    if (baseObject.kind === 'Ident' && ctx.classes.has(baseObject.name)) {
+        const mi = ctx.classes.get(baseObject.name)?._methodNames?.get(prop);
+        if (mi) return _resolveMarkableParams(ctx, mi.params);
+    }
+    if (sym?.ctype && ctx.interfaces.has(sym.ctype)) {
+        const sig = (ctx.interfaces.get(sym.ctype) ?? [])
+            .find((m: { kind: string; name?: string }) => m.kind === 'MethodSig' && m.name === prop) as { params?: { name: string; typeAnn?: TypeAnn | null }[] } | undefined;
+        if (sig) return _resolveMarkableParams(ctx, sig.params);
+    }
+    let poolName: string | null = null;
+    if (sym?._isHeap && sym.ctype) poolName = sym.ctype.replace(/ \*$/, '');
+    else if (sym?.ctype?.startsWith('opt_ref_')) poolName = sym.ctype.slice(8);
+    else if (sym?.ctype && ctx.classes.has(sym.ctype)) poolName = sym.ctype;
+    if (poolName) {
+        const mi = ctx.classes.get(poolName)?._methodNames?.get(prop);
+        if (mi) return _resolveMarkableParams(ctx, mi.params);
+    }
+    return null;
+}
+
+// #389: per-arg expected types (resolved callee param C types, aligned with
+// `args` by index; null = no hint). Lets literals pick up the declared types
+// the same way the plain-function call site does (call-dispatch.ts sets
+// ctx._expectedType from each param before emitting the arg).
+export function argsToC(ctx: CodeGenContext, args: Argument[], lines: string[], depth: number, paramTypes?: (string | null | undefined)[] | null) {
     const parts: string[] = [];
     const I = ' '.repeat(ctx.indent * depth);
+    let _argIdx = 0;
     for (const a of args) {
       if (a.spread) {
         const spreadSym = a.expr?.kind === 'Ident' ? ctx.lookup(a.expr.name) : null;
@@ -1190,7 +1228,15 @@ export function argsToC(ctx: CodeGenContext, args: Argument[], lines: string[], 
           parts.push(`/* ...${ctx.exprToC(a.expr, lines, depth)} */`);
         }
       } else {
+        // #389: propagate the callee param type as _expectedType so array
+        // literals / number literals type against the declared param, not
+        // the default number type (mirror of call-dispatch.ts).
+        const _pt = paramTypes?.[_argIdx];
+        const _prevET = ctx._expectedType;
+        const _decPT = _pt ? resolveDecimalBase(ctx, _pt) : null;
+        if (_pt?.startsWith('Array_') || _decPT) ctx._expectedType = _decPT ?? _pt!;
         let c = ctx.exprToC(a.expr, lines, depth);
+        ctx._expectedType = _prevET;
         if (ctx._isHeapStringInit(a.expr)) {
           const tmp = `_arg_${ctx.tempCount++}`;
           lines.push(`${I}String ${tmp} = ${c};`);
@@ -1199,6 +1245,7 @@ export function argsToC(ctx: CodeGenContext, args: Argument[], lines: string[], 
         }
         parts.push(c);
       }
+      _argIdx++;
     }
     return parts.join(', ');
 }

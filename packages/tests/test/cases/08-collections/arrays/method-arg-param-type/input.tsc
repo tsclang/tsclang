@@ -1,0 +1,12 @@
+// [F] method-call array literal args use the param's element type (#389)
+class B {
+    items: i32[];
+    tags: u8[];
+    fill(a: i32[]): void { this.items = a; }
+    fillAt(n: i32, t: u8[]): void { this.tags = t; }
+}
+function main(): void {
+    const o = new B();
+    o.fill([1, 2, 3]);
+    o.fillAt(7, [4, 5]);
+}
