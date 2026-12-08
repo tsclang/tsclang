@@ -588,6 +588,12 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
     // recurse back into this class through cyclic field graphs, and this flag
     // is what terminates them (a back-edge cascade is dropped, not looped).
     cls._classFreeEmitted = true;
+    // #388 bug 2: while this class is mid-emission (flag set, _classFreeFn
+    // not yet), an array free macro ensured for IT as an element must still
+    // cascade — the stack tells _ensureArrayFreeMacro the deterministic
+    // `${className}_free` name is safe to reference (self-referential array
+    // fields hit exactly this window).
+    ctx._classFreeStack.push(className);
     // Class-typed fields cascade: freeing the owner releases each owned field
     // through the field class's own _free (#354). Emit the nested helper first
     // so its definition sits above this caller in the top-level order.
@@ -640,7 +646,10 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
             }
         }
     }
-    if (stringFields.length === 0 && classFields.length === 0 && nullableFields.length === 0 && arrayFields.length === 0 && !isThrowsClass) return;
+    if (stringFields.length === 0 && classFields.length === 0 && nullableFields.length === 0 && arrayFields.length === 0 && !isThrowsClass) {
+      ctx._classFreeStack.pop();
+      return;
+    }
     cls._stringFields = stringFields;
     const freeFn = `${className}_free`;
     cls._classFreeFn = freeFn;
@@ -718,6 +727,7 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
             ctx.addTop(`}`);
             ctx.addTop('');
         }
+        ctx._classFreeStack.pop();
         return;
     }
     ctx.addTop(`static void ${freeFn}(${className} *self) {`);
@@ -740,6 +750,7 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
     }
     ctx.addTop('}');
     ctx.addTop('');
+    ctx._classFreeStack.pop();
 }
 
 // #384 A2: a user class is cloneable when it opts in through "implements

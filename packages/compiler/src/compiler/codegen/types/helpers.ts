@@ -365,11 +365,17 @@ export function _ensureArrayFreeMacro(ctx: CodeGenContext, elemIdent: string, ar
         // #298 s3: closure arrays own their element envs — release each before
         // freeing the store (matches the inline cleanup the literal path emits).
         ctx.addFwd(`#define tsc_array_free_tsc_closure(arr) do { Array_tsc_closure *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) tsc_env_release(_a_->data[_i_].env); if (_a_->capacity > 0) free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
-    } else if (ctx.classes.has(et) && ctx.classes.get(et)?._classFreeFn) {
+    } else if (ctx.classes.has(et) && (ctx.classes.get(et)?._classFreeFn || ctx._classFreeStack.includes(et))) {
         // #354: class-typed elements are owned by the array — each element is
         // released through its class _free (tag-aware for error subclasses)
         // before the backing store.
-        const efree = ctx.classes.get(et)!._classFreeFn!;
+        // #388 bug 2: the element class may be MID-emission right now (its own
+        // _ensureClassFree is on the stack — the self-referential array field
+        // case: Node { tag: string; kids: Node[] }). The free function is
+        // guaranteed to exist (the array field is itself a resource) and its
+        // name is deterministic, so reference it before the definition —
+        // macros expand at the use site, which sits below both.
+        const efree = ctx.classes.get(et)!._classFreeFn ?? `${et}_free`;
         ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) ${efree}(&_a_->data[_i_]); if (_a_->capacity > 0) free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     } else if (et.endsWith(' *') && ctx.classes.get(et.slice(0, -2))?._isHeap) {
         // #361: @heap class elements are owned pointer allocations — release

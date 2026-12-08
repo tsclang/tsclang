@@ -660,6 +660,12 @@ class Context {
   _emittedTasksTypedefs!: boolean;
   _allStructNames!: Set<string>;
   _forwardDeclared!: Set<string>;
+  /** #388 bug 2: classes whose _ensureClassFree is currently on the stack
+   * (mid-emission — `_classFreeFn` not set yet). An array free macro ensured
+   * for such an element must cascade into `${className}_free` anyway: the
+   * name is deterministic and the function is guaranteed to exist because
+   * the array field that triggers the ensure is itself a resource. */
+  _classFreeStack: string[] = [];
   /** #359 item 1: name-level pre-registration of user classes (source AND
    * cname keys), collected before Phase A — nullable field types (X | null →
    * X*) must see classes declared later in the source (mutual recursion). */

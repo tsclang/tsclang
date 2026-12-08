@@ -1,0 +1,13 @@
+class Node { tag: string; kids: Node[]; }
+function main(): void {
+    const root = new Node();
+    root.tag = "root";
+    let kid = new Node();
+    kid.tag = "kid";
+    root.kids.push(kid);
+    let grand = new Node();
+    grand.tag = "grand";
+    root.kids[0].kids.push(grand);
+    console.log(root.kids[0].tag);
+    console.log(root.kids[0].kids[0].tag);
+}
