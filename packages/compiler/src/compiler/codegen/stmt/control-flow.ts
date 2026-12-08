@@ -24,6 +24,26 @@ export function _emitRetainIfNeeded(ctx: CodeGenContext, valC: string, valNode: 
     }
 }
 
+// #385: `return this;` from a borrowing method — self is a pointer but the
+// declared return type is the class by value, so the whole return value is
+// the pointee: emit `(*self)`. Applied ONLY when `this` IS the return value;
+// a member base (`this.x`) keeps the raw pointer so the generic dot/arrow
+// choice stays intact. A class with owned fields must not be shallow-copied
+// out of a borrow — that aliases the payload between two owners — so it is
+// rejected with E412 (mark the method `move` instead).
+function _thisDerefIfWhole(ctx: CodeGenContext, value: Expression | null | undefined, retC: string): string {
+    if (value?.kind === 'Ident' && value.name === 'this') {
+      const thisSym = ctx.lookup('this');
+      if (thisSym?.isPointer && !thisSym._cAlias && ctx._expectedType === thisSym.ctype) {
+        if (ctx.classes.get(thisSym.ctype)?._classFreeFn) {
+          throw ctx.errorCode('E412', value, { detail: 'cannot return "this" by value from a non-"move" method of a class with owned fields — mark the method "move" or return a clone' });
+        }
+        return '(*self)';
+      }
+    }
+    return retC;
+}
+
 // Normalize a user-written error class name to its C type: the built-in
 // `Error` is emitted as `TscError`. Function signatures already normalize
 // when building throwsNames; catch params and coverage checks must apply
@@ -354,6 +374,35 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             }
           }
         }
+        // #385: a move method called for its side effect in statement
+        // position — `a.dispose()` — still hands back an owned value by
+        // value; dropping it on the floor would leak it. Park the result in
+        // a temp and release it right away. Void move methods and returns
+        // without a class `_free` need no temp.
+        if (expr.kind === 'Call' && expr.callee?.kind === 'Member' && expr.callee.object?.kind === 'Ident') {
+          const recvT = ctx.inferType(expr.callee.object);
+          const recvCls = recvT ? ctx.classes.get(recvT) : null;
+          const methodInfo = recvCls?._methodNames?.get(expr.callee.prop);
+          if (methodInfo?.isMoveMethod) {
+            const retT = methodInfo.retType ?? '';
+            const c0 = ctx.exprToC(node.expr, lines, depth);
+            if (retT && retT !== 'void' && ctx.classes.get(retT)?._userClass) {
+              ctx._ensureClassFree(retT);
+              const retFreeFn = ctx.classes.get(retT)?._classFreeFn;
+              if (retFreeFn) {
+                const tmp = `_move_call_${ctx.tempCount++}`;
+                p(`${retT} ${tmp} = ${c0};`);
+                p(`${retFreeFn}(&${tmp});`);
+              } else {
+                p(`${c0};`);
+              }
+            } else {
+              p(`${c0};`);
+            }
+            ctx._flushPostStmtCleanups(lines);
+            break;
+          }
+        }
         const c = ctx.exprToC(node.expr, lines, depth);
         if (c && c !== '') {
           // Block-form assignments (&&=, ||=, ??=) already include semicolons
@@ -500,7 +549,7 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           const tc = ctx._throwsCtx!;
           if (node.value) {
             ctx._inReturnContext = true;
-            const retC = _wrapUnknownReturn(ctx.exprToC(node.value, lines, depth), node.value);
+            const retC = _thisDerefIfWhole(ctx, node.value, _wrapUnknownReturn(ctx.exprToC(node.value, lines, depth), node.value));
             ctx._inReturnContext = false;
             // #359 p2: a live @heap local is an owned return too — mark it
             // moved so the func cleanup (and the owner's field entries) is
@@ -508,9 +557,14 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             const _retHeapSym = node.value.kind === 'Ident' ? ctx.lookup(node.value.name) : null;
             const _retIsHeapLocal = !!(_retHeapSym?._isHeap && !_retHeapSym?._moved
               && node.value.kind === 'Ident' && ctx._heapLocalFrameIdx(node.value.name) != null);
-            const retIsOwnedIdent = (node.value.kind === 'Ident' && ctx._hasCleanupFor(node.value.name)) || _retIsHeapLocal;
+            // #385: `return this;` in a move method returns the by-value
+            // self — check/cleanup under its C name so the callee's
+            // `X_free(&self)` is suppressed instead of firing before the
+            // return (UAF).
+            const _retOwnedName = node.value.kind === 'Ident' ? (node.value.name === 'this' ? 'self' : node.value.name) : '';
+            const retIsOwnedIdent = (node.value.kind === 'Ident' && ctx._hasCleanupFor(_retOwnedName)) || _retIsHeapLocal;
             if (!_isUnknownReturn && !retIsOwnedIdent) ctx._emitRetainIfNeeded(retC, node.value!, p);
-            if (retIsOwnedIdent && node.value.kind === 'Ident') ctx._suppressCleanupFor(node.value.name);
+            if (retIsOwnedIdent && node.value.kind === 'Ident') ctx._suppressCleanupFor(_retOwnedName);
             if (_retIsHeapLocal && _retHeapSym) {
               _retHeapSym._moved = true;
               _retHeapSym._movedLine = node.line;
@@ -536,7 +590,7 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
         if ((ctx._hasPendingCleanups() || ctx._resultSlotStack.length > 0 || ctx._arcLocalStack.length > 0) && node.value) {
           // Evaluate return value before cleanup to avoid use-after-free of owned vars
           ctx._inReturnContext = true;
-          const retC = _wrapUnknownReturn(ctx.exprToC(node.value, lines, depth), node.value);
+          const retC = _thisDerefIfWhole(ctx, node.value, _wrapUnknownReturn(ctx.exprToC(node.value, lines, depth), node.value));
           ctx._inReturnContext = false;
           const retType = _isUnknownReturn ? 'tsc_unknown' : (ctx.inferType(node.value) ?? 'int32_t');
           // #359 p2: live @heap local — owned return; mark moved so the
@@ -545,9 +599,12 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           const _retHeapSym = node.value.kind === 'Ident' ? ctx.lookup(node.value.name) : null;
           const _retIsHeapLocal = !!(_retHeapSym?._isHeap && !_retHeapSym?._moved
             && node.value.kind === 'Ident' && ctx._heapLocalFrameIdx(node.value.name) != null);
-          const retIsOwnedIdent = (node.value.kind === 'Ident' && ctx._hasCleanupFor(node.value.name)) || _retIsHeapLocal;
+          // #385: `return this;` in a move method returns the by-value self —
+          // check/cleanup under its C name (see the goto path above).
+          const _retOwnedName = node.value.kind === 'Ident' ? (node.value.name === 'this' ? 'self' : node.value.name) : '';
+          const retIsOwnedIdent = (node.value.kind === 'Ident' && ctx._hasCleanupFor(_retOwnedName)) || _retIsHeapLocal;
           if (retIsOwnedIdent && node.value.kind === 'Ident') {
-            ctx._suppressCleanupFor(node.value.name);
+            ctx._suppressCleanupFor(_retOwnedName);
             if (_retIsHeapLocal && _retHeapSym) {
               _retHeapSym._moved = true;
               _retHeapSym._movedLine = node.line;
@@ -605,7 +662,7 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             const tc = ctx._throwsCtx;
             if (node.value) {
               ctx._inReturnContext = true;
-              const c = _wrapUnknownReturn(ctx.exprToC(node.value!, lines, depth), node.value!);
+              const c = _thisDerefIfWhole(ctx, node.value, _wrapUnknownReturn(ctx.exprToC(node.value!, lines, depth), node.value!));
               ctx._inReturnContext = false;
               if (!_isUnknownReturn) ctx._emitRetainIfNeeded(c, node.value!, p);
               ctx._markPoolVarMoved(node.value);
@@ -624,7 +681,7 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           } else {
             if (node.value) {
               ctx._inReturnContext = true;
-              let c = _wrapUnknownReturn(ctx.exprToC(node.value, lines, depth), node.value);
+              let c = _thisDerefIfWhole(ctx, node.value, _wrapUnknownReturn(ctx.exprToC(node.value, lines, depth), node.value));
               ctx._inReturnContext = false;
               if (ctx.currentFuncReturnType === 'tsc_closure' && node.value.kind === 'Ident') {
                 const retSym = ctx.lookup(node.value.name);

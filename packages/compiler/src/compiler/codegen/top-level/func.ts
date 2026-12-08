@@ -535,6 +535,17 @@ export function emitFuncBody(ctx: CodeGenContext, funcName: string, body: Block 
     // #355 follow-up: release statements for owned class params (see below)
     const _paramCleanups: string[] = [];
 
+    // #385: a move method owns its by-value self — release it on every exit
+    // (fall-through, early returns, goto-cleanup), exactly like a value-class
+    // param. `return self;` suppresses it via the owned-return path; a class
+    // without a `_free` (all-primitive fields) is trivially copyable and
+    // needs no cleanup.
+    if (isMoveMethod && !isCtor && className && ctx.classes.get(className)?._userClass) {
+      ctx._ensureClassFree(className);
+      const _selfFreeFn = ctx.classes.get(className)?._classFreeFn;
+      if (_selfFreeFn) _paramCleanups.push(`${_selfFreeFn}(&self)`);
+    }
+
     for (const p of params) {
       if (p.rest) {
         // Rest param: element type, mark as rest

@@ -1,0 +1,11 @@
+class Item {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+    move pick(flag: boolean): Item {
+        if (flag) { return this; }
+        return new Item("z");
+    }
+}
+let a = new Item("x");
+let b = a.pick(false);
+console.log(b.tag);

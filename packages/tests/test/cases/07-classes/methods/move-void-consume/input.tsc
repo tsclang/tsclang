@@ -1,0 +1,10 @@
+class Res {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+    move dispose(): void {
+        console.log(this.tag);
+    }
+}
+let r = new Res("bye");
+r.dispose();
+console.log("end");

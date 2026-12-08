@@ -1,0 +1,11 @@
+class Item {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+    move rename(t: string): Item {
+        this.tag = t;
+        return this;
+    }
+}
+let a = new Item("x");
+let b = a.rename("y");
+console.log(a.tag);

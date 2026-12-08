@@ -1,0 +1,6 @@
+class Foo {
+    x: i32 = 0;
+    move new() {}
+}
+let f = new Foo();
+console.log(f.x.toString());

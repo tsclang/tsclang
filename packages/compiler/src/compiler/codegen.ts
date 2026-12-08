@@ -140,6 +140,9 @@ export interface MethodInfo {
   isExplicitMut: boolean;
   isMoveMethod: boolean;
   isIfaceMethod: boolean;
+  // #385: the method's resolved C return type (move calls in statement
+  // position park their owned result in a temp and free it immediately).
+  retType?: string;
   // #367: source params of the method (AST) — call sites use them to
   // move-mark owned value-class arguments (E002/E003/W008 + zeroing).
   params?: Param[];

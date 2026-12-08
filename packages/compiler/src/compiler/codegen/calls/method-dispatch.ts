@@ -6,6 +6,31 @@ import { resolveDecimalBase, decimalScale } from '../types/decimal.js';
 import { escapeCString } from '../expr/literals.js';
 import { _moveZeroableC } from '../stmt/vardecl.js';
 import { _ensureStaticMapFn } from './embedded-collections.js';
+
+// #385: the receiver of a move method is an owned value passed by value —
+// mark it moved (E002 on reuse) and zero the C slot so the caller's own
+// cleanup no-ops: the callee owns the payload now. Same criteria as call
+// args (let / fn param / const under strict; plain const is rejected with
+// E003 by the call-site branches before this helper runs).
+function _markMoveMethodReceiver(ctx: CodeGenContext, baseObject: Expression, lines: string[], depth: number, className: string) {
+  if (baseObject.kind !== 'Ident') return;
+  const sym = ctx.lookup(baseObject.name);
+  if (!sym) return;
+  if (sym.isRefParam) throw ctx.errorCode('E016', baseObject, { borrow_type: 'Ref<T>', name: baseObject.name });
+  if (sym.isMutParam) throw ctx.errorCode('E016', baseObject, { borrow_type: 'Mut<T>', name: baseObject.name });
+  if (sym.isArc) throw ctx.errorCode('E016', baseObject, { borrow_type: 'Arc<T>', name: baseObject.name });
+  if (sym._moved) throw ctx.errorCode('E002', baseObject, { name: baseObject.name });
+  sym._moved = true;
+  sym._movedLine = baseObject.line;
+  sym._movedSourceNode = baseObject;
+  if (sym.varKind === 'let' || sym._isFnParam
+    || (sym.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, className))) {
+    const I = ' '.repeat(ctx.indent * depth);
+    if (!ctx._postStmtCleanups) ctx._postStmtCleanups = [];
+    ctx._postStmtCleanups.push(`${I}${baseObject.name} = (${className}){0};`);
+  }
+}
+
 export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[], lines: string[], depth: number) {
     let baseObject = callee.object;
     if (baseObject.kind === 'Call' && baseObject.callee?.kind === 'Member') {
@@ -912,17 +937,43 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
     }
 
     const classSym = baseObject.kind === 'Ident' ? ctx.lookup(baseObject.name) : null;
+    // #385: a move method consumes its receiver by value, so the receiver
+    // must be a whole owned binding. A field or element receiver
+    // (`box.item.m()`, `xs[0].m()`) would move the payload out of a place
+    // its owner still releases — reject up front instead of letting the
+    // blind fallback emit invalid C. Always on for move methods (unlike
+    // _checkMoveOutOfOwner, which skips trivially-copyable classes).
+    if (baseObject.kind === 'Member' || baseObject.kind === 'Index') {
+      let recvType: string | null | undefined = null;
+      if (baseObject.kind === 'Index') {
+        const arrT = ctx.inferType(baseObject.object as never);
+        recvType = typeof arrT === 'string' && arrT.startsWith('Array_') ? arrT.slice(6) : null;
+      } else {
+        recvType = ctx.inferType(baseObject as never);
+      }
+      const recvCls = recvType ? ctx.classes.get(recvType) : null;
+      if (recvCls?._userClass && recvCls._methodNames?.get(prop)?.isMoveMethod) {
+        if (baseObject.kind === 'Index') {
+          throw ctx.errorCode('E009', baseObject);
+        }
+        const segs: string[] = [];
+        let cur: Expression | null | undefined = baseObject;
+        while (cur && cur.kind === 'Member') { segs.unshift(String(cur.prop)); cur = cur.object as Expression | null | undefined; }
+        const root = cur?.kind === 'Ident' ? cur.name : '<expr>';
+        throw ctx.errorCode('E007', baseObject, { field: `${root}.${segs.join('.')}` });
+      }
+    }
     if (classSym?._isHeap) {
       const poolClassName = classSym.ctype!.replace(/ \*$/, '');
       const poolCls = ctx.classes.get(poolClassName);
       if (poolCls) {
         const methodInfo = poolCls._methodNames?.get(prop);
         if (methodInfo?.isMoveMethod) {
-          if (classSym.varKind === 'const') {
-            throw ctx.errorCode('E003', null, { name: baseObject.kind === 'Ident' ? baseObject.name : '?' });
-          }
-          ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo.params), lines, depth);
-          return `${methodInfo.nameMangled}(*${objC}${argsC ? ', ' + argsC : ''})`;
+          // #385: unreachable for source classes — decorators reject a move
+          // method on a "@heap" class at declaration. Kept as a safety net:
+          // a by-value self would free the fields of a struct copy and leave
+          // the heap object dangling.
+          throw ctx.errorCode('E412', callee, { detail: '"move" method on a "@heap" class is not supported' });
         }
         if (methodInfo?.isExplicitMut && classSym.varKind === 'const') {
           throw ctx.errorCode('E013');
@@ -939,11 +990,10 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
       if (poolCls?._isPool) {
         const methodInfo = poolCls._methodNames?.get(prop);
         if (methodInfo?.isMoveMethod) {
-          if (classSym.varKind === 'const') {
-            throw ctx.errorCode('E003', null, { name: baseObject.kind === 'Ident' ? baseObject.name : '?' });
-          }
-          ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo.params), lines, depth);
-          return `${methodInfo.nameMangled}(*${objC}.value${argsC ? ', ' + argsC : ''})`;
+          // #385: an opt_ref_ receiver is a borrowed reference into a pool
+          // slot — consuming it by value would free the fields of a copy
+          // and leave the slot dangling.
+          throw ctx.errorCode('E016', callee, { borrow_type: 'Ref<T>', name: baseObject.kind === 'Ident' ? baseObject.name : '?' });
         }
         if (methodInfo?.isExplicitMut && classSym.varKind === 'const') {
           throw ctx.errorCode('E013');
@@ -959,10 +1009,19 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
       const methodInfo2 = classDef2?._methodNames?.get(prop);
       if (methodInfo2?.isMoveMethod) {
         if (classSym.varKind === 'const') {
-          throw ctx.errorCode('E003', null, { name: baseObject.kind === 'Ident' ? baseObject.name : '?' });
+          // W008 parity with owned args: strict mode downgrades the E003 to
+          // a warning and lets the zero-out below handle the slot.
+          if (ctx._strictRules?.size) {
+            ctx.warnCode('W008', baseObject.kind === 'Ident' ? baseObject : null, { name: baseObject.kind === 'Ident' ? baseObject.name : '?' });
+          } else {
+            throw ctx.errorCode('E003', null, { name: baseObject.kind === 'Ident' ? baseObject.name : '?' });
+          }
         }
-          ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo2.params), lines, depth);
-          return `${methodInfo2.nameMangled}(${objC}${argsC ? ', ' + argsC : ''})`;
+        ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo2.params), lines, depth);
+        // #385: the receiver is an owned value passed by value — mark it
+        // moved (E002 on reuse) and zero the caller's slot.
+        _markMoveMethodReceiver(ctx, baseObject, lines, depth, classSym.ctype!);
+        return `${methodInfo2.nameMangled}(${objC}${argsC ? ', ' + argsC : ''})`;
       }
       if (methodInfo2?.isExplicitMut && classSym.varKind === 'const') {
         throw ctx.errorCode('E013');

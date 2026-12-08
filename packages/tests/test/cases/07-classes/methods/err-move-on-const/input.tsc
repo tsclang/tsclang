@@ -1,6 +1,6 @@
 class Obj {
     x: i32;
-    consume(): Obj {
+    move consume(): Obj {
         return this;
     }
 }

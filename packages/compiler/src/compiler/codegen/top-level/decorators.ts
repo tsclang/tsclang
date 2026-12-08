@@ -517,6 +517,16 @@ export function emitMethod(ctx: CodeGenContext, className: string, m: CodeGenMet
     if (isStatic && m.modifiers?.includes('move')) {
       throw ctx.errorCode('E412', null, { detail: '"static" methods cannot be "move"' });
     }
+    // #385: a constructor creates — it cannot consume its receiver.
+    if (!isStatic && m.name === 'new' && m.modifiers?.includes('move')) {
+      throw ctx.errorCode('E412', null, { detail: 'constructor cannot be "move"' });
+    }
+    // #385: @heap classes own through the pointer itself — a by-value move
+    // method would free the fields of a struct copy and leave the heap
+    // object dangling. Reject at the declaration instead of emitting a UAF.
+    if (!isStatic && m.name !== 'new' && m.modifiers?.includes('move') && ctx.classes.get(className)?._isHeap) {
+      throw ctx.errorCode('E412', null, { detail: '"move" method on a "@heap" class is not supported' });
+    }
 
     // Methods are NOT mangled by param types (class prefix already disambiguates)
     let retType = m.returnTypeOverride ?? (m.returnType ? ctx.resolveType(m.returnType) : 'void');
@@ -534,10 +544,12 @@ export function emitMethod(ctx: CodeGenContext, className: string, m: CodeGenMet
         ctx.warnCode('W009', null, { name: className, method: String(m.name) });
       }
     }
-    // Move-method: returns the class itself by value → self passed by value.
-    // clone() is excluded: it returns the class but BORROWS self — the source
-    // must stay alive and owning after `let b = a.clone()` (#384 A2).
-    const isMoveMethod = !isStatic && m.name !== 'new' && m.name !== 'clone' && retType === className;
+    // Move-method: the `move` modifier is the single source of truth (#385)
+    // — self passed by value, the callee owns and releases it. The old
+    // `retType === className` heuristic (and its clone() exclusion) is gone:
+    // builder-style methods returning their class without `move` borrow self
+    // (`const X *` / `X *` when they mutate).
+    const isMoveMethod = !isStatic && m.name !== 'new' && !!m.modifiers?.includes('move');
 
     // Interface-implements style: method takes (void *_self) for explicit implements
     const isIfaceMethod = !isStatic && m.name !== 'new' && explicitImplements.length > 0;
@@ -616,7 +628,7 @@ export function emitMethod(ctx: CodeGenContext, className: string, m: CodeGenMet
     const cls = ctx.classes.get(className);
     if (cls) {
       if (!cls._methodNames) cls._methodNames = new Map();
-      cls._methodNames.set(m.name as string, { isStatic, nameMangled, isMut: mutatesself, isExplicitMut: isMut, isMoveMethod, isIfaceMethod, params: m.params, ...(throwsCtx ? { _isThrowsFunc: true, _resultType: throwsCtx.resultType, _resultIsVoid: throwsCtx.isVoid, _resultValueType: throwsCtx.origRetType, _resultErrKey: throwsCtx.errKey, _resultErrTypes: throwsCtx.throwsNames } : {}) });
+      cls._methodNames.set(m.name as string, { isStatic, nameMangled, isMut: mutatesself, isExplicitMut: isMut, isMoveMethod, isIfaceMethod, retType, params: m.params, ...(throwsCtx ? { _isThrowsFunc: true, _resultType: throwsCtx.resultType, _resultIsVoid: throwsCtx.isVoid, _resultValueType: throwsCtx.origRetType, _resultErrKey: throwsCtx.errKey, _resultErrTypes: throwsCtx.throwsNames } : {}) });
     }
     ctx.addTop(`static ${retType} ${nameMangled}(${params.join(', ') || 'void'}) {`);
     for (const l of finalLines) ctx.addTop('    ' + l);
