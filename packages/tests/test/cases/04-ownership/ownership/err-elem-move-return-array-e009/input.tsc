@@ -1,0 +1,12 @@
+class Inner {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+}
+function first(xs: Inner[][]): Inner[] {
+    return xs[0];
+}
+function main(): void {
+    let arr2: Inner[][] = [[new Inner("bolt")]];
+    let b = first(arr2);
+    console.log(b.length);
+}

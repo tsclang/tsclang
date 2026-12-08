@@ -1806,7 +1806,10 @@ class Context {
       if (typeof arrT === 'string' && arrT.startsWith('Array_')) {
         const elem = arrT.slice(6);
         const ec = this.classes.get(elem);
-        if (ec?._userClass && ec._classFreeFn) {
+        if ((ec?._userClass && ec._classFreeFn) || (elem.startsWith('Array_') && !elem.endsWith(' *'))) {
+          // #384 A3: nested arrays (xs: Inner[][], xs[0] is Array_Inner) are
+          // owned payloads too — the returning function's scope cleanup
+          // frees the backing store the returned handle points into.
           throw this.errorCode('E009', n);
         }
       }
@@ -1834,6 +1837,13 @@ class Context {
     // copyable — getters returning such fields keep working.
     const fin = this.classes.get(ct);
     if (fin?._userClass && fin._classFreeFn) {
+      throw this.errorCode('E007', n, { field: `${cur.name as string}.${props.join('.')}` });
+    }
+    // #384 A3: an owned array field is the same hazard — the owner's slot
+    // keeps the handle while the receiver believes it owns the payload.
+    // Array structs live in _emittedArrayStructs, not in classes, so the
+    // walk above consumed the field but the class lookup misses it.
+    if (ct.startsWith('Array_') && !ct.endsWith(' *')) {
       throw this.errorCode('E007', n, { field: `${cur.name as string}.${props.join('.')}` });
     }
   }

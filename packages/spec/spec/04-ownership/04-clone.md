@@ -89,6 +89,15 @@ take(arr[0].clone());       // ok — вместо E009 (cannot move out of arra
 
 `let b = this.inner.clone(); take(b);` — то же самое: копия живёт в собственном слоте.
 
+Массив-поля и элементы-массивы (#384 A3) — тот же обход:
+
+```typescript
+take(this.arr.clone());     // ok — вместо E007 для массив-поля: tsc_array_clone_<T>
+return xs[0].clone();       // ok — вместо E009 для элемента-массива (xs: Inner[][])
+```
+
+Гейт действует как обычно: элементы массива должны реализовать `Clone` (`Inner implements Clone`), иначе `E025`. После клона источник жив: `this.arr.length` читается дальше.
+
 ### Spread
 
 Spread = всегда copy для всех типов (см. [08-spread-destructuring.md](../08-collections/08-spread-destructuring.md) — spread/destructuring/merge всегда copy) — независимо от `Clone`.

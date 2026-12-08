@@ -1,0 +1,11 @@
+class Inner {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+}
+function take(a: Inner[]): void {
+    console.log(a.length);
+}
+function main(): void {
+    let arr2: Inner[][] = [[new Inner("bolt")]];
+    take(arr2[0]);
+}

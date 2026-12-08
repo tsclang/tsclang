@@ -1,0 +1,17 @@
+class Inner implements Clone {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+}
+class Box {
+    arr: Inner[];
+    constructor() { this.arr = [new Inner("bolt")]; }
+    extract(): Inner[] {
+        return this.arr.clone();
+    }
+}
+function main(): void {
+    let o = new Box();
+    let b = o.extract();
+    console.log(b.length);
+    console.log(o.arr.length);
+}

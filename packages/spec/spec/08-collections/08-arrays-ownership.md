@@ -33,6 +33,8 @@ heap при объявлении (`_tsc_xmalloc` + `memcpy`), регистрир
 | Паттерн | Семантика | C-вывод |
 |---------|-----------|---------|
 | `foo(a)` (param: `T[]`) | Move binding'а: чтение `a` после вызова — `E002`; payload-cleanup остаётся у caller'а (callee НЕ освобождает параметры-массивы — single free) | `foo(a);` — слот не затирается, cleanup caller'а освобождает на выходе из scope |
+| `foo(o.arr)` — массив-поле как аргумент (#384 A3) | ✅ легально по той же причине: handle-копия, single free у владельца | `take_Array_Inner(o.arr);` — без zero-out, без `_movedFields` |
+| `foo(arr2[0])` — элемент-массив как аргумент (`arr2: Inner[][]`, #384 A3) | ✅ легально: элемент — handle-копия `Array_Inner`, callee её не освобождает | — |
 
 ```typescript
 function sum(arr: number[]): number { ... }
@@ -90,6 +92,21 @@ const val = arr[0];  // ✅ copy (i32 — примитив)
 ```typescript
 const s = arr[0];  // ✅ ARC Copy (string → String struct in C)
 ```
+
+`arr[i]` для **вложенных массивов** (`xs: Inner[][]` — элемент `Array_Inner`, owned payload) — как owned-класс: move по индексу запрещён (#384 A3). Исключение «тривиально копируем» не действует — `Array_Y`-элемент всегда владеет backing store:
+
+```typescript
+let arr2: Inner[][] = [[new Inner("bolt")]];
+const b = arr2[0];                                  // ❌ E009: cannot move out of array by index
+function first(xs: Inner[][]): Inner[] { return xs[0]; }   // ❌ E009 — return-позиция
+const b = arr2[0].clone();                          // ✅ deep copy (элементы реализуют Clone)
+```
+
+Возврат `xs[0]` звучал бы как «callee отдал payload, но его scope-cleanup всё равно освободит backing store» — возвращённый handle указывал бы в освобождённую память; поэтому return-позиция для элемента-массива — `E009` (зеркало правила `return this.arr` → `E007` для массив-полей, см. [07-classes-ownership.md](../07-classes/07-classes-ownership.md)).
+
+`Array<Ref<T>>`-элементы — исключение: элемент является заимствованием (`ref_`-указатель как значение), копия по индексу легальна.
+
+Массив-поля (`o.arr: Inner[]`) в move-позициях следуют правилам полей классов: `let b = o.arr` при `let`-владельце — move + `memset(&o.arr, 0, sizeof(Array_Inner))`; `return this.arr` / `let b = param.arr` — `E007`; чтение после move — `E006` (#384 A3, детали — [07-classes-ownership.md](../07-classes/07-classes-ownership.md)).
 
 ### Массивы строк
 

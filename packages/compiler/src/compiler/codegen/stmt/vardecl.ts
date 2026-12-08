@@ -87,6 +87,68 @@ function tryArrayMoveDecl(
   }
   return true;
 }
+
+// #384 A3: an Array_ field C-type is an owned slot (Array structs live in
+// _emittedArrayStructs, not ctx.classes — classes.has() misses them).
+export function _isOwnedArrayCType(ct: string | null | undefined): boolean {
+  return !!ct && ct.startsWith('Array_') && !ct.endsWith(' *');
+}
+
+// #384 A3: `let b = o.arr` — moving an owned array FIELD out of its owner.
+// Borrow-checks mirror the class-field Member branch of the generic let
+// path: const owner rejected (W008 under strict rules when the slot is C-
+// zeroable), Ref<T> param rejected (E004), and owners with no zeroable slot
+// (`this`, value params) rejected outright (E007 — the owner's cleanup
+// would race the receiver). Returns the marking info when the move may
+// proceed (owner is a plain `let` local / const under strict W008); null
+// when init is not an owned-array-field move.
+export function _guardArrayFieldMoveOut(
+  ctx: CodeGenContext, node: VarDecl, init: Expression,
+): { objSym: NonNullable<ReturnType<CodeGenContext['lookup']>>; prop: string; fieldCType: string } | null {
+  if (init.kind !== 'Member' || init.object.kind !== 'Ident') return null;
+  const objSym = ctx.lookup(init.object.name);
+  const objDef = objSym?.ctype ? ctx.classes.get(objSym.ctype) : null;
+  const fDef = objDef?.fields?.find((f) => f.name === init.prop);
+  if (!fDef || !objSym) return null;
+  const fieldCType = ctx.resolveType(fDef.typeAnn);
+  if (!_isOwnedArrayCType(fieldCType)) return null;
+  if (objSym.varKind === 'const') {
+    if (ctx._strictRules?.size && _moveZeroableC(ctx, objSym.ctype ?? '')) {
+      ctx.warnCode('W008', null, { name: `${init.object.name}.${init.prop}` });
+    } else {
+      throw ctx.errorCode('E003');
+    }
+  }
+  if (objSym.isRefParam) {
+    throw ctx.errorCode('E004');
+  }
+  const ownerZeroable = objSym.varKind === 'let'
+    || (objSym.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, objSym.ctype ?? ''));
+  if (!ownerZeroable) {
+    throw ctx.errorCode('E007', init, { field: `${init.object.name}.${init.prop}` });
+  }
+  return { objSym, prop: init.prop, fieldCType };
+}
+
+// #384 A3: post-emit half of the array-field move — zero the owner's slot
+// (a zeroed Array_ {NULL,0,0} is skipped by every free guard) and record
+// the moved field so later reads get E006. No cleanup transfer: the field
+// payload's heap-ness is not statically known until #386 (field-bound
+// literals are stack-backed today), so the receiver stays cleanup-free —
+// a leak, never a double free.
+export function _markArrayFieldMoved(
+  ctx: CodeGenContext, p: (s: string) => void, node: VarDecl, init: Expression & { kind: 'Member'; object: { kind: 'Ident'; name: string }; prop: string },
+  info: { objSym: NonNullable<ReturnType<CodeGenContext['lookup']>>; prop: string; fieldCType: string },
+): void {
+  const { objSym, prop, fieldCType } = info;
+  if (!objSym._movedFields) objSym._movedFields = [];
+  objSym._movedFields.push(prop);
+  objSym._movedFieldLine = objSym._movedFieldLine ?? {};
+  objSym._movedFieldLine[prop] = node.line;
+  objSym._movedFieldSourceNode = objSym._movedFieldSourceNode ?? {};
+  objSym._movedFieldSourceNode[prop] = init;
+  p(`memset(&${init.object.name}.${prop}, 0, sizeof(${fieldCType}));`);
+}
 export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[], depth: number) {
     ctx._currentNode = node;
     const I = ' '.repeat(ctx.indent * depth);
@@ -1192,6 +1254,19 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
               p(`${qualifier}${arrName} ${name} = {.data = ${litVar}, .length = ${elems.length}, .capacity = ${elems.length}};`);
             }
           } else {
+            // #384 A3: same nested-element E009 as the unannotated path —
+            // `let b: Inner[] = arr2[0]` never reaches the late chain.
+            if (init.kind === 'Index') {
+              const _arrT = ctx.inferType(init.object);
+              if (_arrT?.startsWith('Array_')) {
+                const _elem = _arrT.slice(6);
+                if (!PRIMITIVE_IDENTS.has(_elem) && _elem !== 'string' && !_elem.startsWith('ref_')) {
+                  throw ctx.errorCode('E009', init);
+                }
+              }
+            }
+            // #384 A3: array-field move-out guard before emission.
+            const _afGuard = _guardArrayFieldMoveOut(ctx, node, init);
             if (init.kind === 'Ident' && tryArrayMoveDecl(ctx, node, lines, depth, name, arrName, init, varKind)) return;
             ctx._expectedType = arrName;
             ctx._newArrayElemHint = et;
@@ -1202,6 +1277,9 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
               p(`${name} = ${initC};`);
             } else {
               p(`${qualifier}${arrName} ${name} = ${initC};`);
+            }
+            if (_afGuard) {
+              _markArrayFieldMoved(ctx, p, node, init as Expression & { kind: 'Member'; object: { kind: 'Ident'; name: string }; prop: string }, _afGuard);
             }
             // Register cleanup if heap-allocated (new Array or method returning new array)
             if (HEAP_ARRAY_KEYWORDS.some((k: string) => initC.includes(k))) {
@@ -1235,6 +1313,24 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           const elemIdent = ctype.slice(6); // Array_i32 С‚Р–Рў i32
           const etC2 = ctx._arrIdentToCType(elemIdent);
           ctx._ensureArrayStruct(ctype, etC2);
+          // #384 A3: `let b = arr2[0]` (nested owned array) never reaches
+          // the generic late chain — this interceptor returns first. Same
+          // E009 rule as the late Index branch: only primitive/string
+          // elements may be copied out by index.
+          if (init.kind === 'Index') {
+            const _arrT = ctx.inferType(init.object);
+            if (_arrT?.startsWith('Array_')) {
+              const _elem = _arrT.slice(6);
+              // ref_X elements are borrows (Ref<T> values) — copying one
+              // out by index is fine, unlike owned nested arrays.
+              if (!PRIMITIVE_IDENTS.has(_elem) && _elem !== 'string' && !_elem.startsWith('ref_')) {
+                throw ctx.errorCode('E009', init);
+              }
+            }
+          }
+          // #384 A3: `let b = o.arr` — array-field move-out guard (E003/
+          // E004/E007 for non-zeroable owners) before any emission.
+          const _afGuard = _guardArrayFieldMoveOut(ctx, node, init);
           if (tryArrayMoveDecl(ctx, node, lines, depth, name, ctype, init, varKind)) return;
           const initC = ctx.exprToC(init, lines, depth);
           const isHeap = HEAP_ARRAY_KEYWORDS.some((k: string) => initC.includes(k));
@@ -1246,6 +1342,9 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           } else {
             const effQual2 = suppressConst2 ? '' : qualifier;
             p(`${ctx.varDecl(effQual2, ctype, name)} = ${initC};`);
+          }
+          if (_afGuard) {
+            _markArrayFieldMoved(ctx, p, node, init as Expression & { kind: 'Member'; object: { kind: 'Ident'; name: string }; prop: string }, _afGuard);
           }
           ctx.define(name, { ctype, elemType: elemIdent, arrElemCType: etC2, isArray: true, varKind });
           if (ctx._lastHalRead) { p(`(void)${name};`); ctx._lastHalRead = null; }
@@ -1858,7 +1957,11 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                 const _objSymPre = ctx.lookup(init.object.name);
                 const _objDefPre = _objSymPre?.ctype ? ctx.classes.get(_objSymPre.ctype) : null;
                 const _fDefPre = _objDefPre?.fields?.find((f) => f.name === init.prop);
-                if (_fDefPre && ctx.classes.has(ctx.resolveType(_fDefPre.typeAnn))) {
+                // #384 A3: array fields are owned slots too — Array structs
+                // live in _emittedArrayStructs, not ctx.classes, so the
+                // classes.has() gate below misses them without this.
+                const _fIsArr = _isOwnedArrayCType(_fDefPre ? ctx.resolveType(_fDefPre.typeAnn) : null);
+                if (_fDefPre && (ctx.classes.has(ctx.resolveType(_fDefPre.typeAnn)) || _fIsArr)) {
                   if (_objSymPre?.varKind === 'const') {
                     if (ctx._strictRules?.size && _moveZeroableC(ctx, _objSymPre.ctype ?? '')) {
                       ctx.warnCode('W008', null, { name: `${init.object.name}.${init.prop}` });
@@ -1874,13 +1977,13 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                   // the marking block below). `this` and value params have
                   // no zeroable slot — reject instead of emitting a double
                   // release. Only user-class fields WITH a free function
-                  // (trivially copyable classes are harmless); Array fields
-                  // keep their current behavior.
+                  // (trivially copyable classes are harmless) and, since
+                  // #384 A3, owned array fields.
                   const _fCTPre = ctx.resolveType(_fDefPre.typeAnn);
                   const _fClsPre = ctx.classes.get(_fCTPre);
                   const _ownerZeroable = _objSymPre?.varKind === 'let'
                     || (_objSymPre?.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, _objSymPre.ctype ?? ''));
-                  if (_fClsPre?._userClass && _fClsPre._classFreeFn && !_ownerZeroable) {
+                  if (((_fClsPre?._userClass && _fClsPre._classFreeFn) || _fIsArr) && !_ownerZeroable) {
                     throw ctx.errorCode('E007', init, { field: `${init.object.name}.${init.prop}` });
                   }
                 }
@@ -1976,7 +2079,9 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                 const objSym = ctx.lookup(init.object.name);
                 const objDef = objSym?.ctype ? ctx.classes.get(objSym.ctype) : null;
                 const fieldType = objDef?.fields?.find((f) => f.name === init.prop);
-                if (fieldType && ctx.classes.has(ctx.resolveType(fieldType.typeAnn)) && objSym) {
+                // #384 A3: Array_ fields must reach this block too — they
+                // live in _emittedArrayStructs, not ctx.classes.
+                if (fieldType && (ctx.classes.has(ctx.resolveType(fieldType.typeAnn)) || _isOwnedArrayCType(ctx.resolveType(fieldType.typeAnn))) && objSym) {
                   if (!objSym._movedFields) objSym._movedFields = [];
                   objSym._movedFields.push(init.prop);
                   objSym._movedFieldLine = objSym._movedFieldLine ?? {};
