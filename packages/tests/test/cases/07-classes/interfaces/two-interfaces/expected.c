@@ -34,7 +34,7 @@ static const Named_vtable _Person_Named_vtable = {
 int main(void) {
     TSC_INIT();
     Person p = {0};
-    { String _tsc_tmp = STR_LIT("Alice"); tsc_string_retain(_tsc_tmp); tsc_string_release(p.name); p.name = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("Alice"); tsc_string_release(p.name); p.name = _tsc_tmp; }
     p.age = 30;
     Named _n_p = { .self = &p, .vtable = &_Person_Named_vtable };
     greet_Named(_n_p);

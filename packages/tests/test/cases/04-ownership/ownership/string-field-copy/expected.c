@@ -10,7 +10,7 @@ static void Holder_free(Holder *self) {
 int main(void) {
     TSC_INIT();
     Holder h = {0};
-    { String _tsc_tmp = STR_LIT("test"); tsc_string_retain(_tsc_tmp); tsc_string_release(h.data); h.data = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("test"); tsc_string_release(h.data); h.data = _tsc_tmp; }
     tsc_string_retain(h.data);
     String d = h.data;
     tsc_out_string(h.data);

@@ -12,16 +12,37 @@
 |---------|-----------|---------|
 | `let b = a` | ARC Copy (retain + cleanup release) | `tsc_string_retain(a); String b = a;` + cleanup: `tsc_string_release(b);` |
 | `const b = a` | ARC Copy (retain + cleanup release) | `tsc_string_retain(a); const String b = a;` + cleanup: `tsc_string_release(b);` |
-| `b = a` (reassign) | ARC Copy | `tsc_string_retain(a); tsc_string_release(b); b = a;` (cleanup release уже зарегистрирован) |
+| `b = a` (reassign, заём RHS) | ARC Copy | `String _t = a; tsc_string_retain(_t); tsc_string_release(b); b = _t;` (cleanup release уже зарегистрирован) |
+| `b = concat(...)` / `b = f()` (reassign, свежий RHS) | Ownership transfer | `String _t = tsc_string_concat(...); tsc_string_release(b); b = _t;` — без retain: RHS уже владеет единственной ссылкой |
+
+**Классификация RHS** (#396): `Ident` / `Member` / `Index` — заём (retain обязателен: оба владельца держат по своей ссылке). Всё остальное (литерал, `concat`, результат вызова) — свежий rvalue с refcount=1, temp уже им владеет, retain утечёт (rc 1→2, единственный release при drop оставит rc=1 навсегда). Тернарник классифицируется по веткам — см. ниже.
 
 ### В полях объекта / элементах массива (Member / Index)
 
 | Паттерн | Семантика | C-вывод |
 |---------|-----------|---------|
-| `obj.name = a` | Safe temp: retain new → release old → assign | `String _t = a; tsc_string_retain(_t); tsc_string_release(obj->name); obj->name = _t;` |
-| `arr[i] = a` | Safe temp (аналогично) | retain new → release old → assign |
+| `obj.name = a` (заём RHS) | Safe temp: retain new → release old → assign | `String _t = a; tsc_string_retain(_t); tsc_string_release(obj->name); obj->name = _t;` |
+| `arr[i] = a` (заём RHS) | Safe temp (аналогично) | retain new → release old → assign (через `String *_p = &(arr.data[i])`) |
+| `obj.name = concat(a, b)` (свежий RHS) | Ownership transfer | `String _t = tsc_string_concat(a, b); tsc_string_release(obj->name); obj->name = _t;` — без retain (#396) |
 
-Safe temp pattern предотвращает use-after-free при `obj.name = obj.name` (self-assignment) и при `obj.name = concat(a, b)` (old value может быть аргументом concat).
+Safe temp pattern предотвращает use-after-free при `obj.name = obj.name` (self-assignment) и при `obj.name = concat(a, b)` (old value может быть аргументом concat). Для свежего RHS retain не нужен — он не читает старое значение слота.
+
+### Тернарник в RHS (`c ? A : B`)
+
+Ветки классифицируются независимо (#396):
+
+- **обе ветки — заёмы** → заём: один retain после temp, как для обычного заёма;
+- **обе ветки свежие** → свежий RHS: без retain;
+- **смешанные** (`c ? "a" + s : s2`) → одна статическая retain-решение невозможна: «fresh» сломал бы ветку-заём (слот делил бы чужую ссылку), «borrow» утекал бы свежую ветку. Компилятор **реифицирует ветки**:
+
+```c
+{ String _tsc_tmp;
+  if (c) { _tsc_tmp = tsc_string_concat(STR_LIT("a"), s); }        /* fresh: как есть */
+  else   { _tsc_tmp = s2; tsc_string_retain(_tsc_tmp); }            /* заём: своя ссылка */
+  tsc_string_release(slot); slot = _tsc_tmp; }
+```
+
+Слот получает owned-значение на каждом пути. Для слотов класса-типа (payload-retain) смешанный тернарник пока консервативно считается заёмом.
 
 ### Ref\<string\> / Mut\<string\>
 
@@ -63,7 +84,7 @@ Safe temp pattern предотвращает use-after-free при `obj.name = o
 |--------|---------------|
 | Выход из блока `{}` | `tsc_string_release(b)` в cleanup. Если refcount → 0: `free(data)` + `free(_refcount)`, иначе просто decrement |
 | Выход из функции | То же — cleanup release для всех локальных строк |
-| Reassign (`b = newValue`) | Safe temp: retain new → release old → assign. Старое значение освобождается **сразу** |
+| Reassign (`b = newValue`) | Safe temp: retain new (только заём RHS) → release old → assign. Старое значение освобождается **сразу** |
 | `b += "suffix"` | Eval concat → `tsc_string_release(b)` → assign. Старая строка освобождается |
 | Конец `main()` | Cleanup release для всех строк через `_mainCleanup` |
 | Класс с string-полями | Автогенерированный `ClassName_free()` — release каждого string-поля |
@@ -76,17 +97,20 @@ Safe temp pattern предотвращает use-after-free при `obj.name = o
 Safe temp при reassign в полях/массивах:
 
 ```typescript
-obj.name = concat(a, b);
+obj.name = concat(a, b);   // свежий RHS
+obj.name = other.name;     // заём RHS
 ```
 
 ```c
-String _t = tsc_string_concat(a, b);   // eval new
-tsc_string_retain(_t);                 // retain new
-tsc_string_release(obj->name);         // release old
-obj->name = _t;                         // assign
+{ String _t = tsc_string_concat(a, b);   // eval new, fresh — без retain (#396)
+  tsc_string_release(obj->name);         // release old
+  obj->name = _t; }                      // assign
+{ String _t = other->name; tsc_string_retain(_t);   // заём — своя ссылка
+  tsc_string_release(obj->name);
+  obj->name = _t; }
 ```
 
-Порядок критичен: **retain new → release old → assign**. Если бы сначала release old, а old и new — одна и та же строка (self-assignment), получили бы use-after-free.
+Порядок критичен: **retain new → release old → assign**. Если бы сначала release old, а old и new — одна и та же строка (self-assignment), получили бы use-after-free. Для свежего RHS retain не нужен: temp — единственный владелец, повторный retain утёк бы (#396).
 
 ### Поведение внутри функций
 

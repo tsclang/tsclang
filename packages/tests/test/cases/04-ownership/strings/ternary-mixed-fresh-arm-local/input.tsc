@@ -1,0 +1,9 @@
+function use(c: boolean): void {
+    let s = "bo" + "rr";
+    let t = "st";
+    t = c ? "a" + "b" : s;
+    console.log(t);
+}
+use(true);
+use(false);
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

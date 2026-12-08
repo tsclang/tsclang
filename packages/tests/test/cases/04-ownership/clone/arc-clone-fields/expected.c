@@ -25,7 +25,7 @@ static void Outer_free(Outer *self) {
 int main(void) {
     TSC_INIT();
     Outer *a = tsc_arc_alloc(sizeof(Outer));
-    { String _tsc_tmp = STR_LIT("deep"); tsc_string_retain(_tsc_tmp); tsc_string_release(a->tag); a->tag = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("deep"); tsc_string_release(a->tag); a->tag = _tsc_tmp; }
     a->inner.x = 10;
     Outer *b = Outer_clone(a);
     b->v = 99;

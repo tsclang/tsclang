@@ -10,7 +10,7 @@ static void Item_free(Item *self) {
 int main(void) {
     TSC_INIT();
     Item a = {0};
-    { String _tsc_tmp = STR_LIT("hello"); tsc_string_retain(_tsc_tmp); tsc_string_release(a.label); a.label = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("hello"); tsc_string_release(a.label); a.label = _tsc_tmp; }
     tsc_string_retain(a.label);
     Item b = {.label = a.label};
     memset(&a, 0, sizeof(Item));

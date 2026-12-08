@@ -10,7 +10,7 @@ static void Node_free(Node *self) {
 int main(void) {
     TSC_INIT();
     Node *n = tsc_arc_alloc(sizeof(Node));
-    { String _tsc_tmp = STR_LIT("test"); tsc_string_retain(_tsc_tmp); tsc_string_release(n->name); n->name = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("test"); tsc_string_release(n->name); n->name = _tsc_tmp; }
     Node *w = tsc_weak_create(n);
     Node *strong = tsc_weak_upgrade(w);
     if (strong != NULL) {

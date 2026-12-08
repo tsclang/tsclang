@@ -12,8 +12,8 @@ static void Names_free(Names *self) {
 int main(void) {
     TSC_INIT();
     Names n = {0};
-    { String _tsc_tmp = STR_LIT("Alice"); tsc_string_retain(_tsc_tmp); tsc_string_release(n.first); n.first = _tsc_tmp; }
-    { String _tsc_tmp = STR_LIT("Smith"); tsc_string_retain(_tsc_tmp); tsc_string_release(n.last); n.last = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("Alice"); tsc_string_release(n.first); n.first = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("Smith"); tsc_string_release(n.last); n.last = _tsc_tmp; }
     {
         String *_vals_0_data[] = {&n.first, &n.last};
         Array_ref_string _vals_0 = {.data = _vals_0_data, .length = 2, .capacity = 2};

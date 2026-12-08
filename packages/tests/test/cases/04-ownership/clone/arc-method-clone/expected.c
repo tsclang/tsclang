@@ -20,7 +20,7 @@ int main(void) {
     TSC_INIT();
     Counter *a = tsc_arc_alloc(sizeof(Counter));
     a->v = 5;
-    { String _tsc_tmp = STR_LIT("bolt"); tsc_string_retain(_tsc_tmp); tsc_string_release(a->tag); a->tag = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("bolt"); tsc_string_release(a->tag); a->tag = _tsc_tmp; }
     Counter *b = Counter_clone(a);
     b->v = 99;
     tsc_out_i32(a->v);

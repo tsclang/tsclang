@@ -1,0 +1,10 @@
+class Bag { name: string; value: i32; }
+function use(): void {
+    let a = new Arc<Bag>();
+    a.name = "hello" + "!";
+    a.value = 42;
+    console.log(a.name);
+    console.log(a.value);
+}
+use();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

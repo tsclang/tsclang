@@ -15,13 +15,13 @@ static void Node_free(Node *self) {
 
 void _tsc_main(void) {
     Node root = {0};
-    { String _tsc_tmp = STR_LIT("root"); tsc_string_retain(_tsc_tmp); tsc_string_release(root.tag); root.tag = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("root"); tsc_string_release(root.tag); root.tag = _tsc_tmp; }
     Node kid = {0};
-    { String _tsc_tmp = STR_LIT("kid"); tsc_string_retain(_tsc_tmp); tsc_string_release(kid.tag); kid.tag = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("kid"); tsc_string_release(kid.tag); kid.tag = _tsc_tmp; }
     tsc_array_push_Node(&root.kids, kid);
     kid = (Node){0};
     Node grand = {0};
-    { String _tsc_tmp = STR_LIT("grand"); tsc_string_retain(_tsc_tmp); tsc_string_release(grand.tag); grand.tag = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("grand"); tsc_string_release(grand.tag); grand.tag = _tsc_tmp; }
     tsc_array_push_Node(&root.kids.data[0].kids, grand);
     grand = (Node){0};
     tsc_out_string(root.kids.data[0].tag);

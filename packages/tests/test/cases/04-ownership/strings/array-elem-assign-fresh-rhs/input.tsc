@@ -1,0 +1,8 @@
+function use(): void {
+    let arr = new Array<string>();
+    arr.push("x");
+    arr[0] = "a" + "b";
+    console.log(arr[0]);
+}
+use();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

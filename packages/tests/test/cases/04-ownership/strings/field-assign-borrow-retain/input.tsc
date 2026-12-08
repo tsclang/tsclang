@@ -1,0 +1,10 @@
+class Tag { name: string; constructor(n: string) { this.name = n; } }
+function use(): void {
+    let t1 = new Tag("one" + "!");
+    let t2 = new Tag("two" + "!");
+    t2.name = t1.name;
+    console.log(t1.name);
+    console.log(t2.name);
+}
+use();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

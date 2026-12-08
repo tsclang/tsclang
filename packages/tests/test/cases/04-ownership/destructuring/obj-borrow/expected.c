@@ -10,7 +10,7 @@ static void User_free(User *self) {
 int main(void) {
     TSC_INIT();
     User user = {0};
-    { String _tsc_tmp = STR_LIT("Alice"); tsc_string_retain(_tsc_tmp); tsc_string_release(user.name); user.name = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("Alice"); tsc_string_release(user.name); user.name = _tsc_tmp; }
     user.age = 30;
     const String *name = &user.name;
     const int32_t *age = &user.age;

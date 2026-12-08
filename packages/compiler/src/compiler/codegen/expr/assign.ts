@@ -155,6 +155,45 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
     } else {
       l = ctx.exprToC(node.left, lines, depth);
     }
+    // #396: mixed-arm ternary into a String-owned slot (`s = c ? "a"+x : s2`).
+    // One static retain decision cannot be sound for both arms — classifying
+    // the whole ternary as fresh breaks the borrow arm (the slot would share
+    // the source's ref), as borrow leaks the fresh arm (rc 1→2, one release
+    // at drop). Reify each arm instead: the borrow arm retains into the temp,
+    // the fresh arm moves in as-is, so the slot takes an owned value on every
+    // path. Runs before the generic RHS emit so the ternary arms are never
+    // generated twice.
+    if (node.op === '=' && node.right?.kind === 'Ternary'
+        && (node.left.kind === 'Ident' || node.left.kind === 'Member' || node.left.kind === 'Index')) {
+      const _mxLeftT = node.left.kind === 'Ident' && ctx._narrowedVars?.has(node.left.name)
+        ? (ctx.lookup(node.left.name)?.ctype ?? 'int32_t')
+        : ctx.inferType(node.left);
+      if (_mxLeftT === 'String') {
+        const t3 = node.right;
+        const yesBorrow = ctx._rhsIsBorrow(t3.yes);
+        const noBorrow = ctx._rhsIsBorrow(t3.no);
+        if (yesBorrow !== noBorrow) {
+          const condC = ctx.exprToC(t3.cond, lines, depth);
+          const yesC = ctx.exprToC(t3.yes, lines, depth);
+          const noC = ctx.exprToC(t3.no, lines, depth);
+          const I = ' '.repeat(ctx.indent * depth);
+          const I2 = I + '  ';
+          if (node.left.kind === 'Index') {
+            const ptr = `_tsc_ptr_${ctx.tempCount++}`;
+            lines.push(`${I}{ String *${ptr} = &(${l}); String _tsc_tmp;`);
+            lines.push(`${I2}if (${condC}) { _tsc_tmp = ${yesC};${yesBorrow ? ' tsc_string_retain(_tsc_tmp);' : ''} }`);
+            lines.push(`${I2}else { _tsc_tmp = ${noC};${noBorrow ? ' tsc_string_retain(_tsc_tmp);' : ''} }`);
+            lines.push(`${I2}tsc_string_release(*${ptr}); *${ptr} = _tsc_tmp; }`);
+          } else {
+            lines.push(`${I}{ String _tsc_tmp;`);
+            lines.push(`${I2}if (${condC}) { _tsc_tmp = ${yesC};${yesBorrow ? ' tsc_string_retain(_tsc_tmp);' : ''} }`);
+            lines.push(`${I2}else { _tsc_tmp = ${noC};${noBorrow ? ' tsc_string_retain(_tsc_tmp);' : ''} }`);
+            lines.push(`${I2}tsc_string_release(${l}); ${l} = _tsc_tmp; }`);
+          }
+          return null;
+        }
+      }
+    }
     // Type-directed literal emit: float field = 1.0 → 1.0f
     let r;
     if (node.right?.kind === 'Literal' && node.right.litType === 'number' && node.op === '=') {
@@ -404,8 +443,7 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
       if (ctx._topLevelVarNames?.has(node.left.name) && ctx._isHeapStringInit(node.right)) {
         ctx._warnTransientStringStore(node.right, node.left.name);
       }
-      const rhsIsBorrow = node.right?.kind === 'Ident' || node.right?.kind === 'Member'
-        || node.right?.kind === 'Index' || node.right?.kind === 'Ternary';
+      const rhsIsBorrow = ctx._rhsIsBorrow(node.right);
       if (rhsIsBorrow && node.right?.kind === 'Ident' && node.right.name === node.left.name) {
         return null; // self-assign no-op
       }
@@ -424,12 +462,18 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
         else ctx._warnTransientStringStore(node.right, node.left.object?.kind === 'Ident' ? node.left.object.name : 'array');
       }
       if (l === r) return null;
+      // #396: same contract as the local-variable `=` above — a borrowed RHS
+      // (Ident/Member/Index) is retained so the field/element owns its own
+      // ref; a fresh RHS (literal/concat/call result) is already owned by
+      // the temp and an unconditional retain here leaked it (rc 1→2, one
+      // release at drop left rc=1 forever).
+      const rhsIsBorrow = ctx._rhsIsBorrow(node.right);
       const I = ' '.repeat(ctx.indent * depth);
       if (node.left.kind === 'Index') {
         const ptr = `_tsc_ptr_${ctx.tempCount++}`;
-        lines.push(`${I}{ String *${ptr} = &(${l}); String _tsc_tmp = ${r}; tsc_string_retain(_tsc_tmp); tsc_string_release(*${ptr}); *${ptr} = _tsc_tmp; }`);
+        lines.push(`${I}{ String *${ptr} = &(${l}); String _tsc_tmp = ${r}; ${rhsIsBorrow ? 'tsc_string_retain(_tsc_tmp); ' : ''}tsc_string_release(*${ptr}); *${ptr} = _tsc_tmp; }`);
       } else {
-        lines.push(`${I}{ String _tsc_tmp = ${r}; tsc_string_retain(_tsc_tmp); tsc_string_release(${l}); ${l} = _tsc_tmp; }`);
+        lines.push(`${I}{ String _tsc_tmp = ${r}; ${rhsIsBorrow ? 'tsc_string_retain(_tsc_tmp); ' : ''}tsc_string_release(${l}); ${l} = _tsc_tmp; }`);
       }
       return null;
     }
@@ -441,8 +485,7 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
     if (node.op === '=' && node.left.kind === 'Member' && ctx.classes.has(leftType)) {
       const retains = ctx._classRetainCalls(leftType, '_tsc_tmp');
       if (retains.length > 0 && l !== r) {
-        const rhsIsBorrow = node.right?.kind === 'Ident' || node.right?.kind === 'Member'
-          || node.right?.kind === 'Index' || node.right?.kind === 'Ternary';
+        const rhsIsBorrow = ctx._rhsIsBorrow(node.right);
         const freeFn = ctx.classes.get(leftType)!._classFreeFn!;
         const I = ' '.repeat(ctx.indent * depth);
         lines.push(`${I}{ ${leftType} _tsc_tmp = ${r}; ${rhsIsBorrow ? retains.join(' ') + ' ' : ''}${freeFn}(&${l}); ${l} = _tsc_tmp; }`);
@@ -694,8 +737,7 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
     if (node.op === '=' && node.left.kind === 'Index' && ctx.classes.has(leftType)) {
       const retains = ctx._classRetainCalls(leftType, '_tsc_tmp');
       if (retains.length > 0 && l !== r) {
-        const rhsIsBorrow = node.right?.kind === 'Ident' || node.right?.kind === 'Member'
-          || node.right?.kind === 'Index' || node.right?.kind === 'Ternary';
+        const rhsIsBorrow = ctx._rhsIsBorrow(node.right);
         const freeFn = ctx.classes.get(leftType)!._classFreeFn!;
         const I = ' '.repeat(ctx.indent * depth);
         lines.push(`${I}{ ${leftType} _tsc_tmp = ${r}; ${rhsIsBorrow ? retains.join(' ') + ' ' : ''}${freeFn}(&(${l})); ${l} = _tsc_tmp; }`);

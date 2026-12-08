@@ -10,7 +10,7 @@ static void Owner_free(Owner *self) {
 int main(void) {
     TSC_INIT();
     Owner o = {0};
-    { String _tsc_tmp = STR_LIT("Alice"); tsc_string_retain(_tsc_tmp); tsc_string_release(o.name); o.name = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("Alice"); tsc_string_release(o.name); o.name = _tsc_tmp; }
     tsc_string_retain(o.name);
     String n = o.name;
     tsc_out_string(n);

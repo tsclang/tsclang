@@ -111,4 +111,18 @@ export function _isHeapStringInit(ctx: CodeGenContext, node: Expression | null) 
     return false;
 }
 
+  // #396: shared RHS borrow classification for owned slots (String and
+  // class payloads). Ident/Member/Index read another slot's value → borrow
+  // (the assign must retain so both owners hold their own ref); anything
+  // else (literal, concat, call result) is a fresh rvalue the temp already
+  // owns. Ternary recurses per arm: any borrowed arm keeps the whole
+  // expression conservative-borrow — String slots with mixed arms are
+  // reified per-arm in assign.ts before this predicate is consulted.
+export function _rhsIsBorrow(_ctx: CodeGenContext, node: Expression | null | undefined): boolean {
+    if (!node) return false;
+    if (node.kind === 'Ident' || node.kind === 'Member' || node.kind === 'Index') return true;
+    if (node.kind === 'Ternary') return _rhsIsBorrow(_ctx, node.yes) || _rhsIsBorrow(_ctx, node.no);
+    return false;
+}
+
   // Expand a TemplateLit node into a C expression (concat or format)

@@ -2470,6 +2470,7 @@ class Context {
   arrayLitToC(node: ArrayLit, _elemType: string, lines: string[], depth: number) { return miscFns.arrayLitToC(this, node, _elemType, lines, depth); }
   arrayLitSize(node: ArrayLit) { return miscFns.arrayLitSize(this, node); }
   _isHeapStringInit(node: Expression | null) { return miscFns._isHeapStringInit(this, node); }
+  _rhsIsBorrow(node: Expression | null | undefined): boolean { return miscFns._rhsIsBorrow(this, node); }
   _templateToC(node: TemplateLit, lines: string[], depth: number) { return miscFns._templateToC(this, node, lines, depth); }
   _findFreeVars(body: Expression | Block | null, paramNames: string[], selfName: string | null) { return miscFns._findFreeVars(this, body, paramNames, selfName); }
   hoistClosure(arrowNode: Arrow | FuncExpr, varName: string | null) { return miscFns.hoistClosure(this, arrowNode, varName); }

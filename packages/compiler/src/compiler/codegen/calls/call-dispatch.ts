@@ -118,7 +118,7 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
         // and moves in without a retain.
         const msgArg = args[0];
         const msgC = msgArg ? ctx.exprToC(msgArg.expr, lines, depth) : 'STR_LIT("")';
-        const rhsIsBorrow = !!msgArg && ['Ident', 'Member', 'Index', 'Ternary'].includes(msgArg.expr?.kind ?? '');
+        const rhsIsBorrow = ctx._rhsIsBorrow(msgArg?.expr);
         if (rhsIsBorrow) {
           return `(self._base.message = ${msgC}, tsc_string_retain(self._base.message))`;
         }

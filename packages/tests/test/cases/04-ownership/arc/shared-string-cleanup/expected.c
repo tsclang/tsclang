@@ -10,7 +10,7 @@ static void Item_free(Item *self) {
 int main(void) {
     TSC_INIT();
     Item *item = tsc_arc_alloc(sizeof(Item));
-    { String _tsc_tmp = STR_LIT("hello"); tsc_string_retain(_tsc_tmp); tsc_string_release(item->label); item->label = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("hello"); tsc_string_release(item->label); item->label = _tsc_tmp; }
     item->value = 42;
     tsc_out_string(item->label);
     tsc_out_ch('\n');

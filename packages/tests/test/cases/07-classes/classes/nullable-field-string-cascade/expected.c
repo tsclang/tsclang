@@ -12,12 +12,12 @@ static void Item_free(Item *self) {
 
 void work(void) {
     Item a = { .name = STR_LIT("i"), .next = NULL };
-    { String _tsc_tmp = STR_LIT("outer"); tsc_string_retain(_tsc_tmp); tsc_string_release(a.name); a.name = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("outer"); tsc_string_release(a.name); a.name = _tsc_tmp; }
     Item *_heap_0 = (Item *)tsc_malloc(sizeof(Item));
     *_heap_0 = (Item){ .name = STR_LIT("i"), .next = NULL };
     if (a.next != NULL) { Item_free(a.next); tsc_free(a.next); }
     a.next = _heap_0;
-    { String _tsc_tmp = STR_LIT("inner"); tsc_string_retain(_tsc_tmp); tsc_string_release(a.next->name); a.next->name = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("inner"); tsc_string_release(a.next->name); a.next->name = _tsc_tmp; }
     Item_free(&a);
 }
 

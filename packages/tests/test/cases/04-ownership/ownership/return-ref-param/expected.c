@@ -14,7 +14,7 @@ static void User_free(User *self) {
 int main(void) {
     TSC_INIT();
     User u = {0};
-    { String _tsc_tmp = STR_LIT("Alice"); tsc_string_retain(_tsc_tmp); tsc_string_release(u.name); u.name = _tsc_tmp; }
+    { String _tsc_tmp = STR_LIT("Alice"); tsc_string_release(u.name); u.name = _tsc_tmp; }
     const User *r = getRef_ref_User(&u);
     tsc_out_string(r->name);
     tsc_out_ch('\n');
