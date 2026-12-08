@@ -217,6 +217,9 @@ export interface ClassMeta {
   _isHeap?: boolean;
   _heapClassName?: string;
   _heapDestructorEmitted?: boolean;
+  // #392: set once the destructor body is fully written — distinguishes
+  // "emission in progress" (nullable-cycle recursion) from "done".
+  _heapDestructorDone?: boolean;
 
   // Free/cleanup metadata
   _classFreeEmitted?: boolean;

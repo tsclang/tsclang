@@ -5,6 +5,7 @@ typedef struct Node Node;
 struct Node { int32_t value; Node *next; };
 
 static void Node_destructor(Node *n) {
+    if (n->next != NULL) { Node_destructor(n->next); tsc_free(n->next); }
 }
 
 void _tsc_main(void) {

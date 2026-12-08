@@ -1,0 +1,16 @@
+// [R] #392: @heap X_destructor cascades nullable-class fields — the owned
+// next-blocks of the source and the clone chain are freed at scope exit,
+// live-heap returns to zero.
+@heap class Node implements Clone { v: i32; next: Node | null = null; constructor(v: i32) { this.v = v; this.next = null; } }
+function run(): void {
+    let b = new Node(5);
+    let a = new Node(1);
+    a.next = b;
+    const c = a.clone();
+    c.next.v = 99;
+    console.log(a.next.v);
+    console.log(c.next.v);
+}
+native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_heap());";
+run();
+native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_heap());";

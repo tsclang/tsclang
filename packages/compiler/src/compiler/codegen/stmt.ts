@@ -59,8 +59,15 @@ export function visitBlock(ctx: CodeGenContext, block: Block, lines: string[], d
       // #359 p2: field entry ("a->next") — freed BEFORE the owner entry
       // (reverse registration order = drop glue), guarded per hop, and
       // suppressed when the owner moved out (return/move escape).
+      // #392: when the owner is a @heap class its destructor now cascades
+      // nullable-class fields — a separate field free would double-free the
+      // block, so the owner entry below releases the whole chain. Field
+      // entries exist only for @heap owner chains (see _heapMemberPath).
       if (entry.ownerSym) {
         if (entry.ownerSym._moved || entry.entryMoved) continue;
+        const ownerBase = entry.ownerSym.ctype?.endsWith(' *')
+          ? entry.ownerSym.ctype.slice(0, -2) : entry.ownerSym.ctype;
+        if (ctx.classes.get(ownerBase ?? '')?._isHeap) continue;
         const cls = ctx.classes.get(className);
         if (cls?._isHeap) {
           ctx._ensureHeapDestructor(className);

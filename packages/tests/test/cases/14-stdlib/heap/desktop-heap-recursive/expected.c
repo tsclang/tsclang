@@ -12,6 +12,7 @@ static Node Node_new(int32_t v) {
 }
 
 static void Node_destructor(Node *n) {
+    if (n->next != NULL) { Node_destructor(n->next); tsc_free(n->next); }
 }
 
 int32_t _tsc_main(void) {

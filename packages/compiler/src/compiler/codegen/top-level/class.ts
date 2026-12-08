@@ -501,6 +501,42 @@ export function _ensureHeapDestructor(ctx: CodeGenContext, className: string) {
     const cls = ctx.classes.get(className);
     if (!cls?._isHeap || cls._heapDestructorEmitted) return;
     cls._heapDestructorEmitted = true;
+    // #392: nullable user-class fields (X | null, X @heap) own their malloc
+    // block — cascade into the pointee's destructor before freeing the
+    // block, the same shape as _ensureClassFree's nullable handling. Without
+    // this, clone-created chain blocks (X_clone recursion) leaked: the owner
+    // block was freed but its ->next never was.
+    const nullableFields: { name: string; inner: string }[] = [];
+    for (const f of cls.fields ?? []) {
+        const fname = typeof f === 'string' ? f : (f.name ?? f);
+        // Same union shape _nullableUserClassFieldPtr matches, but inverted
+        // on heap-ness: that helper excludes @heap inner classes (they follow
+        // the p2 alias model), while here a nullable field of a @heap class
+        // IS the owning-pointer shape we must cascade into.
+        const ta = f.typeAnn;
+        if (ta?.kind !== 'TypeUnion') continue;
+        const allLeaves = ctx.flattenUnion(ta);
+        const nonNull = allLeaves.filter((t: TypeAnn) => !(t.kind === 'TypeRef' && (t.name === 'null' || t.name === 'undefined'))
+                                          && !(t.kind === 'TypeLiteral' && t.value === 'null'));
+        if (nonNull.length !== 1 || allLeaves.length === nonNull.length) continue;
+        const leaf = nonNull[0];
+        if (leaf.kind !== 'TypeRef' || leaf.typeArgs?.length) continue;
+        const inner = ctx.classes.get(leaf.name);
+        if (!inner?._isHeap) continue;
+        const innerName = leaf.name;
+        // Inner mid-emission (self/mutual nullable cycle): its destructor is
+        // being written right now — the name is deterministic and guaranteed
+        // to exist. A mutual cycle makes the inner body reference this dtor
+        // before its definition lands, so forward-declare (implicit function
+        // declarations are a hard error on C99+). Self-reference needs no
+        // declaration: the call sits inside its own definition.
+        const inProgress = inner._heapDestructorEmitted && !inner._heapDestructorDone;
+        if (inProgress && innerName !== className) {
+            ctx.addTop(`static void ${innerName}_destructor(${innerName} *);`);
+        }
+        ctx._ensureHeapDestructor(innerName);
+        nullableFields.push({ name: fname, inner: innerName });
+    }
     const dtorFn = `${className}_destructor`;
     const param = className[0].toLowerCase();
     ctx.addTop(`static void ${dtorFn}(${className} *${param}) {`);
@@ -514,8 +550,12 @@ export function _ensureHeapDestructor(ctx: CodeGenContext, className: string) {
         }
       }
     }
+    for (const nf of nullableFields) {
+      ctx.addTop(`    if (${param}->${nf.name} != NULL) { ${nf.inner}_destructor(${param}->${nf.name}); tsc_free(${param}->${nf.name}); }`);
+    }
     ctx.addTop(`}`);
     ctx.addTop('');
+    cls._heapDestructorDone = true;
 }
 
 export function _classHasInheritance(ctx: CodeGenContext, cBase: string | null | undefined): boolean {
