@@ -1,5 +1,5 @@
 import type { CodeGenContext } from '../../codegen.js';
-import type { New, Argument, TypeAnn, Arrow, FuncExpr, Expression, Param } from '@tsclang/ast';
+import type { New, Argument, TypeAnn, Arrow, FuncExpr, Expression, Param, ClassDecl } from '@tsclang/ast';
 interface RtCtorMethod { name: string; }
 interface RtClassField { name?: string; modifiers?: string[]; init?: Expression; decorators?: { name: string }[]; typeAnn?: TypeAnn | null; _ctype?: string; }
 interface RtTypeParam { name: string; }
@@ -214,6 +214,27 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
     if (ctx._genericClasses?.has(name)) {
       const typeArgs = node.typeArgs ?? [];
       const monoName = ctx.ensureMonoClass(name, typeArgs);
+      // #388 bug 4: a ctor-less template used to emit an X_new() call that
+      // is never defined (emitMonoClass only emits ctors that exist) — the
+      // mono compiled to invalid C. Mirror the non-generic semantics below:
+      // no ctor + arguments is E415, no ctor + no arguments is the
+      // zero/field-default literal over the registered mono layout.
+      const tmpl = ctx._genericClasses.get(name) as ClassDecl;
+      const hasCtor = (tmpl.members ?? []).some((m) => m.kind === 'Method' && m.name === 'constructor');
+      const isHeapTmpl = (tmpl.decorators ?? []).some((d) => d.name === 'heap');
+      if (!hasCtor && !isHeapTmpl) {
+        if ((node.args?.length ?? 0) > 0) {
+          throw ctx.errorCode('E415', node, { detail: `TypeError: class '${name}' has no constructor: 'new ${name}<...>(...)' with arguments has nowhere to go — declare a constructor (Expected 0 arguments, but got ${node.args!.length})` });
+        }
+        const mcls = ctx.classes.get(monoName);
+        if (mcls) {
+          const allReadonly = (mcls.fields?.length ?? 0) > 0 &&
+            mcls.fields!.every((f) => f.modifiers?.includes('readonly'));
+          if (!allReadonly) ctx._lastSuppressConst = true;
+          const lit = classInitLiteral(ctx, mcls, lines, depth);
+          return ctx._inReturnContext ? `(${monoName})${lit}` : lit;
+        }
+      }
       return `${monoName}_new(${argsC})`;
     }
 

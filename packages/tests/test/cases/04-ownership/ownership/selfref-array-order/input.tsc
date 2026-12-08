@@ -1,0 +1,9 @@
+class Node { v: i32; kids: Node[]; }
+function main(): void {
+    const n = new Node();
+    let kid = new Node();
+    kid.v = 7;
+    n.kids.push(kid);
+    console.log(n.kids.length);
+    console.log(n.kids[0].v);
+}

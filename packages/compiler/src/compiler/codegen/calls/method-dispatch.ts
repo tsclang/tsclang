@@ -196,7 +196,13 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
             ctx._warnTransientStringStore(args[0].expr, baseObject.kind === 'Ident' ? baseObject.name : 'array');
           }
           const _pushArrName = `Array_${et}`;
-          if (_pushDecBase) {
+          // #388 bug 1: class-element macros used to be ensured only by
+          // _ensureArrayStruct's class branch — which fires just when the
+          // element class is already registered at the struct's first ensure.
+          // A field push on `Box { kids: Node[] }` declared before Node
+          // reached no macro site: the call referenced an undefined macro.
+          // Ensure both macros at the push site for class elements too.
+          if (_pushDecBase || ctx.classes.has(et)) {
             ctx._ensureArrayFreeMacro(et, _pushArrName, etC);
             ctx._ensureArrayPushMacro(et, _pushArrName, etC);
           }

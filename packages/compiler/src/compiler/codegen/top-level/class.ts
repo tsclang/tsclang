@@ -5,6 +5,7 @@ import type { ClassDecField, ClassDecInit, DecoratorFn } from './decorators.js';
 import { DEFAULT_TARGET } from '@tsclang/shared';
 import { _warnedFieldInits } from '../misc/new-expr.js';
 import { _isOwnedArrayCType } from '../stmt/vardecl.js';
+import { _arrayElemRefersTo } from '../types/helpers.js';
 
 function _implName(iface: TypeRef | string): string {
     return typeof iface === 'string' ? iface : iface.name;
@@ -188,6 +189,16 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
       };
       return methods.some((m) => scanType(m.returnType) || (m.params ?? []).some((p) => scanType(p.typeAnn)));
     })();
+
+    // #388 bug 1: must run BEFORE the field loop below — _fieldTypeCType →
+    // resolveType → _ensureArrayStruct emits the Array_X typedef right there,
+    // so the forward declaration has to precede it. Covers both a
+    // self-referential array field and an earlier class having referenced
+    // this one as an array element (line already in the typedefs sink).
+    ctx._ensureForwardDeclForArrayElem(
+      cname,
+      fields.some((f: Field) => _arrayElemRefersTo(ctx, f.typeAnn, name)),
+    );
 
     if (_usedAsType) {
       // Build field list (single-line struct always)

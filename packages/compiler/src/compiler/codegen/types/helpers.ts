@@ -289,6 +289,27 @@ export function _ensureRefArrayStruct(ctx: CodeGenContext, arrName: string, et: 
     }
 }
 
+/** #388 bug 1: structural check — does this type annotation end in the
+ * class's own name through array nesting (kids: Node[], grid: Node[][]),
+ * directly or through a type alias? Purely syntactic on purpose: calling
+ * resolveType here would itself ensure the Array_X typedef we are trying
+ * to precede with the forward declaration. */
+export function _arrayElemRefersTo(ctx: CodeGenContext, t: TypeAnn | null | undefined, name: string): boolean {
+    let cur: TypeAnn | null | undefined = t;
+    while (cur?.kind === 'TypeArray') cur = cur.element;
+    if (!cur || cur.kind !== 'TypeRef') return false;
+    if (cur.name === name) return true;
+    // Alias leaf: `type Kids = Node[]` resolves to "Array_Node", `type N =
+    // Node` to "Node" — strip the array layers and compare the core.
+    const alias = ctx._typeAliases.get(cur.name);
+    if (typeof alias === 'string') {
+      let s = alias;
+      while (s.startsWith('Array_')) s = s.slice(6);
+      if (s === name) return true;
+    }
+    return (cur.typeArgs ?? []).some((a) => _arrayElemRefersTo(ctx, a, name));
+}
+
   // Emit Array_T struct typedef (idempotent)
 export function _ensureArrayStruct(ctx: CodeGenContext, arrName: string, et: string) {
     if (!ctx._emittedArrayStructs.has(arrName)) {

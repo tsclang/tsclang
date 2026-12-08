@@ -1,0 +1,7 @@
+class Node { v: i32; grid: Node[][]; }
+function main(): void {
+    const n = new Node();
+    n.v = 5;
+    console.log(n.grid.length);
+    console.log(n.v);
+}

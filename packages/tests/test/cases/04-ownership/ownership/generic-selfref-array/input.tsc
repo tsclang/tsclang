@@ -1,0 +1,10 @@
+class Tree<T> { val: T; kids: Tree<T>[]; }
+function main(): void {
+    const t = new Tree<i32>();
+    t.val = 4;
+    let kid = new Tree<i32>();
+    kid.val = 6;
+    t.kids.push(kid);
+    console.log(t.kids.length);
+    console.log(t.kids[0].val);
+}

@@ -1,5 +1,6 @@
 import type { CodeGenContext, ClassMetaField } from '../codegen.js';
 import { mangleParams } from '../types.js';
+import { _arrayElemRefersTo } from './types/helpers.js';
 import type { Expression, TypeAnn, TypeRef, Argument, ObjLit, ObjLitProp, FuncDecl, ClassDecl, Param, ClassMember, Method, Field, Block } from '@tsclang/ast';
 // generics.ts
 
@@ -210,11 +211,24 @@ export function emitMonoClass(ctx: CodeGenContext, tmpl: ClassDecl, monoName: st
       isStruct: false,
     });
 
+    // #388 bug 1: same ordering hazard as visitClass — a self-referential
+    // array field (Tree<T> { kids: Tree<T>[] }) makes _fieldTypeCType below
+    // emit the Array_Tree_i32 typedef before Tree_i32 exists. After
+    // substitution the field still carries the template name, so the peek
+    // checks tmpl.name. Must run before the fieldDecls map.
+    ctx._ensureForwardDeclForArrayElem(
+      monoName,
+      fieldCopies.some((f) => _arrayElemRefersTo(ctx, (f as unknown as Field).typeAnn, tmpl.name)),
+    );
+
     // Single-line typedef struct — resolved through _fieldTypeCType on the
     // registered copies so nullable user-class fields become X* here too.
     const fieldDecls = (fieldCopies as unknown as { name?: string; _fctype?: string; typeAnn?: TypeAnn | null }[]).map((f) =>
         `${ctx._fieldTypeCType(f)} ${f.name};`).join(' ');
-    ctx.addTop(`typedef struct { ${fieldDecls} } ${monoName};`);
+    // Forward-declared (array-element order fix above): the named-struct
+    // two-part form, matching visitClass's _forwardDeclared branch.
+    if (ctx._forwardDeclared.has(monoName)) ctx.addTop(`struct ${monoName} { ${fieldDecls} };`);
+    else ctx.addTop(`typedef struct { ${fieldDecls} } ${monoName};`);
     ctx.addTop('');
 
     // Constructor

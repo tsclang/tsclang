@@ -1526,6 +1526,25 @@ class Context {
     this.addTop(`typedef struct ${cname} ${cname};`);
   }
 
+  // #388 bug 1: an Array_X typedef referencing X can land in the typedefs
+  // sink BEFORE X itself is defined — either X was used as an array element
+  // by an earlier class (Box { kids: Node[] } before Node), or X is being
+  // defined right now with a self-referential array field (Node { kids:
+  // Node[] }): _ensureArrayStruct fires from the field loop below the class
+  // emission point. Emit `typedef struct X X;` in front of that line (or at
+  // the current position when the line is still to come); the definition
+  // then switches to the named-struct form via the _forwardDeclared check.
+  _ensureForwardDeclForArrayElem(cname: string, selfRefArray: boolean) {
+    if (this._forwardDeclared.has(cname)) return;
+    const idx = this.typedefs.findIndex((l) => l.startsWith(`typedef struct { ${cname} *`));
+    if (idx >= 0) {
+      this.typedefs.splice(idx, 0, `typedef struct ${cname} ${cname};`);
+      this._forwardDeclared.add(cname);
+      return;
+    }
+    if (selfRefArray) this._ensureForwardDecl(cname);
+  }
+
   // #359 item 1: resolve a user-class FIELD's C type. A nullable field of a
   // user (non-@heap) class compiles to X* — heap indirection: recursive
   // layouts stay finite (E129 no longer fires through it), the field owns
