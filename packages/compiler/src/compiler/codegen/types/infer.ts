@@ -1059,6 +1059,8 @@ export function _inferMemberCall(ctx: CodeGenContext, node: Call): string | null
     // Clone"). Arrays were typed above (filter/concat/clone → objType).
     if (prop === 'clone' && !(node.args?.length > 0)) {
       if (objType === 'String' || objType === 'String *') return 'String';
+      // #387: the heap X_clone returns a fresh block — same `X *` C type.
+      if (objType?.endsWith(' *') && ctx.classes.get(objType.slice(0, -2))?._isHeap) return objType;
       if (objType && ctx.classes.get(objType)?._userClass) return objType;
     }
     if (prop === 'fromValue' && obj.kind === 'Ident') {

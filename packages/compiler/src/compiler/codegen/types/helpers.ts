@@ -873,6 +873,14 @@ export function _ensureArraySliceMacro(ctx: CodeGenContext, et: string, etC: str
     ]);
 }
 
+// #387: a C type naming an owned @heap-class pointer (`X *` with X
+// registered as @heap). Array elements and fields of this shape own their
+// pointees and must clone element-wise through the heap X_clone — a
+// shallow pointer copy would alias one allocation between two owners.
+export function _isHeapPtrType(ctx: CodeGenContext, t: string): boolean {
+    return t.endsWith(' *') && !!ctx.classes.get(t.slice(0, -2))?._isHeap;
+}
+
 // #384 A2: deep clone of an owning array. Element policy:
 //  • String / runtime primitive elements → runtime tsc_array_slice_* (the
 //    string slice retains every element; primitives are a memcpy);
@@ -881,15 +889,18 @@ export function _ensureArraySliceMacro(ctx: CodeGenContext, et: string, etC: str
 //    hand-written — same signature) through a tsc_array_clone_<T> macro;
 //  • nested Array_T elements → recursive clone (inner macro, or the inner
 //    slice when the innermost elements are trivially cloneable);
-//  • @heap pointer elements → E025: the array owns its pointees (#361), a
-//    shallow pointer copy would double-free them.
+//  • @heap pointer elements (#387) → E025 gate + per-element heap X_clone:
+//    every element becomes a fresh allocation owned by the clone array.
 // arrC must be an lvalue naming the array struct (the macro takes a pointer).
 export function _arrayCloneCall(ctx: CodeGenContext, argType: string, arrC: string, node: unknown): string {
     const et = argType.slice('Array_'.length);
-    const ident = ctx.cTypeToIdent(et);
-    if (et.endsWith(' *') && ctx.classes.get(et.slice(0, -2))?._isHeap) {
-        throw ctx.errorCode('E025', node, { name: et.slice(0, -2) }, { help: ['deep clone of @heap element arrays is not supported yet'] });
+    if (_isHeapPtrType(ctx, et)) {
+        // #387: canonical macro name (see _ensureArrayCloneMacro) — the
+        // element is the @heap pointer itself, X_clone takes it directly.
+        _ensureArrayCloneMacro(ctx, et, node);
+        return `tsc_array_clone_${et.slice(0, -2)}(&${arrC})`;
     }
+    const ident = ctx.cTypeToIdent(et);
     if (et === 'String' || _RUNTIME_ET.has(ident)) {
         return `tsc_array_slice_${ident}(${arrC}, 0, (int32_t)${arrC}.length)`;
     }
@@ -907,25 +918,31 @@ export function _arrayCloneCall(ctx: CodeGenContext, argType: string, arrC: stri
 // _ca_/_cr_/_ci_ — the runtime slice macros reuse _a_, and this macro may
 // expand one per nested-array element, so the names must not collide.
 export function _ensureArrayCloneMacro(ctx: CodeGenContext, et: string, node: unknown) {
-    const elemIdent = ctx.cTypeToIdent(et);
+    // #387: @heap pointer elements use the CANONICAL array/element names
+    // (Array_Point with `Point *` slots, macro tsc_array_clone_Point) —
+    // cTypeToIdent('Point *') would mint a bogus `Point__` pair colliding
+    // with the #361 canonical typedef.
+    const heapElem = _isHeapPtrType(ctx, et) ? et.slice(0, -2) : null;
+    const elemIdent = heapElem ?? ctx.cTypeToIdent(et);
     const key = `clone_${elemIdent}`;
     if (ctx._emittedHelpers.has(key)) return;
     ctx._emittedHelpers.add(key);
-    if (et.endsWith(' *') && ctx.classes.get(et.slice(0, -2))?._isHeap) {
-        throw ctx.errorCode('E025', node, { name: et.slice(0, -2) }, { help: ['deep clone of @heap element arrays is not supported yet'] });
-    }
     let elemStmt: string;
-    if (ctx.classes.has(et)) {
+    if (_isHeapPtrType(ctx, et)) {
+        // #387: @heap pointer elements — the element IS the pointer, X_clone
+        // takes it directly (no &) and returns a fresh block per element.
+        const innerName = et.slice(0, -2);
+        if (!ctx._classCloneable(innerName)) throw ctx.errorCode('E025', node, { name: innerName });
+        ctx._ensureClassClone(innerName, node);
+        elemStmt = `_cr_.data[_ci_] = ${innerName}_clone(_ca_->data[_ci_]);`;
+    } else if (ctx.classes.has(et)) {
         if (!ctx._classCloneable(et)) throw ctx.errorCode('E025', node, { name: et });
         ctx._ensureClassClone(et, node);
         elemStmt = `_cr_.data[_ci_] = ${et}_clone(&_ca_->data[_ci_]);`;
     } else if (et.startsWith('Array_')) {
         const innerEt = et.slice('Array_'.length);
         const innerIdent = ctx.cTypeToIdent(innerEt);
-        if (innerEt.endsWith(' *') && ctx.classes.get(innerEt.slice(0, -2))?._isHeap) {
-            throw ctx.errorCode('E025', node, { name: innerEt.slice(0, -2) }, { help: ['deep clone of @heap element arrays is not supported yet'] });
-        }
-        if (innerEt === 'String' || _RUNTIME_ET.has(innerIdent) || (!ctx.classes.has(innerEt) && !innerEt.startsWith('Array_'))) {
+        if (innerEt === 'String' || _RUNTIME_ET.has(innerIdent) || (!ctx.classes.has(innerEt) && !innerEt.startsWith('Array_') && !_isHeapPtrType(ctx, innerEt))) {
             if (innerEt !== 'String' && !_RUNTIME_ET.has(innerIdent)) ctx._ensureArraySliceMacro(innerIdent, innerEt);
             elemStmt = `_cr_.data[_ci_] = tsc_array_slice_${innerIdent}(_ca_->data[_ci_], 0, (int32_t)_ca_->data[_ci_].length);`;
         } else {

@@ -1,0 +1,9 @@
+// #387: deep clone of a @heap-element array — every element is a fresh
+// allocation (X_clone per pointer element), mutating the clone's element
+// must not touch the source array.
+@heap class Point implements Clone { x: i32; constructor(x: i32) { this.x = x; } }
+let arr: Point[] = [new Point(1), new Point(2)];
+let c = arr.clone();
+c[0].x = 99;
+console.log(arr[0].x);
+console.log(c[0].x);

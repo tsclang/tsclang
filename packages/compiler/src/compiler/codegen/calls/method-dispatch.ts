@@ -1060,6 +1060,16 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
       if (cloneType === 'String') {
         return `tsc_string_clone(${objC})`;
       }
+      // #387: @heap receivers — X_clone takes the pointer itself (no &) and
+      // returns a fresh tsc_malloc block; the result keeps the `X *` type.
+      if (cloneType && cloneType.endsWith(' *') && ctx.classes.get(cloneType.slice(0, -2))?._isHeap) {
+        const innerName = cloneType.slice(0, -2);
+        if (!ctx._classCloneable(innerName)) {
+          throw ctx.errorCode('E025', callee, { name: innerName });
+        }
+        ctx._ensureClassClone(innerName, callee);
+        return `${innerName}_clone(${objC})`;
+      }
       if (cloneType && ctx.classes.has(cloneType) && ctx.classes.get(cloneType)?._userClass) {
         if (!ctx._classCloneable(cloneType)) {
           throw ctx.errorCode('E025', callee, { name: cloneType });

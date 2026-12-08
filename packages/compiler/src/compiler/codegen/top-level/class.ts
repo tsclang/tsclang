@@ -5,7 +5,7 @@ import type { ClassDecField, ClassDecInit, DecoratorFn } from './decorators.js';
 import { DEFAULT_TARGET } from '@tsclang/shared';
 import { _warnedFieldInits } from '../misc/new-expr.js';
 import { _isOwnedArrayCType } from '../stmt/vardecl.js';
-import { _arrayElemRefersTo } from '../types/helpers.js';
+import { _arrayElemRefersTo, _isHeapPtrType } from '../types/helpers.js';
 
 function _implName(iface: TypeRef | string): string {
     return typeof iface === 'string' ? iface : iface.name;
@@ -790,12 +790,25 @@ export function _ensureClassClone(ctx: CodeGenContext, className: string, node: 
     const nullableFields: { name: string; innerName: string }[] = [];
     // Owning array fields (Array_T): element-wise deep copy.
     const arrayFields: { name: string; argType: string }[] = [];
+    // #387: @heap-class fields (`p: Point` / `p: Point | null` with Point
+    // @heap) resolve to `Point *` and are owned by the holder — the clone
+    // deep-copies the pointee through the heap X_clone (a fresh block).
+    const heapFields: { name: string; innerName: string }[] = [];
     for (const f of cls.fields ?? []) {
         const fname = typeof f === 'string' ? f : (f.name ?? f);
         const ftype = ctx._fieldTypeCType(f);
         if (ftype === 'String') continue;              // handled by stringFields
         if (ftype.startsWith('Array_')) {
             arrayFields.push({ name: fname, argType: ftype });
+            continue;
+        }
+        if (_isHeapPtrType(ctx, ftype)) {
+            const innerName = ftype.slice(0, -2);
+            if (!ctx._classCloneable(innerName)) {
+                throw ctx.errorCode('E025', node, { name: innerName });
+            }
+            ctx._ensureClassClone(innerName, node);
+            heapFields.push({ name: fname, innerName });
             continue;
         }
         if (ctx.classes.has(ftype)) {
@@ -831,8 +844,46 @@ export function _ensureClassClone(ctx: CodeGenContext, className: string, node: 
         }
     }
     cls._classCloneFn = `${className}_clone`;
+    // #387: @heap form — X_clone returns a FRESH tsc_malloc block with the
+    // same field categories as the value form, but through the pointer:
+    // strings retained in place, nested value classes re-cloned into the
+    // new block, @heap fields deep-copied pointee-wise (heap X_clone
+    // returns the new pointer directly), owning arrays element-wise.
+    if (cls._isHeap) {
+        if (cls.isDiscriminatedUnion) {
+            throw ctx.errorCode('E025', node, { name: className }, { help: ['derived clone for discriminated-union @heap classes is not supported yet'] });
+        }
+        ctx.addTop(`static ${className} *${className}_clone(const ${className} *self) {`);
+        ctx.addTop(`    ${className} *_r = (${className} *)tsc_malloc(sizeof(${className}));`);
+        ctx.addTop(`    *_r = *self;`);
+        if (isThrowsClass) {
+            ctx.addTop(`    tsc_string_retain(_r->_base.message);`);
+        }
+        for (const fname of stringFields) {
+            ctx.addTop(`    tsc_string_retain(_r->${fname});`);
+        }
+        for (const cf of classFields) {
+            ctx.addTop(`    _r->${cf.name} = ${cf.ftype}_clone(&self->${cf.name});`);
+        }
+        for (const nf of nullableFields) {
+            ctx.addTop(`    if (self->${nf.name} != NULL) {`);
+            ctx.addTop(`        _r->${nf.name} = (${nf.innerName} *)tsc_malloc(sizeof(${nf.innerName}));`);
+            ctx.addTop(`        *_r->${nf.name} = ${nf.innerName}_clone(self->${nf.name});`);
+            ctx.addTop(`    }`);
+        }
+        for (const hf of heapFields) {
+            ctx.addTop(`    if (self->${hf.name} != NULL) { _r->${hf.name} = ${hf.innerName}_clone(self->${hf.name}); }`);
+        }
+        for (const af of arrayFields) {
+            ctx.addTop(`    _r->${af.name} = ${ctx._arrayCloneCall(af.argType, `self->${af.name}`, node)};`);
+        }
+        ctx.addTop(`    return _r;`);
+        ctx.addTop(`}`);
+        ctx.addTop('');
+        return;
+    }
     // Trivial value (no owned resources): struct copy IS the deep copy.
-    if (stringFields.length === 0 && classFields.length === 0 && nullableFields.length === 0 && arrayFields.length === 0 && !isThrowsClass) {
+    if (stringFields.length === 0 && classFields.length === 0 && nullableFields.length === 0 && heapFields.length === 0 && arrayFields.length === 0 && !isThrowsClass) {
         ctx.addTop(`static ${className} ${className}_clone(const ${className} *self) {`);
         ctx.addTop(`    return *self;`);
         ctx.addTop(`}`);
@@ -863,6 +914,17 @@ export function _ensureClassClone(ctx: CodeGenContext, className: string, node: 
                 nullableByTag.set(tag, arr);
             }
         }
+        // #387: @heap-class fields clone per tag too — the pointee is owned
+        // only while its variant is the active one.
+        const heapByTag = new Map<string, { name: string; innerName: string }[]>();
+        for (const hf of heapFields) {
+            for (const [tag, fields] of Object.entries(cls.tagVariantFields)) {
+                if (!(fields as string[]).includes(hf.name)) continue;
+                const arr = heapByTag.get(tag) ?? [];
+                arr.push(hf);
+                heapByTag.set(tag, arr);
+            }
+        }
         const arms = Object.entries(cls.tagVariantFields)
             .map(([tag, fields]) => ({
                 tag,
@@ -871,6 +933,7 @@ export function _ensureClassClone(ctx: CodeGenContext, className: string, node: 
                         .map((fn: string) => `tsc_string_retain(_r.${fn});`),
                     ...(classByTag.get(tag) ?? []).map((c) => `_r.${c.name} = ${c.ftype}_clone(&self->${c.name});`),
                     ...(nullableByTag.get(tag) ?? []).map((n) => `if (self->${n.name} != NULL) { _r.${n.name} = (${n.innerName} *)tsc_malloc(sizeof(${n.innerName})); *_r.${n.name} = ${n.innerName}_clone(self->${n.name}); }`),
+                    ...(heapByTag.get(tag) ?? []).map((h) => `if (self->${h.name} != NULL) { _r.${h.name} = ${h.innerName}_clone(self->${h.name}); }`),
                 ],
             }))
             .filter((v) => v.parts.length > 0);
@@ -912,6 +975,11 @@ export function _ensureClassClone(ctx: CodeGenContext, className: string, node: 
         ctx.addTop(`        _r.${nf.name} = (${nf.innerName} *)tsc_malloc(sizeof(${nf.innerName}));`);
         ctx.addTop(`        *_r.${nf.name} = ${nf.innerName}_clone(self->${nf.name});`);
         ctx.addTop(`    }`);
+    }
+    // #387: @heap-class fields of a value class — the heap X_clone returns
+    // the fresh pointer, no intermediate block is needed.
+    for (const hf of heapFields) {
+        ctx.addTop(`    if (self->${hf.name} != NULL) { _r.${hf.name} = ${hf.innerName}_clone(self->${hf.name}); }`);
     }
     for (const af of arrayFields) {
         ctx.addTop(`    _r.${af.name} = ${ctx._arrayCloneCall(af.argType, `self->${af.name}`, node)};`);

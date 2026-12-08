@@ -1,6 +1,6 @@
 ## Clone
 
-> Spec status: verified · 2026-12-08 · #384 (A2)
+> Spec status: verified · 2026-12-08 · #384 (A2), #387 (@heap)
 
 `Clone` — интерфейс-маркер для deep copy. Два синтаксиса, одна семантика:
 
@@ -47,6 +47,7 @@ let b = a.clone();
 - `string`-поля → `tsc_string_retain` (счётчик ссылок +1)
 - вложенные owned-классы → `Y_clone(&self->f)` рекурсивно; **клонируемость вирусна** — поле-класс без `implements Clone`/рукописного `clone()` даёт `E025` с именем этого поля-класса
 - nullable-поля `Y|null` → heap-аллокация + `Y_clone`
+- поля @heap-классов (`p: Point` / `p: Point | null`, `Point *`) → `Point_clone(self->p)` — свежий блок на поле, каскад по цепочке
 - массивы-поля → поэлементный клон (см. ниже)
 - throws-классы → клон сообщения об ошибке
 - класс из одних примитивов → `return *self;` (тривиально копируем)
@@ -55,6 +56,28 @@ let b = a.clone();
 Циклические графы (A ↔ B через nullable-поля) корректны: forward-декларация + флаг «уже выводится».
 
 Рукописный `clone()` — обычный метод с borrow-`self` (не move-метод): источник жив после вызова.
+
+### `@heap`-классы (#387)
+
+Для @heap-класса выводится **указательная форма** — `static X *X_clone(const X *self)`: `tsc_malloc` нового блока, `*_r = *self`, затем те же категории полей (строки — retain, @heap-поля — каскад `Y_clone(self->f)` на новый блок, nullable — malloc + копия pointee, массивы — поэлементно). Результат — полноценный отдельный объект: мутация клона не затрагивает источник.
+
+```typescript
+@heap class Point implements Clone { x: i32; constructor(x: i32) { this.x = x; } }
+let a = new Point(1);
+let b = a.clone();       // Point *b = Point_clone(a); — новый tsc_malloc-блок
+let c = structuredClone(a);  // то же самое
+b.x = 99;                // a.x по-прежнему 1
+```
+
+Вызов идёт по указателю без `&` (`Point_clone(a)`), тип результата — тот же `X *`. Гейт `implements Clone` действует как для value-классов (`E025` без него). Discriminated-union @heap-классы derived-клон не поддерживают (`E025` + help).
+
+**Массивы @heap-указателей** (`X[]`, элементы `X *`, массив владеет аллокациями — #361): `tsc_array_clone_X` клонирует каждый элемент через `X_clone` — свежая аллокация на элемент, клон-массив владеет своими pointee:
+
+```typescript
+let arr: Point[] = [new Point(1), new Point(2)];
+let c = arr.clone();
+c[0].x = 99;             // arr[0].x по-прежнему 1
+```
 
 ### Строки и примитивы
 
@@ -105,4 +128,3 @@ Spread = всегда copy для всех типов (см. [08-spread-destruct
 ### NOT YET
 
 - `Arc<T>` — deep copy через `structuredClone` не реализован; текущий вывод — поверхностное копирование хэндла
-- `@heap`-объекты и массивы `@heap`-указателей — deep clone не поддержан: `E025` + help «deep clone of @heap element arrays is not supported yet»

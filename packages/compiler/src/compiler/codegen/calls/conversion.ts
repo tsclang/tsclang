@@ -308,6 +308,16 @@ export function _dispatchConversion(ctx: CodeGenContext, node: Call, lines: stri
       if (argType === 'String') {
         return `tsc_string_clone(${argC})`;
       }
+      // #387: @heap objects — X_clone takes the pointer and returns a fresh
+      // tsc_malloc block; the source keeps owning its allocation.
+      if (argType && argType.endsWith(' *') && ctx.classes.get(argType.slice(0, -2))?._isHeap) {
+        const innerName = argType.slice(0, -2);
+        if (!ctx._classCloneable(innerName)) {
+          throw ctx.errorCode('E025', argNode, { name: innerName });
+        }
+        ctx._ensureClassClone(innerName, argNode);
+        return `${innerName}_clone(${argC})`;
+      }
       if (argType && ctx.classes.get(argType)?._userClass) {
         if (!ctx._classCloneable(argType)) {
           throw ctx.errorCode('E025', argNode, { name: argType });

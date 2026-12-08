@@ -1,0 +1,9 @@
+// #387: deep clone of a @heap object via .clone() — a fresh tsc_malloc block
+// with independently owned fields (string retained, not aliased).
+@heap class Point implements Clone { x: i32; tag: string; constructor(x: i32, t: string) { this.x = x; this.tag = t; } }
+let a = new Point(1, "bo" + "lt");
+let b = a.clone();
+b.x = 99;
+console.log(a.x);
+console.log(b.x);
+console.log(b.tag);

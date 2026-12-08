@@ -1,0 +1,10 @@
+// #387: a @heap clone must deep-copy nullable self-pointers — c.next is a
+// fresh block, mutating it leaves the source chain untouched.
+@heap class Node implements Clone { v: i32; next: Node | null = null; constructor(v: i32) { this.v = v; this.next = null; } }
+let b = new Node(5);
+let a = new Node(1);
+a.next = b;
+let c = a.clone();
+c.next.v = 99;
+console.log(a.next.v);
+console.log(c.next.v);

@@ -1,0 +1,8 @@
+// #387: deep clone of a @heap object via structuredClone() — same fresh
+// block semantics as .clone(); the source keeps its own value.
+@heap class Point implements Clone { x: i32; constructor(x: i32) { this.x = x; } }
+let a = new Point(7);
+let b = structuredClone(a);
+b.x = 42;
+console.log(a.x);
+console.log(b.x);

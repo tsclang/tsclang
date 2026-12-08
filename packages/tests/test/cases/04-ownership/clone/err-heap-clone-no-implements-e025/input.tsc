@@ -1,0 +1,4 @@
+// #387: the Clone gate applies to @heap objects exactly as to value classes.
+@heap class Point { x: i32; }
+let a = new Point();
+let b = a.clone();
