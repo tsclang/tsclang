@@ -1061,6 +1061,8 @@ export function _inferMemberCall(ctx: CodeGenContext, node: Call): string | null
       if (objType === 'String' || objType === 'String *') return 'String';
       // #387: the heap X_clone returns a fresh block — same `X *` C type.
       if (objType?.endsWith(' *') && ctx.classes.get(objType.slice(0, -2))?._isHeap) return objType;
+      // #387 p2: the Arc X_clone returns a fresh Arc handle — same `X *`.
+      if (objType?.endsWith(' *') && ctx._arcClasses?.get(objType.slice(0, -2))?.arc) return objType;
       if (objType && ctx.classes.get(objType)?._userClass) return objType;
     }
     if (prop === 'fromValue' && obj.kind === 'Ident') {

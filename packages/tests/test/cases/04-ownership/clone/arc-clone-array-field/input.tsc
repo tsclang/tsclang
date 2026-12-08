@@ -1,0 +1,10 @@
+// #387: an owned array field inside an Arc<T> is cloned element-wise —
+// the clone's backing store is separate from the source's.
+class Bag implements Clone { items: i32[]; }
+let a: Arc<Bag> = new Bag();
+a.items = [1, 2, 3];
+let b = a.clone();
+b.items[0] = 99;
+console.log(a.items[0]);
+console.log(b.items[0]);
+console.log(b.items[2]);

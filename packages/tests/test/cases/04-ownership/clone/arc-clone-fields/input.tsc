@@ -1,0 +1,13 @@
+// #387: deep clone of an Arc<T> cascades into owned fields — the nested
+// value class is re-cloned, the string is retained, nothing is aliased.
+class Inner implements Clone { x: i32; }
+class Outer implements Clone { v: i32; tag: string; inner: Inner; }
+let a: Arc<Outer> = new Outer();
+a.tag = "deep";
+a.inner.x = 10;
+let b = a.clone();
+b.v = 99;
+b.inner.x = 77;
+console.log(a.inner.x);
+console.log(b.inner.x);
+console.log(b.tag);

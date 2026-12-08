@@ -1,6 +1,6 @@
 ## Clone
 
-> Spec status: verified · 2026-12-08 · #384 (A2), #387 (@heap)
+> Spec status: verified · 2026-12-08 · #384 (A2), #387 (@heap, Arc)
 
 `Clone` — интерфейс-маркер для deep copy. Два синтаксиса, одна семантика:
 
@@ -71,6 +71,27 @@ b.x = 99;                // a.x по-прежнему 1
 
 Вызов идёт по указателю без `&` (`Point_clone(a)`), тип результата — тот же `X *`. Гейт `implements Clone` действует как для value-классов (`E025` без него). Discriminated-union @heap-классы derived-клон не поддерживают (`E025` + help).
 
+### `Arc<T>` (#387)
+
+Deep copy для Arc-переменной — **новый независимый Arc**, а не рост refcount: `tsc_arc_alloc` свежего блока + копия payload + сброс заголовка (`refcount = 1`, `weakcount = 0`). До фикса `structuredClone(a)` молча копировал хэндл (`(Node *)(a)` — мутация клона меняла источник), `.clone()` выдавал невалидный C.
+
+```typescript
+class Counter implements Clone { v: i32; }
+let a: Arc<Counter> = new Counter();
+a.v = 7;
+let b = structuredClone(a);   // Counter *b = Counter_clone(a); — новый блок, refcount = 1
+b.v = 42;
+console.log(a.v);             // 7 — источник не тронут
+```
+
+Выводится указательная форма `static Counter *Counter_clone(const Counter *self)` с теми же категориями полей, что у @heap-формы: строки — retain, вложенные value-классы — `Y_clone`, nullable — malloc + клон pointee, @heap-поля — каскад, массивы — поэлементно.
+
+Особенности ARC-семантики:
+
+- `*_r = *self` затягивает refcount/weakcount источника — заголовок сбрасывается явно (`1`/`0`), клон — полноценный отдельный Arc
+- **поля `Arc<Y>` / `Weak<Y>` внутри класса копируются поверхностно** (шареный указатель) — так же, как в value-форме: weak-ссылки клонированного объекта продолжают указывать на исходные блоки; каскадного клонирования графа через Arc-поля нет
+- гейт `implements Clone` / рукописный `clone()` действует как обычно (`E025`); discriminated-union Arc-классы derived-клон не поддерживают (`E025` + help)
+
 **Массивы @heap-указателей** (`X[]`, элементы `X *`, массив владеет аллокациями — #361): `tsc_array_clone_X` клонирует каждый элемент через `X_clone` — свежая аллокация на элемент, клон-массив владеет своими pointee:
 
 ```typescript
@@ -124,7 +145,3 @@ return xs[0].clone();       // ok — вместо E009 для элемента-
 ### Spread
 
 Spread = всегда copy для всех типов (см. [08-spread-destructuring.md](../08-collections/08-spread-destructuring.md) — spread/destructuring/merge всегда copy) — независимо от `Clone`.
-
-### NOT YET
-
-- `Arc<T>` — deep copy через `structuredClone` не реализован; текущий вывод — поверхностное копирование хэндла

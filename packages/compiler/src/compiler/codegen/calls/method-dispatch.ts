@@ -1070,6 +1070,17 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
         ctx._ensureClassClone(innerName, callee);
         return `${innerName}_clone(${objC})`;
       }
+      // #387 p2: Arc<T> receivers — X_clone deep-copies the payload into a
+      // fresh tsc_arc_alloc block (an independent Arc, refcount = 1); the
+      // call goes through the pointer, no &.
+      if (cloneType && cloneType.endsWith(' *') && ctx._arcClasses?.get(cloneType.slice(0, -2))?.arc) {
+        const innerName = cloneType.slice(0, -2);
+        if (!ctx._classCloneable(innerName)) {
+          throw ctx.errorCode('E025', callee, { name: innerName });
+        }
+        ctx._ensureClassClone(innerName, callee);
+        return `${innerName}_clone(${objC})`;
+      }
       if (cloneType && ctx.classes.has(cloneType) && ctx.classes.get(cloneType)?._userClass) {
         if (!ctx._classCloneable(cloneType)) {
           throw ctx.errorCode('E025', callee, { name: cloneType });

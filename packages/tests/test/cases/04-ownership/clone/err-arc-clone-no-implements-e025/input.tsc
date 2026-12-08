@@ -1,0 +1,5 @@
+// #387: the Clone gate applies to Arc<T> deep clones as well — without
+// "implements Clone" (or a hand-written clone()) the clone is an E025.
+class Counter { v: i32; }
+let a: Arc<Counter> = new Counter();
+let b = a.clone();

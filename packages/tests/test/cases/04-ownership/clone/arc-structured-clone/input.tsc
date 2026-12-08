@@ -1,0 +1,9 @@
+// #387: structuredClone on an Arc<T> — the same deep copy as .clone():
+// a new tsc_arc_alloc block with its own refcount, not a shared handle.
+class Counter implements Clone { v: i32; }
+let a: Arc<Counter> = new Counter();
+a.v = 7;
+let b = structuredClone(a);
+b.v = 42;
+console.log(a.v);
+console.log(b.v);

@@ -318,6 +318,17 @@ export function _dispatchConversion(ctx: CodeGenContext, node: Call, lines: stri
         ctx._ensureClassClone(innerName, argNode);
         return `${innerName}_clone(${argC})`;
       }
+      // #387 p2: Arc<T> — X_clone deep-copies the payload into a fresh
+      // tsc_arc_alloc block (an independent Arc, refcount = 1); the source
+      // keeps its own handle and refcount untouched.
+      if (argType && argType.endsWith(' *') && ctx._arcClasses?.get(argType.slice(0, -2))?.arc) {
+        const innerName = argType.slice(0, -2);
+        if (!ctx._classCloneable(innerName)) {
+          throw ctx.errorCode('E025', argNode, { name: innerName });
+        }
+        ctx._ensureClassClone(innerName, argNode);
+        return `${innerName}_clone(${argC})`;
+      }
       if (argType && ctx.classes.get(argType)?._userClass) {
         if (!ctx._classCloneable(argType)) {
           throw ctx.errorCode('E025', argNode, { name: argType });

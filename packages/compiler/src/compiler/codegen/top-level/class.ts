@@ -882,6 +882,47 @@ export function _ensureClassClone(ctx: CodeGenContext, className: string, node: 
         ctx.addTop('');
         return;
     }
+    // #387 p2: Arc form — X_clone returns a FRESH tsc_arc_alloc block: a
+    // fully independent Arc with refcount = 1. Same field categories as the
+    // heap form, but the `*_r = *self` copy drags in the source's ARC header,
+    // so refcount/weakcount are reset right after (weak references keep
+    // pointing at the ORIGINAL block — Arc/Weak fields are shared pointers,
+    // a shallow copy of them is the correct clone, see the field scan above).
+    if (ctx._arcClasses?.get(className)?.arc) {
+        if (cls.isDiscriminatedUnion) {
+            throw ctx.errorCode('E025', node, { name: className }, { help: ['derived clone for discriminated-union Arc classes is not supported yet'] });
+        }
+        ctx.addTop(`static ${className} *${className}_clone(const ${className} *self) {`);
+        ctx.addTop(`    ${className} *_r = (${className} *)tsc_arc_alloc(sizeof(${className}));`);
+        ctx.addTop(`    *_r = *self;`);
+        ctx.addTop(`    _r->_refcount = 1;`);
+        ctx.addTop(`    _r->_weakcount = 0;`);
+        if (isThrowsClass) {
+            ctx.addTop(`    tsc_string_retain(_r->_base.message);`);
+        }
+        for (const fname of stringFields) {
+            ctx.addTop(`    tsc_string_retain(_r->${fname});`);
+        }
+        for (const cf of classFields) {
+            ctx.addTop(`    _r->${cf.name} = ${cf.ftype}_clone(&self->${cf.name});`);
+        }
+        for (const nf of nullableFields) {
+            ctx.addTop(`    if (self->${nf.name} != NULL) {`);
+            ctx.addTop(`        _r->${nf.name} = (${nf.innerName} *)tsc_malloc(sizeof(${nf.innerName}));`);
+            ctx.addTop(`        *_r->${nf.name} = ${nf.innerName}_clone(self->${nf.name});`);
+            ctx.addTop(`    }`);
+        }
+        for (const hf of heapFields) {
+            ctx.addTop(`    if (self->${hf.name} != NULL) { _r->${hf.name} = ${hf.innerName}_clone(self->${hf.name}); }`);
+        }
+        for (const af of arrayFields) {
+            ctx.addTop(`    _r->${af.name} = ${ctx._arrayCloneCall(af.argType, `self->${af.name}`, node)};`);
+        }
+        ctx.addTop(`    return _r;`);
+        ctx.addTop(`}`);
+        ctx.addTop('');
+        return;
+    }
     // Trivial value (no owned resources): struct copy IS the deep copy.
     if (stringFields.length === 0 && classFields.length === 0 && nullableFields.length === 0 && heapFields.length === 0 && arrayFields.length === 0 && !isThrowsClass) {
         ctx.addTop(`static ${className} ${className}_clone(const ${className} *self) {`);

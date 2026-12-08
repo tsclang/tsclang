@@ -1,0 +1,11 @@
+// #387: deep clone of an Arc<T> via .clone() — a fresh tsc_arc_alloc block
+// with refcount = 1; mutating the clone leaves the source untouched.
+class Counter implements Clone { v: i32; tag: string; }
+let a: Arc<Counter> = new Counter();
+a.v = 5;
+a.tag = "bolt";
+let b = a.clone();
+b.v = 99;
+console.log(a.v);
+console.log(b.v);
+console.log(b.tag);
