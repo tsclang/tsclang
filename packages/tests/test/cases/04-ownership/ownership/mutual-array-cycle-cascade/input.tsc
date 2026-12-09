@@ -1,0 +1,10 @@
+class A { bs: B[]; }
+class B { as: A[]; s: string; }
+function main(): void {
+    const a = new A();
+    let b = new B();
+    b.s = "x";
+    a.bs.push(b);
+    console.log(a.bs[0].as.length);
+    console.log(a.bs[0].s);
+}

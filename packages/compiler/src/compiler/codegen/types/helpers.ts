@@ -355,10 +355,40 @@ export function _ensureArrayStruct(ctx: CodeGenContext, arrName: string, et: str
     }
 }
 
+// #390: a cascade free macro referencing a class _free that is still being
+// written (the class sits on _classFreeStack below the current emission) needs
+// the name declared above the function being emitted right now — its
+// definition will land below (mutual array cycles: A { bs: B[] } +
+// B { as: A[] }: B_free's body expands the A macro and calls A_free before its
+// definition). The self-referential case (the element class IS the one being
+// emitted) recurses into its own body and needs nothing (#388 contract).
+function _fwdDeclFreeIfPending(ctx: CodeGenContext, cls: string, efree: string) {
+    if (ctx.classes.get(cls)?._classFreeFn) return; // defined above already
+    if (ctx._classFreeStack[ctx._classFreeStack.length - 1] === cls) return; // self-recursion
+    const key = `fwdfree_${efree}`;
+    if (ctx._emittedHelpers.has(key)) return;
+    ctx._emittedHelpers.add(key);
+    ctx.addTop(`static void ${efree}(${cls} *);`);
+}
+
 export function _ensureArrayFreeMacro(ctx: CodeGenContext, elemIdent: string, arrName: string, et: string) {
     const key = `free_${elemIdent}`;
     if (ctx._emittedHelpers.has(key)) return;
     ctx._emittedHelpers.add(key);
+    // #390: resolve the element class's _free BEFORE choosing the macro form.
+    // Registration alone is not enough: _classFreeFn is computed lazily by
+    // _ensureClassFree, and this macro can be the first one to ask (the
+    // array-field branch of _ensureClassFree calls here directly, bypassing
+    // the ensure-first _ensureArrayStruct does) — a resourceful element class
+    // registered but never ensured baked a raw macro and leaked its owned
+    // strings. Ensuring here puts the element _free above whatever is being
+    // emitted right now (nested-first, same as the class-fields branch).
+    // Mid-emission classes (on _classFreeStack) are left to the contract below.
+    const elemCls = et.endsWith(' *') ? et.slice(0, -2) : et;
+    if (ctx.classes.has(elemCls) && !ctx._classFreeStack.includes(elemCls)
+        && !ctx.classes.get(elemCls)!._classFreeEmitted) {
+        ctx._ensureClassFree(elemCls);
+    }
     if (elemIdent === 'tsc_unknown') {
       ctx.addFwd(`#define tsc_array_free_tsc_unknown(arr) do { Array_tsc_unknown *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) tsc_unknown_drop(&_a_->data[_i_]); if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     } else if (elemIdent === 'tsc_closure') {
@@ -376,6 +406,7 @@ export function _ensureArrayFreeMacro(ctx: CodeGenContext, elemIdent: string, ar
         // name is deterministic, so reference it before the definition —
         // macros expand at the use site, which sits below both.
         const efree = ctx.classes.get(et)!._classFreeFn ?? `${et}_free`;
+        _fwdDeclFreeIfPending(ctx, et, efree);
         ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) ${efree}(&_a_->data[_i_]); if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     } else if (et.endsWith(' *') && ctx.classes.get(et.slice(0, -2))?._isHeap) {
         // #361: @heap class elements are owned pointer allocations — release
@@ -389,6 +420,7 @@ export function _ensureArrayFreeMacro(ctx: CodeGenContext, elemIdent: string, ar
         // resource).
         const base = et.slice(0, -2);
         const efree = ctx.classes.get(base)?._classFreeFn ?? (ctx._classFreeStack.includes(base) ? `${base}_free` : null);
+        if (efree) _fwdDeclFreeIfPending(ctx, base, efree);
         const drop = efree ? `${efree}(_a_->data[_i_]); tsc_free(_a_->data[_i_])` : `tsc_free(_a_->data[_i_])`;
         ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) { if (_a_->data[_i_]) { ${drop}; } } if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     } else if (et.startsWith('Array_')) {

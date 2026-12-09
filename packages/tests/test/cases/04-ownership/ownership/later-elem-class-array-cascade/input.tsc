@@ -1,0 +1,10 @@
+class Box { kids: Item[]; tag: string; }
+class Item { name: string; }
+function main(): void {
+    const b = new Box();
+    b.tag = "b";
+    let it = new Item();
+    it.name = "i";
+    b.kids.push(it);
+    console.log(b.kids[0].name);
+}
