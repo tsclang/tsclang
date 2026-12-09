@@ -12,5 +12,6 @@ int main(void) {
     tsc_out_ch('\n');
     tsc_out_i32((int32_t)((uint32_t)vals.data[0] + (uint32_t)vals.data[1]));
     tsc_out_ch('\n');
+    tsc_array_free_i32(&vals);
     return 0;
 }

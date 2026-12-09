@@ -96,6 +96,20 @@ _cleanup:
 
 **Array-поля в cleanup:** для каждого array-поля с элементами non-примитивного типа (динамический массив) компилятор генерирует `tsc_array_free_*` в cleanup. Array-поля с `capacity=0` (non-owning) — `tsc_array_free_*` пропускает `free` (см. [08-arrays-ownership.md](../08-collections/08-arrays-ownership.md), Array `capacity` — owning vs non-owning).
 
+**Литералы массивов в expression-позиции (#394 Ф2b).** Литерал `[1, 2]` внутри async-функции (в условии, аргументе вызова, выражении) эмитится через statement-free top-level helper:
+
+```c
+static inline Array_i32 _arrlit_2(void) {
+    int32_t _b_[] = {1, 2};
+    int32_t *_d_ = (int32_t*)_tsc_arr_data_alloc(2 * sizeof(int32_t));
+    memcpy(_d_, _b_, 2 * sizeof(int32_t));
+    Array_i32 _r_ = {.data = _d_, .length = 2, .capacity = 2};
+    return _r_;   // + retains для borrowed string/class элементов
+}
+```
+
+Вызов `_arrlit_2()` — чистое выражение без pre-lines, поэтому переживает любой async-контекст оценки (условия, discarded pre-lines через `_selfE`). Heap-стор удовлетворяет инварианту «`capacity > 0` ⇒ heap data» — рост `push` (realloc) и death-site free безопасны. Старая эмиссия `static` + `capacity=0` давала realloc статического указателя (UB) и алиасила один стор между итерациями цикла. Ограничение то же, что было у static-стора: элементы литерала — чистые выражения. Non-owning `capacity=0` в async осталась только у group-binding `Promise.all` (view поверх `<имя>_data[N]` в state-кадре).
+
 ### 7.4 Ref\<T\> через await — запрещено
 
 Уже реализовано: если async-функция с `await` имеет параметр `Ref<T>`, компилятор выдаёт ошибку:

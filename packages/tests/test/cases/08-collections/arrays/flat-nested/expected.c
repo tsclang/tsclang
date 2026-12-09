@@ -30,6 +30,7 @@ int main(void) {
     tsc_out_ch('\n');
     tsc_out_i32(flat.data[4]);
     tsc_out_ch('\n');
+    tsc_array_free_i32(&flat);
     tsc_array_free_Array_i32(&arr);
     return 0;
 }

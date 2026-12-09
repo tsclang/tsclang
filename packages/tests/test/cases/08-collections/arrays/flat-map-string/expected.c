@@ -24,6 +24,7 @@ int main(void) {
     tsc_out_ch('\n');
     tsc_out_string(arr2.data[1]);
     tsc_out_ch('\n');
+    tsc_array_free_string(&arr2);
     tsc_array_free_string(&arr);
     return 0;
 }

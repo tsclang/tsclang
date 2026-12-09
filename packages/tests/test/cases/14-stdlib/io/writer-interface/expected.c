@@ -12,6 +12,7 @@ typedef struct { void *self; const Writer_vtable *vtable; } Writer;
 
 void emit_Writer_Array_u8(Writer w, Array_u8 data) {
     w.vtable->write(w.self, data.data, data.length);
+    tsc_array_free_u8(&data);
 }
 
 int main(void) {

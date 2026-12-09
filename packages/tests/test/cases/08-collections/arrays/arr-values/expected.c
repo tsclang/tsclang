@@ -15,6 +15,7 @@ int main(void) {
     tsc_out_ch('\n');
     tsc_out_f64((double)(v.data[2]));
     tsc_out_ch('\n');
+    tsc_array_free_f64(&v);
     tsc_array_free_f64(&arr);
     return 0;
 }

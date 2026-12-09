@@ -11,5 +11,6 @@ int main(void) {
     Array_i32 k = tsc_set_values_i32(s);
     tsc_out_u64((uint64_t)k.length);
     tsc_out_ch('\n');
+    tsc_array_free_i32(&k);
     return 0;
 }

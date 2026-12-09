@@ -42,6 +42,7 @@ int main(void) {
     tsc_out_u64((uint64_t)c.length);
     tsc_out_ch('\n');
     tsc_string_release(_arg_0);
+    tsc_array_free_Inner(&c);
     tsc_array_free_Inner(&arr);
     return 0;
 }

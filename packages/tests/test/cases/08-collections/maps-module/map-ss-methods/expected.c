@@ -11,5 +11,7 @@ int main(void) {
     Array_string vals = tsc_map_values_string_string(&m);
     tsc_out_u64((uint64_t)vals.length);
     tsc_out_ch('\n');
+    tsc_array_free_string(&vals);
+    tsc_array_free_string(&keys);
     return 0;
 }

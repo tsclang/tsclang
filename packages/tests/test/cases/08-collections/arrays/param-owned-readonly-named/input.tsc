@@ -1,0 +1,8 @@
+// #394 Ф2: ownership is unconditional — a read-only callee still releases
+// its owned param copy on exit; the caller's zeroed source turns its own
+// scope free into a no-op guard on a zeroed handle.
+function firstLen(a: string[]): i32 {
+    return a.length;
+}
+let arr = ["a", "b", "c"];
+console.log(firstLen(arr).toString());

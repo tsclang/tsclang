@@ -22,6 +22,22 @@ function hasBigintLiteral(e: Expression | null | undefined): boolean {
 const HEAP_ARRAY_KEYWORDS = ['tsc_array_create', 'tsc_array_filter', 'tsc_array_map',
                               'tsc_array_concat', 'tsc_array_slice'];
 
+// #394 Ф2: a call whose type is a by-value Array_T produces an owning rvalue
+// — the destination slot must get a death site like any owned array. The old
+// HEAP_ARRAY_KEYWORDS text scan only saw builtin allocators, so user
+// functions returning arrays leaked their store silently.
+// Borrowed view arrays are excluded — the same shapes the inferred-declaration
+// path skips (Array_ref_* elements point into the source object, Tuple_*_ref_*
+// entries borrow a field) — their store is stack/inline and never owned.
+export function _callReturnsOwnedArray(ctx: CodeGenContext, init: unknown): boolean {
+    if (!init || (init as { kind?: string }).kind !== 'Call') return false;
+    const t = ctx.inferType(init as never);
+    if (!t || !t.startsWith('Array_') || t.endsWith(' *')) return false;
+    const elemIdent = t.slice(6);
+    if (elemIdent.startsWith('ref_') || elemIdent.startsWith('Tuple_')) return false;
+    return true;
+}
+
 // A source binding can only be zeroed after a move when its C declaration is
 // not const-qualified: plain classes/structs suppress the qualifier, interior-
 // mutable collections keep it off; tuples and scalar aliases stay `const` and
@@ -1356,7 +1372,11 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
               _markArrayFieldMoved(ctx, p, node, init as Expression & { kind: 'Member'; object: { kind: 'Ident'; name: string }; prop: string }, _afGuard, name);
             }
             // Register cleanup if heap-allocated (new Array or method returning new array)
-            if (HEAP_ARRAY_KEYWORDS.some((k: string) => initC.includes(k))) {
+            if (HEAP_ARRAY_KEYWORDS.some((k: string) => initC.includes(k)) || _callReturnsOwnedArray(ctx, init)) {
+              // #394 Ф2: arbitrary calls (user fns, matchAll, map.entries) do
+              // not self-ensure their result's free helper — nested-array and
+              // MapEntry element macros must exist before the death site.
+              ctx._ensureArrayFreeMacro(elemIdent, arrName, et);
               ctx._registerCleanup(`tsc_array_free_${elemIdent}(&${name})`);
             }
           }
@@ -1406,12 +1426,19 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           // E004/E007 for non-zeroable owners) before any emission.
           const _afGuard = _guardArrayFieldMoveOut(ctx, node, init);
           if (tryArrayMoveDecl(ctx, node, lines, depth, name, ctype, init, varKind)) return;
+          const _ownedCallArr = _callReturnsOwnedArray(ctx, init);
           const initC = ctx.exprToC(init, lines, depth);
-          const isHeap = HEAP_ARRAY_KEYWORDS.some((k: string) => initC.includes(k));
+          const isHeap = HEAP_ARRAY_KEYWORDS.some((k: string) => initC.includes(k)) || _ownedCallArr;
           const suppressConst2 = ctx._lastSuppressConst;
           ctx._lastSuppressConst = undefined;
           if (isHeap) {
             p(`${ctype} ${name} = ${initC};`);
+            if (_ownedCallArr) {
+              // #394 Ф2: arbitrary calls (user fns, matchAll, map.entries) do
+              // not self-ensure their result's free helper — ensure it before
+              // the death site (idempotent for keyword-covered paths).
+              ctx._ensureArrayFreeMacro(elemIdent, ctype, etC2);
+            }
             ctx._registerCleanup(`tsc_array_free_${elemIdent}(&${name})`);
           } else {
             const effQual2 = suppressConst2 ? '' : qualifier;

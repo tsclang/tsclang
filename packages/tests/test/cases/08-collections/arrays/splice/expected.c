@@ -15,6 +15,7 @@ int main(void) {
     tsc_out_ch('\n');
     tsc_out_u64((uint64_t)removed.length);
     tsc_out_ch('\n');
+    tsc_array_free_f64(&removed);
     tsc_array_free_f64(&arr);
     return 0;
 }

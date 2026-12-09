@@ -1,0 +1,7 @@
+// #394 Ф2: an array literal in expression position (a call argument) must be
+// heap-backed — a push inside the callee would realloc a stack buffer (UB).
+function grow(a: string[]): i32 {
+    a.push("d");
+    return a.length;
+}
+console.log(grow(["a", "b", "c"]).toString());

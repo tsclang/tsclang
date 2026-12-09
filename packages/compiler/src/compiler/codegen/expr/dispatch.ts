@@ -669,11 +669,6 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
         } else if (resolveDecimalBase(ctx, elemType)) {
           ctx._expectedType = resolveDecimalBase(ctx, elemType);
         }
-        // #394: elements of an array-of-arrays render under the owning-slot
-        // flag — a nested ArrayLit then heap-copies its buffer instead of
-        // borrowing the stack (see the _arrLitElemPos branch below).
-        const prevLitElemPos = ctx._arrLitElemPos;
-        if (elemType.startsWith('Array_')) ctx._arrLitElemPos = true;
         const items = elems.map((e: { expr: Expression }) => {
           let c = ctx.exprToC(e.expr, lines, depth);
           if (e.expr.kind === 'Ident') {
@@ -693,25 +688,28 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
           }
           return c;
         });
-        ctx._arrLitElemPos = prevLitElemPos;
         ctx._expectedType = prevExpected;
         if (ctx._inAsyncFunc) {
-          ctx.topLevel.push(`static ${elemType} ${dataVar}[] = {${items.join(', ')}};`);
-          return `(${arrType}){.data = ${dataVar}, .length = ${elems.length}, .capacity = 0}`;
-        }
-        if (ctx._arrLitElemPos && !ctx._inHoistedLambda
-            && !node.elems.some((e: { spread?: boolean }) => e.spread)) {
-            // #394: this literal is an element of an outer array literal —
-            // the outer store heap-copies the slot, so the buffer must be
-            // heap-backed too (invariant: capacity > 0 ⇒ heap data): push or
-            // realloc through the outer would move a stack pointer, and the
-            // recursive free macro would free it. Borrowed elements get the
-            // #396 per-slot retain; the recursive macro releases them back.
-            const comp = heapArrayLitStore(ctx, items, elemType, (l: string) => lines.push(l));
-            const tmp = `_arrlit_${ctx.tempCount++}`;
-            lines.push(`${arrType} ${tmp} = ${comp};`);
-            borrowedElemRetains(ctx, node, elemType, tmp, (l: string) => lines.push(l));
-            return tmp;
+          // #394 Ф2b: heap-back the literal through a top-level helper — the
+          // old `static` + capacity=0 store handed a pushing callee realloc()
+          // of a static pointer (UB) and aliased one store across loop
+          // iterations. A statement-free `_arrlit_N()` call survives every
+          // async evaluation context (conditions, discarded pre-lines via
+          // _selfE), while the owning handle satisfies "capacity > 0 ⇒ heap
+          // data" for push growth and death-site frees. Elements must be
+          // pure expressions — the same constraint the static store already
+          // had. Borrowed string/class slots get the #396/#388 retains.
+          const fn = `_arrlit_${ctx.tempCount++}`;
+          const n = items.length;
+          ctx.topLevel.push(`static inline ${arrType} ${fn}(void) {`);
+          ctx.topLevel.push(`    ${elemType} _b_[] = {${items.join(', ')}};`);
+          ctx.topLevel.push(`    ${elemType} *_d_ = (${elemType}*)_tsc_arr_data_alloc(${n} * sizeof(${elemType}));`);
+          ctx.topLevel.push(`    memcpy(_d_, _b_, ${n} * sizeof(${elemType}));`);
+          ctx.topLevel.push(`    ${arrType} _r_ = {.data = _d_, .length = ${n}, .capacity = ${n}};`);
+          borrowedElemRetains(ctx, node, elemType, '_r_', (l: string) => ctx.topLevel.push(`    ${l}`));
+          ctx.topLevel.push(`    return _r_;`);
+          ctx.topLevel.push(`}`);
+          return `${fn}()`;
         }
         if (ctx._inHoistedLambda) {
           // #394: allocate through the fail-fast counting wrapper — the
@@ -728,8 +726,18 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
           for (const ai of assignItems) lines.push(`${ai};`);
           return `(${arrType}){.data = ${dataVar}, .length = ${elems.length}, .capacity = ${elems.length}}`;
         }
-        lines.push(`${elemType} ${dataVar}[] = {${items.join(', ')}};`);
-        return `(${arrType}){.data = ${dataVar}, .length = ${elems.length}, .capacity = ${elems.length}}`;
+        // #394 Ф2: expression-position literals are heap-backed — the handle
+        // can reach any death site (callee push reallocs, callee param free,
+        // return, field store), and the runtime invariant "capacity > 0 ⇒
+        // heap data" lets each of them act unconditionally. A stack buffer
+        // here was UB at both ends (see expr-lit-arg-push). Borrowed elements
+        // get the #396/#388 per-slot retain; the consumer's free macro
+        // releases them back.
+        const comp = heapArrayLitStore(ctx, items, elemType, (l: string) => lines.push(l));
+        const tmp = `_arrlit_${ctx.tempCount++}`;
+        lines.push(`${arrType} ${tmp} = ${comp};`);
+        borrowedElemRetains(ctx, node, elemType, tmp, (l: string) => lines.push(l));
+        return tmp;
       }
 
       case 'ObjLit': {

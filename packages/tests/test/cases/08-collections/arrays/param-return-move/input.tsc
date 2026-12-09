@@ -1,0 +1,8 @@
+// #394 Ф2: `return a;` moves the payload out of the param — the param
+// release is suppressed on the return path (owned-return route); the
+// caller's binding now owns the store and frees it at its scope end.
+function id(a: string[]): string[] {
+    return a;
+}
+let r = id(["x", "y"]);
+console.log(r[1]);

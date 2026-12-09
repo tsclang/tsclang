@@ -44,8 +44,11 @@ static inline Array_f64* tsc_unknown_get_Array_f64(const tsc_unknown *self) { Ar
 
 int main(void) {
     TSC_INIT();
-    double _arr_data_0[] = {1, 2, 3};
-    tsc_unknown x = tsc_unknown_from_Array_f64((Array_f64){.data = _arr_data_0, .length = 3, .capacity = 3});
+    double _lit_1[] = {1, 2, 3};
+    double *_d_2 = (double*)_tsc_arr_data_alloc(3 * sizeof(double));
+    memcpy(_d_2, _lit_1, 3 * sizeof(double));
+    Array_f64 _arrlit_3 = {.data = _d_2, .length = 3, .capacity = 3};
+    tsc_unknown x = tsc_unknown_from_Array_f64(_arrlit_3);
     tsc_out_bool(x.type_id == 7);
     tsc_out_ch('\n');
     tsc_unknown_drop(&x);

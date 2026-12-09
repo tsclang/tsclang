@@ -4,6 +4,7 @@ import type { Expression, Call, Argument, SymbolInfo, Param, TypeRef } from '@ts
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { escapeCString } from '../expr/literals.js';
 import { _moveZeroableC } from '../stmt/vardecl.js';
+import { heapArrayLitStore } from '../misc/arrays.js';
 
 // True when the expression contains a Call anywhere — such a callee has side
 // effects (e.g. a factory allocating a closure env) and must be evaluated once.
@@ -572,7 +573,11 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
         // #384: a field/element argument is a shallow copy the callee will
         // release while the owner still frees the original — reject it
         // (same rule as _moveMarkOwnedArgs for methods/closures).
-        if (a.expr.kind !== 'Ident' && paramType && ctx.classes.get(paramType)?._userClass) {
+        // #394 Ф2: extended to by-value Array_ params — the callee's param
+        // release is now unconditional, so the same double-free hazard applies.
+        if (a.expr.kind !== 'Ident' && paramType
+          && (ctx.classes.get(paramType)?._userClass
+            || (paramType.startsWith('Array_') && !paramType.endsWith(' *')))) {
           ctx._checkMoveOutOfOwner(a.expr);
         }
         // Move semantics: class/array-by-value arg passed to function → mark source as moved
@@ -611,7 +616,9 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
               // source's own cleanup and the callee's param release both free
               // the same payload. Covers let locals, fn params (owned by the
               // callee once passed), and const under strict (W008 warned above).
-              if (_hasFields && (_moveArgSym.varKind === 'let' || _moveArgSym._isFnParam
+              // #394 Ф2: arrays too — the callee's param release is now
+              // unconditional, so the caller's slot must not keep the handle.
+              if ((_hasFields || _isArray) && (_moveArgSym.varKind === 'let' || _moveArgSym._isFnParam
                 || (_moveArgSym.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, paramType)))) {
                 if (!ctx._postStmtCleanups) ctx._postStmtCleanups = [];
                 ctx._postStmtCleanups.push(`${I}${a.expr.name} = (${paramType}){0};`);
@@ -668,11 +675,18 @@ export function _dispatchArrayStatic(ctx: CodeGenContext, node: Call, lines: str
     const itemsC = args.map((a: { expr: Expression }) => ctx.exprToC(a.expr, lines, depth));
     const count = itemsC.length;
     const tmpArr = `_of_${ctx.tempCount++}`;
+    const itemTemps: string[] = [];
     for (let i = 0; i < count; i++) {
-      lines.push(`${I}${etCType} ${tmpArr}_${i} = ${itemsC[i]};`);
+      const t = `${tmpArr}_${i}`;
+      lines.push(`${I}${etCType} ${t} = ${itemsC[i]};`);
+      itemTemps.push(t);
     }
-    lines.push(`${I}${etCType} ${tmpArr}_data[] = {${itemsC.map((_, i: number) => `${tmpArr}_${i}`).join(', ')}};`);
-    lines.push(`${I}${arrName} ${tmpArr} = {.data = ${tmpArr}_data, .length = ${count}, .capacity = ${count}};`);
+    // #394 Ф2: heapify the store — Array.of is an owning constructor, the
+    // result handle can reach any death site (tsc_array_free at scope exit,
+    // callee param free), and a stack buffer with capacity > 0 broke the
+    // "capacity > 0 ⇒ heap data" invariant (_tsc_arr_data_free on stack).
+    const ofInit = heapArrayLitStore(ctx, itemTemps, etCType, (l: string) => lines.push(`${I}${l}`));
+    lines.push(`${I}${arrName} ${tmpArr} = ${ofInit};`);
     return `${tmpArr}`;
 }
 
@@ -691,15 +705,18 @@ export function _dispatchObjectStatic(ctx: CodeGenContext, node: Call, lines: st
     const fields = cls.fields;
     const I = ' '.repeat(ctx.indent * depth);
     if (prop === 'keys') {
-      const argC = ctx.exprToC(argExpr, lines, depth);
-      const tmpObj = `_obj_${ctx.tempCount++}`;
-      lines.push(`${I}${objType} ${tmpObj} = ${argC};`);
-      ctx._ensureArrayStruct('Array_string', 'String');
-      const keysData = fields.map((f: { name: string }) => `STR_LIT("${f.name}")`).join(', ');
-      const tmpArr = `_keys_${ctx.tempCount++}`;
-      lines.push(`${I}String ${tmpArr}_data[] = {${keysData}};`);
-      lines.push(`${I}Array_string ${tmpArr} = {.data = ${tmpArr}_data, .length = ${fields.length}, .capacity = ${fields.length}};`);
-      return `${tmpArr}`;
+        const argC = ctx.exprToC(argExpr, lines, depth);
+        const tmpObj = `_obj_${ctx.tempCount++}`;
+        lines.push(`${I}${objType} ${tmpObj} = ${argC};`);
+        ctx._ensureArrayStruct('Array_string', 'String');
+        // #394 Ф2: heapify the store — Object.keys builds an owning Array_string
+        // (STR_LIT keys are immortal, release is a no-op guard), so the result
+        // must satisfy "capacity > 0 ⇒ heap data" for its scope free.
+        const keysElems = fields.map((f: { name: string }) => `STR_LIT("${f.name}")`);
+        const tmpArr = `_keys_${ctx.tempCount++}`;
+        const keysInit = heapArrayLitStore(ctx, keysElems, 'String', (l: string) => lines.push(`${I}${l}`));
+        lines.push(`${I}Array_string ${tmpArr} = ${keysInit};`);
+        return `${tmpArr}`;
     }
     const fieldTypes = fields.map((f) => ctx.resolveType(f.typeAnn));
     const firstType = fieldTypes[0];

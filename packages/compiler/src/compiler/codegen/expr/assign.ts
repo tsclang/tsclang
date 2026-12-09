@@ -718,8 +718,10 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
           }
           ctx._ensureArrayPushMacro(elemIdent, arrSym.ctype, et);
           // Same ownership anchor as the .push() method: the free registers
-          // at the array's declaration scope (deduped), length knowledge drops
-          if (!arrSym._promotedGlobal && !arrSym._isStaticArray) {
+          // at the array's declaration scope (deduped), length knowledge drops.
+          // #394 Ф2: fn params skip — the body-frame param cleanup already
+          // owns the release (a param has no declaration frame to anchor to).
+          if (!arrSym._promotedGlobal && !arrSym._isStaticArray && !arrSym._isFnParam) {
             ctx._registerSymCleanup(node.left.object.name, `tsc_array_free_${elemIdent}(&${node.left.object.name})`);
           }
           arrSym.arraySize = undefined;

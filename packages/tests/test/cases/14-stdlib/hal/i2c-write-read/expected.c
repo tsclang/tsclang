@@ -10,6 +10,7 @@ int main(void) {
     tsc_i2c_write(0x48, data.data, data.length);
     Array_u8 rx = tsc_i2c_read(0x48, 2);
     (void)rx;
+    tsc_array_free_u8(&rx);
     tsc_array_free_u8(&data);
     return 0;
 }

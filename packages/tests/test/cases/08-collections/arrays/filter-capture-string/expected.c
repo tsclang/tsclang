@@ -34,6 +34,7 @@ Array_i32 filterAbove_Array_i32_i32(Array_i32 items, int32_t threshold) {
     _tsc_cb_env_1 = _cb_env_1;
     Array_i32 _ret_0 = tsc_array_filter_i32(items, _closure_1_adapter);
     tsc_env_release(env);
+    tsc_array_free_i32(&items);
     return _ret_0;
 }
 
@@ -46,6 +47,8 @@ int main(void) {
     Array_i32 result = filterAbove_Array_i32_i32(arr, 3);
     tsc_out_string(tsc_array_join_i32(result, STR_LIT(", ")));
     tsc_out_ch('\n');
+    arr = (Array_i32){0};
+    tsc_array_free_i32(&result);
     tsc_array_free_i32(&arr);
     return 0;
 }

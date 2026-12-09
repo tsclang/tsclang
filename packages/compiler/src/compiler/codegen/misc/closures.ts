@@ -424,6 +424,15 @@ function _hoistClosureImpl(ctx: CodeGenContext, arrowNode: Arrow | FuncExpr, var
           _paramCleanups.push(`${_freeFn}(&${p.name})`);
           _classParamNames.add(p.name);
         }
+      } else if (p.typeAnn && ct.startsWith('Array_') && !ct.endsWith(' *')) {
+        // #394 Ф2: a by-value Array_ param is an owned local of the closure —
+        // same rule as a value-class param (#355), see func.ts. The free macro
+        // is an #define in the fwd section (above the lambda), so no forward
+        // declaration is needed.
+        const _elemIdent = ct.slice(6);
+        ctx._ensureArrayStruct(ct, ctx._arrIdentToCType(_elemIdent));
+        ctx._ensureArrayFreeMacro(_elemIdent, ct, ctx._arrIdentToCType(_elemIdent));
+        _paramCleanups.push(`tsc_array_free_${_elemIdent}(&${p.name})`);
       }
     }
     const bodyLines: string[] = [];

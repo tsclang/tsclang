@@ -1,6 +1,6 @@
 # 08 — Массивы: ownership и семантика присваивания
 
-> Spec status: verified · 2026-12-08 · #386
+> Spec status: verified · 2026-12-09 · #386, #394 Ф2
 
 Массивы — **move semantics**, как классы. Присваивание передаёт ownership, оригинал обнуляется.
 
@@ -18,42 +18,84 @@
 
 **Перенос cleanup (#360).** Вместе с ownership к `b` переходит и регистрация
 `tsc_array_free_T(&a)` → `tsc_array_free_T(&b)` (рамка объявления `b`): выход
-из scope освобождает payload ровно один раз. Источник без регистрации
-(стек-литерал) не создаёт её и у назначения.
+из scope освобождает payload ровно один раз. Источник без регистрации —
+заёмное view (`ref_`/`Tuple_`) — не создаёт её и у назначения.
 
-**Литералы и алиасы (#360).** Литерал `[1, 2, 3]` живёт в статическом C-буфере.
-Если где-то в блоке по массиву (или по любому `let b = a`-алиасу этого массива)
-вызывается `push`, pre-scan heapify-ит объявление КОРНЯ: элементы копируются в
-heap при объявлении (`_tsc_xmalloc` + `memcpy`), регистрируется cleanup — push
-не сделает `realloc` статического буфера (UB). Правило распространяется на
-цепочки алиасов (`let b = a; let c = b; c.push(4);` heapify-ит `a`).
+**Литералы — всегда heap (#394 Ф2).** Любой owning-литерал `[1, 2, 3]` кладёт
+элементы в heap-буфер прямо при объявлении (`_lit_N` staging-буфер →
+`_tsc_arr_data_alloc` + `memcpy`), регистрируется cleanup. Инвариант runtime:
+**`capacity > 0 ⇒ data в heap`** — free-макрос освобождает `data` только при
+`capacity > 0`, `push` делает `realloc` при `length >= capacity`; статический
+или стековый буфер с `capacity > 0` сломал бы оба пути (UB). Исторический
+pre-scan «heapify только если в блоке есть push» (#360) упразднён — heap-стор
+стоит всегда, предсказуемо и без анализа потока. То же правило для
+конструкторов-владельцев: `Array.of(...)`, `Object.keys(o)`, литералы в
+expression-позиции (внутри async — через statement-free helper
+`_arrlit_N()`, см. [10-async-ownership.md](../10-async/10-async-ownership.md)). Источники
+`capacity = 0` остались только у невладеющих range-view (`.slice()` без
+push-роста не делает realloc — view не растёт).
+
+Заёмные view (`Object.values(o)` → `Array_ref_T`, `Tuple_*_ref_*`) — исключение:
+их стор стековый/inline, cleanup не регистрируется, владения нет.
 
 ### Передача в функцию
 
+By-value параметр-массив (`param: T[]`) — **owned-локаль callee**, зеркало
+правила value-классов #355: у callee есть все точки смерти, у caller'а их нет.
+
 | Паттерн | Семантика | C-вывод |
 |---------|-----------|---------|
-| `foo(a)` (param: `T[]`) | Move binding'а: чтение `a` после вызова — `E002`; payload-cleanup остаётся у caller'а (callee НЕ освобождает параметры-массивы — single free) | `foo(a);` — слот не затирается, cleanup caller'а освобождает на выходе из scope |
-| `foo(o.arr)` — массив-поле как аргумент (#384 A3) | ✅ легально по той же причине: handle-копия, single free у владельца | `take_Array_Inner(o.arr);` — без zero-out, без `_movedFields` |
-| `foo(arr2[0])` — элемент-массив как аргумент (`arr2: Inner[][]`, #384 A3) | ✅ легально: элемент — handle-копия `Array_Inner`, callee её не освобождает | — |
+| `foo(a)` (param: `T[]`) | Move: callee владеет параметром, освобождает на каждом выходе (`return`/конец тела); `return a;` подавляет free параметра — ownership уходит вызывающему. Caller затирает именованный источник post-stmt; чтение `a` после вызова — `E002` | callee: `tsc_array_free_T(&arr)` на выходах; caller: `foo(a); a = (Array_T){0};` |
+| `foo(o.arr)` — массив-поле как аргумент | ❌ `E007: cannot move out of field` (как `let b = o.arr` вне владельца) — владелец-класс не может отдать поле by-value | — |
+| `foo(arr2[0])` — элемент-массив как аргумент (`arr2: Inner[][]`) | ❌ `E009: cannot move out of array by index` — перенос owned payload из элемента | — |
+| источник `const a` | ❌ `E003: cannot move out of const` | — |
+| `foo(a.slice())` / `foo(a.clone())` | ✅ escape-hatch: новый owning-массив, callee его освобождает | heap-стор + free у callee |
 
 ```typescript
-function sum(arr: number[]): number { ... }
+function sum(arr: number[]): number { ... }   // arr — owned callee
 let data = [1, 2, 3];
 sum(data);
 console.log(data.length);  // ❌ E002: use after move
 ```
 
 ```c
-double sum_Array_f64(Array_f64 arr) { ... }  // arr — копия handle, callee не free
+double sum_Array_f64(Array_f64 arr) {          // owned-локаль callee
+    ...
+    tsc_array_free_f64(&arr);                  // на каждом выходе, кроме return arr
+}
 Array_f64 data = ...;
 sum_Array_f64(data);
-tsc_array_free_f64(&data);  // cleanup caller'а на выходе из scope
+data = (Array_f64){0};                          // caller zero-out post-stmt
 ```
 
-Примечание: zero-out слота у caller'а здесь не делается — при незатёртом
-handle едиственная точка освобождения payload остаётся cleanup caller'а
-(single free). Это осознанное отличие от локального move (`let b = a`),
-где ownership фактически переходит и cleanup переносится.
+Литерал/rvalue-аргумент (`foo([1, 2, 3])`) — heap-времянка, callee её
+освобождает; caller не имеет слота и не затирает ничего. Владение
+перешло ровно один раз, single free сохранён во всех ветках.
+
+### Результат вызова — owning-массив (#394 Ф2)
+
+Любой вызов, чей тип — by-value `Array_T` (`return` из пользовательской
+функции, `.clone()`, `Array.from`, `Object.keys`, `.splice()`,
+`.toReversed()`, `.flat()`, `encodeUtf8`, `i2c.read`, …), даёт назначению
+точку смерти: слот-приёмник получает cleanup `tsc_array_free_T` на выходе из
+scope. Правило структурное — по inferred-типу вызова, а не по списку имён
+builtin-аллокаторов (пользовательские `function make(): i32[]` раньше
+утекали молча).
+
+**Заёмные view — исключение** (cleanup не ставится, стор стековый/inline):
+элемент-тип `ref_*` (`Object.values(o)` → `Array_ref_T`) и `Tuple_*_ref_*`
+(`Object.entries`-подобные) — те же формы, что inferred-декларации уже
+пропускают: данные указывают в источник, владения нет.
+
+**Кавеят глобального/программного времени жизни.** Глобальный слот
+`let g = makeArr()` живёт до конца программы; cleanup эмитится как обычно
+(в `main`/atexit-зону), `g = makeArr()` повторно сначала освобождает старый
+payload. Если массив переживает вызов `main` (runtime-статическое
+использование) — возвращайте `.slice()`-копию или держите `Ref`.
+
+**Возврат из callee.** `return a;` на параметре-массиве подавляет его free
+(ownership уходит вызывающему); `return xs[0]` / `return this.arr` — `E009` /
+`E007` (см. выше).
 
 ### Ref\<T\> / Mut\<T\>
 
@@ -119,7 +161,7 @@ const b = arr2[0].clone();                          // ✅ deep copy (элеме
 | `o.arr = new Inner[3]` | Heap + zero-init | `Inner *_d_0 = _tsc_xmalloc(3 * sizeof(Inner)); memset(_d_0, 0, ...); tsc_array_free_Inner(&o.arr); o.arr = (Array_Inner){.data = _d_0, .length = 3, .capacity = 3};` |
 | `o.arr = a` (`a: let`, heap-источник) | **Move**: handle переносится, источник затирается | `tsc_array_free_Inner(&o.arr); o.arr = a; a = (Array_Inner){0};` |
 | `o.arr = a` (`a` — стек-литерал) | Heapify-копия: payload копируется в heap, источник затирается | `tsc_array_free_Inner(&o.arr); Inner *_d_1 = _tsc_xmalloc(a.length * ...); memcpy(_d_1, a.data, ...); o.arr = (Array_Inner){.data = _d_1, ...}; a = (Array_Inner){0};` |
-| `o.arr = a` / `this.arr = a` (`a` — параметр-массив функции/метода, включая конструктор) | Heapify-копия с retain: callee не владеет параметрами (single free, вызывающий чистит свой handle), параметр остаётся жив — читать `a` после можно, затирания нет | `tsc_array_free_Inner(&o.arr); Inner *_d_1 = _tsc_xmalloc(a.length * ...); memcpy(_d_1, a.data, ...); for (size_t _ri_ = 0; ...) tsc_string_retain(_d_1[_ri_].tag); o.arr = (Array_Inner){.data = _d_1, .length = a.length, .capacity = a.length};` — retain-цикл по контракту push-макроса (String-элементы и String-слоты классов; примитивы — без цикла) |
+| `o.arr = a` / `this.arr = a` (`a` — параметр-массив функции/метода, включая конструктор) | Heapify-копия с retain (#394 Ф2): параметр — owned-локаль callee и умирает на выходе (`tsc_array_free_T(&a)`), поэтому поле получает собственную копию с retain — free параметра в конце отпускает оригиналы, double free нет; в теле функции `a` читаемо до выхода | `tsc_array_free_Inner(&o.arr); Inner *_d_1 = _tsc_xmalloc(a.length * ...); memcpy(_d_1, a.data, ...); for (size_t _ri_ = 0; ...) tsc_string_retain(_d_1[_ri_].tag); o.arr = (Array_Inner){.data = _d_1, .length = a.length, .capacity = a.length};` — retain-цикл по контракту push-макроса (String-элементы и String-слоты классов; примитивы — без цикла) |
 | `o.arr = a` (`a: const`) | ❌ `E003` / strict: ⚠️ `W008` + move | как move из const-источника |
 | чтение `a` после `o.arr = a` | ❌ `E002: use of moved value` | — |
 | `o.arr = xs[0]` (`xs: Inner[][]`) | ❌ `E009: cannot move out of array by index` | — |
@@ -229,7 +271,7 @@ function view(arr: Ref<number[]>): void { /* borrow */ }
 ```
 
 ```c
-void process_Array_f64(Array_f64 arr) { /* arr — копия handle; binding у caller помечен moved (E002), cleanup остаётся у caller */ }
+void process_Array_f64(Array_f64 arr) { /* arr — owned-локаль callee: tsc_array_free_f64(&arr) на каждом выходе; caller затирает источник post-stmt */ }
 void view_Array_f64(const Array_f64 *arr) { /* borrow pointer */ }
 ```
 
@@ -354,7 +396,10 @@ console.log(names[0]);  // "Alice" — жив
 **Источники `capacity = 0` (non-owning):**
 
 1. **Array range expression** (`arr[1..3]`): `{.data = arr.data + 1, .length = 2, .capacity = 0}` — view в оригинальный массив
-2. **Async array literals**: в async-функциях данные литерала размещаются как `static` (переживают poll-цикл), struct = `{.data = static_arr, .length = N, .capacity = 0}`
+
+Owning-литералы (включая async — через statement-free helper `_arrlit_N()`,
+эмитящий heap-стор и возвращающий handle) всегда имеют `capacity > 0` и
+`data` в heap — мутация и death-site free безопасны везде (#394 Ф2).
 
 **`tsc_array_free_*` guard:**
 

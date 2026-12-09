@@ -9,6 +9,7 @@ int main(void) {
     Array_string arr2 = tsc_array_with_string(arr, 1, STR_LIT("x"));
     tsc_out_string(arr2.data[1]);
     tsc_out_ch('\n');
+    tsc_array_free_string(&arr2);
     tsc_array_free_string(&arr);
     return 0;
 }

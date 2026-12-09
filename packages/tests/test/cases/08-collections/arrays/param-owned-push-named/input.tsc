@@ -1,0 +1,10 @@
+// #394 Ф2: a by-value array param is an owned local of the callee (#355 rule
+// extended to arrays): grow2 releases its copy on every exit and the caller
+// zeroes the source post-stmt — exactly one free. The old code freed the same
+// store twice (callee push-registration + caller scope free).
+function grow2(a: string[]): i32 {
+    a.push("d");
+    return a.length;
+}
+let arr = ["a", "b", "c"];
+console.log(grow2(arr).toString());

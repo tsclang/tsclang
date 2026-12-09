@@ -35,6 +35,7 @@ void printScaled_Array_i32_i32(Array_i32 items, int32_t factor) {
     _tsc_cb_env_1 = _cb_env_1;
     tsc_array_foreach_i32(items, _closure_1_adapter);
     tsc_env_release(env);
+    tsc_array_free_i32(&items);
 }
 
 int main(void) {
@@ -44,6 +45,7 @@ int main(void) {
     memcpy(_d_1, _lit_0, 3 * sizeof(int32_t));
     Array_i32 arr = {.data = _d_1, .length = 3, .capacity = 3};
     printScaled_Array_i32_i32(arr, 3);
+    arr = (Array_i32){0};
     tsc_array_free_i32(&arr);
     return 0;
 }

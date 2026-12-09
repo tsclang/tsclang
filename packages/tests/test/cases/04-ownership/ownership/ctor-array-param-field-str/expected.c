@@ -9,6 +9,7 @@ static Box Box_new(Array_string a) {
     memcpy(_d_0, a.data, a.length * sizeof(String));
     for (size_t _ri_ = 0; _ri_ < a.length; _ri_++) tsc_string_retain(_d_0[_ri_]);
     self.names = (Array_string){.data = _d_0, .length = a.length, .capacity = a.length};
+    tsc_array_free_string(&a);
     return self;
 }
 
@@ -18,8 +19,11 @@ static void Box_free(Box *self) {
 }
 
 void _tsc_main(void) {
-    String _arr_data_1[] = {STR_LIT("x"), STR_LIT("y")};
-    Box b = Box_new((Array_string){.data = _arr_data_1, .length = 2, .capacity = 2});
+    String _lit_2[] = {STR_LIT("x"), STR_LIT("y")};
+    String *_d_3 = (String*)_tsc_arr_data_alloc(2 * sizeof(String));
+    memcpy(_d_3, _lit_2, 2 * sizeof(String));
+    Array_string _arrlit_4 = {.data = _d_3, .length = 2, .capacity = 2};
+    Box b = Box_new(_arrlit_4);
     tsc_out_string(b.names.data[0]);
     tsc_out_ch('\n');
     tsc_out_string(b.names.data[1]);

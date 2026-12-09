@@ -18,12 +18,18 @@ typedef struct {
     Array_i32 arr;
     getValue_state _await_0;
 } foo_state;
-static int32_t _arr_data_0[] = {10, 20, 30};
+static inline Array_i32 _arrlit_1(void) {
+    int32_t _b_[] = {10, 20, 30};
+    int32_t *_d_ = (int32_t*)_tsc_arr_data_alloc(3 * sizeof(int32_t));
+    memcpy(_d_, _b_, 3 * sizeof(int32_t));
+    Array_i32 _r_ = {.data = _d_, .length = 3, .capacity = 3};
+    return _r_;
+}
 
 static void foo_poll(foo_state *self) {
     switch (self->_state) {
         case 0:
-            self->arr = (Array_i32){.data = _arr_data_0, .length = 3, .capacity = 0};
+            self->arr = _arrlit_1();
             self->_await_0 = (getValue_state){0};
             self->_state = 1;
             /* fall through */

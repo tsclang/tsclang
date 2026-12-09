@@ -34,6 +34,7 @@ int32_t sumScaled_Array_i32_i32(Array_i32 items, int32_t factor) {
     _tsc_cb_env_1 = _cb_env_1;
     double _ret_0 = tsc_array_reduce_i32_f64(items, _closure_1_adapter, 0);
     tsc_env_release(env);
+    tsc_array_free_i32(&items);
     return _ret_0;
 }
 
@@ -44,6 +45,7 @@ int main(void) {
     memcpy(_d_2, _lit_1, 4 * sizeof(int32_t));
     Array_i32 arr = {.data = _d_2, .length = 4, .capacity = 4};
     int32_t result = sumScaled_Array_i32_i32(arr, 10);
+    arr = (Array_i32){0};
     tsc_out_i32(result);
     tsc_out_ch('\n');
     tsc_array_free_i32(&arr);

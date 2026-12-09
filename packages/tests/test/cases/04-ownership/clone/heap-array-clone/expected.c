@@ -43,6 +43,7 @@ int main(void) {
     tsc_out_ch('\n');
     tsc_out_i32(c.data[0]->x);
     tsc_out_ch('\n');
+    tsc_array_free_Point(&c);
     tsc_array_free_Point(&arr);
     return 0;
 }

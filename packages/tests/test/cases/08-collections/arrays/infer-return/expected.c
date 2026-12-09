@@ -18,5 +18,6 @@ int main(void) {
     tsc_out_ch('\n');
     tsc_out_i32(a.data[2]);
     tsc_out_ch('\n');
+    tsc_array_free_i32(&a);
     return 0;
 }

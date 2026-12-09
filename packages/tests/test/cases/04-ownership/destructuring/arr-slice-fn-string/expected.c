@@ -15,6 +15,7 @@ int main(void) {
     tsc_out_ch('\n');
     tsc_out_string(src.data[0]);
     tsc_out_ch('\n');
+    tsc_array_free_string(&rest);
     tsc_array_free_string(&src);
     return 0;
 }

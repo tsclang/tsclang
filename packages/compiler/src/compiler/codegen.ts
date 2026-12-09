@@ -767,13 +767,6 @@ class Context {
   // union slots repack the arm per class composition).
   _asyncCallDivertSites!: { k: number; marker: string; resName: string; resultType: string; errCls: string; fnName: string; stmt: Stmt; errNames?: string[] }[];
   _expectedType!: string | null;
-  // #394: set while rendering the ELEMENT expressions of an array literal
-  // whose element type is itself an array — every nested literal then
-  // heap-copies its buffer (invariant: capacity > 0 ⇒ heap data). The slot
-  // it lands in is owned by the outer store, so push/realloc/free through
-  // the outer must never touch stack-backed inner data.
-  _arrLitElemPos!: boolean;
-
   // Iteration / spawn
   _inIterNextBody!: boolean;
   _iterNextElemType!: string;
@@ -1535,13 +1528,6 @@ class Context {
       if (!dstHas) this._registerSymCleanup(dstName, dstStmt);
     }
     return true;
-  }
-
-  // #298 s3: is `name` a literal-backed array marked for heapification by
-  // an enclosing block's pre-scan (a `push` targets it in that subtree)?
-  _litHeapifyHas(name: string): boolean {
-    for (const s of this._litHeapifyStack) if (s.has(name)) return true;
-    return false;
   }
 
   _pushPostStmtCleanup(line: string) {

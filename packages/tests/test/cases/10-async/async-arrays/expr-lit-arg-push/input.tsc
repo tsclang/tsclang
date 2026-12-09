@@ -1,0 +1,12 @@
+// #394 Ф2b: an expression-position array literal inside an async fn must be
+// heap-backed like anywhere else — the old static+capacity=0 emission handed
+// a pushing callee a realloc() of a static pointer (UB). The callee takes
+// ownership (#394 Ф2), grows the store, and frees it once.
+function grow(a: i32[]): i32 {
+    a.push(7);
+    a.push(8);
+    return a.length;
+}
+async function main(): Promise<void> {
+    console.log(grow([1, 2]));
+}

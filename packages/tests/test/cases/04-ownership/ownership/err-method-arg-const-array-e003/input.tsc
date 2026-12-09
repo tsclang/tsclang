@@ -1,0 +1,16 @@
+// #394 Ф2: a by-value array method param takes ownership — a `const` source
+// binding cannot be moved out of (same rule plain calls already enforced via
+// _isArray; method args now go through the same marks). Use `let`, or pass
+// a copy (src.slice()).
+class Box {
+    items: i32[];
+    fill(a: i32[]): void {
+        this.items = a;
+    }
+}
+function main(): void {
+    const o = new Box();
+    const src: i32[] = [1, 2, 3];
+    o.fill(src);
+    console.log(o.items[1]);
+}

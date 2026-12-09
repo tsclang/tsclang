@@ -268,8 +268,11 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
             // inner frame (loop body) would reset the array every iteration.
             // Program-lifetime arrays (promoted globals, @static) are never
             // freed here: the program owns them for its entire run.
+            // #394 Ф2: fn params skip — the body-frame param cleanup already
+            // owns the release (a push on a param has no declaration frame to
+            // anchor to, so the fallback would land in the innermost block).
             const _pushSym = sym;
-            if (!_pushSym?._promotedGlobal && !_pushSym?._isStaticArray) {
+            if (!_pushSym?._promotedGlobal && !_pushSym?._isStaticArray && !_pushSym?._isFnParam) {
               ctx._registerSymCleanup(baseObject.name, `tsc_array_free_${et}(&${objC})`);
             }
             if (sym) sym.arraySize = undefined;
@@ -1133,7 +1136,9 @@ export function _moveMarkOwnedArgs(ctx: CodeGenContext, args: Argument[], paramT
       const pt = paramTypes[i];
       if (!pt || a.spread) continue;
       if (pt.endsWith(' *') || pt === 'void *') continue;
-      if (!ctx.classes.get(pt)?._userClass) continue;
+      // #394 Ф2: by-value Array_ params take ownership too (the callee's
+      // param release is now unconditional) — same marks as value classes.
+      if (!ctx.classes.get(pt)?._userClass && !(pt.startsWith('Array_') && !pt.endsWith(' *'))) continue;
       // #384: the callee takes ownership of this by-value param, but the
       // argument is a field/element, not a whole binding — the shallow copy
       // would be released by the callee while the owner still frees the

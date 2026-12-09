@@ -8,5 +8,6 @@ int main(void) {
     Array_string ks = tsc_map_keys_string_i32(&m);
     tsc_out_u64((uint64_t)ks.length);
     tsc_out_ch('\n');
+    tsc_array_free_string(&ks);
     return 0;
 }

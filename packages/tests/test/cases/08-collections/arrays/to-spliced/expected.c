@@ -13,6 +13,7 @@ int main(void) {
     tsc_out_ch('\n');
     tsc_out_u64((uint64_t)arr.length);
     tsc_out_ch('\n');
+    tsc_array_free_f64(&spliced);
     tsc_array_free_f64(&arr);
     return 0;
 }

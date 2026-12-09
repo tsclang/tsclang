@@ -25,6 +25,7 @@ static Box Box_new(Array_Item a) {
     memcpy(_d_0, a.data, a.length * sizeof(Item));
     for (size_t _ri_ = 0; _ri_ < a.length; _ri_++) tsc_string_retain(_d_0[_ri_].tag);
     self.items = (Array_Item){.data = _d_0, .length = a.length, .capacity = a.length};
+    tsc_array_free_Item(&a);
     return self;
 }
 
@@ -34,8 +35,11 @@ static void Box_free(Box *self) {
 }
 
 void _tsc_main(void) {
-    Item _arr_data_1[] = {Item_new(STR_LIT("a")), Item_new(STR_LIT("b"))};
-    Box b = Box_new((Array_Item){.data = _arr_data_1, .length = 2, .capacity = 2});
+    Item _lit_2[] = {Item_new(STR_LIT("a")), Item_new(STR_LIT("b"))};
+    Item *_d_3 = (Item*)_tsc_arr_data_alloc(2 * sizeof(Item));
+    memcpy(_d_3, _lit_2, 2 * sizeof(Item));
+    Array_Item _arrlit_4 = {.data = _d_3, .length = 2, .capacity = 2};
+    Box b = Box_new(_arrlit_4);
     tsc_out_string(b.items.data[0].tag);
     tsc_out_ch('\n');
     tsc_out_string(b.items.data[1].tag);

@@ -597,6 +597,20 @@ export function emitFuncBody(ctx: CodeGenContext, funcName: string, body: Block 
           ctx._ensureClassFree(_ct);
           const _paramFreeFn = ctx.classes.get(_ct)?._classFreeFn;
           if (_paramFreeFn) _paramCleanups.push(`${_paramFreeFn}(&${p.name})`);
+        } else if (_ct.startsWith('Array_') && !_ct.endsWith(' *')) {
+          // #394 Ф2: a by-value Array_ param is an owned local of the callee —
+          // the same rule as a value-class param (#355), now unconditional
+          // (before, the callee freed only iff it pushed — a read-only callee
+          // leaked while the caller's scope free and a pushing callee's free
+          // raced into a double free). Every exit releases the handle (the
+          // macro is idempotent and NULL-guarded), `return a;` suppresses it
+          // via the owned-return path, and the caller zeroes its source
+          // post-stmt so its own scope free becomes a no-op guard.
+          const _elemIdent = _ct.slice(6);
+          const _et = ctx._arrIdentToCType(_elemIdent);
+          ctx._ensureArrayStruct(_ct, _et);
+          ctx._ensureArrayFreeMacro(_elemIdent, _ct, _et);
+          _paramCleanups.push(`tsc_array_free_${_elemIdent}(&${p.name})`);
         }
       }
     }

@@ -1,0 +1,15 @@
+// #394 Ф2: a field argument is a shallow copy — the callee's param release
+// would free the store while the owner's cascade frees it again. Rejected
+// like an owned class field (#384); pass an explicit copy instead:
+// total(b.items.slice()).
+class Box {
+    items: string[];
+    constructor() { this.items = ["a", "b"]; }
+}
+function total(items: string[]): i32 {
+    return items.length;
+}
+function main(): void {
+    const b = new Box();
+    console.log(total(b.items).toString());
+}
