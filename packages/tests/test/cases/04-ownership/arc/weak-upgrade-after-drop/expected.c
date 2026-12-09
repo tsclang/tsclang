@@ -16,7 +16,7 @@ int main(void) {
     if (strong != NULL) {
         tsc_out_string(strong->name);
         tsc_out_ch('\n');
-        tsc_arc_release(strong);
+        Node_free(strong); tsc_arc_release(strong);
     } else {
         tsc_out_str("none\n");
     }

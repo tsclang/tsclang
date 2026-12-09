@@ -5,6 +5,7 @@ import { _checkClassMember } from '../misc/emit-helpers.js';
 import { _moveZeroableC } from '../stmt/vardecl.js';
 import { classInitLiteral } from '../misc/new-expr.js';
 import { _tryArrayFieldAssign } from '../misc/array-field-assign.js';
+import { _tryArcFieldAssign } from '../misc/arc-helpers.js';
 // assign.ts
   // Assignment
 export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], depth: number): string | null {
@@ -61,6 +62,9 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
     // the pre-checks above have already run for it.
     if (node.op === '=' && node.left.kind === 'Member' && node.left.object.kind === 'Ident') {
       if (_tryArrayFieldAssign(ctx, node, lines, depth)) return null;
+      // #394: assignment into an Arc<T> field — alloc+ctor / retain /
+      // drop-old, mirroring the array interceptor's whole-statement ownership
+      if (_tryArcFieldAssign(ctx, node, lines, depth)) return null;
     }
     // Check readonly tuple assignment: t[n] = ...
     if (node.left.kind === 'Index' && node.left.object.kind === 'Ident') {

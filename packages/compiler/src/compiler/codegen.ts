@@ -10,6 +10,7 @@ import { lookupDiagnostic, substituteParams, type DiagnosticCode } from './diagn
 import { ScopeManager } from './codegen/scope-manager.js';
 import { BorrowTracker } from './codegen/borrow-tracker.js';
 import { OutputBuffer } from './codegen/output-buffer.js';
+import { _arcSlotReleaseC } from './codegen/misc/arc-helpers.js';
 import type { Capabilities } from './profile.js';
 import type { ThrowsCtx } from './codegen/top-level/decorators.js';
 import { RUNTIME_HEADER, RUNTIME_WASM_HEADER, TSC_DEFINES, WASM_TARGET, DEFAULT_ALLOCATOR, DEFAULT_ASYNC, DEFAULT_USIZE, DEFAULT_BITS, DEFAULT_NUMBER } from '@tsclang/shared';
@@ -766,6 +767,12 @@ class Context {
   // union slots repack the arm per class composition).
   _asyncCallDivertSites!: { k: number; marker: string; resName: string; resultType: string; errCls: string; fnName: string; stmt: Stmt; errNames?: string[] }[];
   _expectedType!: string | null;
+  // #394: set while rendering the ELEMENT expressions of an array literal
+  // whose element type is itself an array — every nested literal then
+  // heap-copies its buffer (invariant: capacity > 0 ⇒ heap data). The slot
+  // it lands in is owned by the outer store, so push/realloc/free through
+  // the outer must never touch stack-backed inner data.
+  _arrLitElemPos!: boolean;
 
   // Iteration / spawn
   _inIterNextBody!: boolean;
@@ -1802,8 +1809,7 @@ class Context {
     // Drop-on-overwrite: the old field value owned here dies before replace.
     const existing = this._findHeapFieldEntry(info.path);
     if (existing && !existing.entryMoved) {
-      this._ensureHeapDestructor(existing.className);
-      lines.push(`${I}if (${this._heapFieldGuard(info.path)}) { ${existing.className}_destructor(${info.path}); tsc_free(${info.path}); }`);
+      lines.push(`${I}if (${this._heapFieldGuard(info.path)}) { ${this._heapDeathDrop(existing.className, info.path)}; }`);
     }
     this._removeHeapFieldEntries(info.path);
     if (register) {
@@ -1949,8 +1955,7 @@ class Context {
           if (v.ownerSym._moved || v.entryMoved) continue;
           const cls = this.classes.get(className);
           if (cls?._isHeap) {
-            this._ensureHeapDestructor(className);
-            lines.push(`${I}if (${this._heapFieldGuard(name)}) { ${className}_destructor(${name}); tsc_free(${name}); }`);
+            lines.push(`${I}if (${this._heapFieldGuard(name)}) { ${this._heapDeathDrop(className, name)}; }`);
             v.entryMoved = true;
           }
           continue;
@@ -1959,8 +1964,7 @@ class Context {
         if (sym?._moved) continue;
         const cls = this.classes.get(className);
         if (cls?._isHeap) {
-          this._ensureHeapDestructor(className);
-          lines.push(`${I}if (${name} != NULL) { ${className}_destructor(${name}); tsc_free(${name}); }`);
+          lines.push(`${I}if (${name} != NULL) { ${this._heapDeathDrop(className, name)}; }`);
           if (sym) sym._moved = true;
         }
       }
@@ -2084,7 +2088,10 @@ class Context {
   _emitArcLocalReleases(lines: string[], I: string) {
     if (!this._arcLocalStack.length) return;
     for (let i = this._arcLocalStack.length - 1; i >= 0; i--) {
-      lines.push(`${I}tsc_arc_release(${this._arcLocalStack[i]});`);
+      // #394: primary-slot death convention — X_free cascades the pointee's
+      // owned resources before the release (_arcSlotReleaseC resolves the
+      // inner class through the still-live symbol).
+      lines.push(`${I}${_arcSlotReleaseC(this, this._arcLocalStack[i])};`);
     }
   }
 
@@ -2116,8 +2123,7 @@ class Context {
         if (sym?._moved) continue;
         const cls = this.classes.get(className);
         if (cls?._isHeap) {
-          this._ensureHeapDestructor(className);
-          lines.push(`${I}if (${name} != NULL) { ${className}_destructor(${name}); tsc_free(${name}); }`);
+          lines.push(`${I}if (${name} != NULL) { ${this._heapDeathDrop(className, name)}; }`);
           if (sym) sym._moved = true;
         }
       }
@@ -2635,6 +2641,7 @@ class Context {
   _ensurePoolDrop(className: string) { return topLevelFns._ensurePoolDrop(this, className); }
   _markHeapClass(name: string, node: ClassDecl) { return topLevelFns._markHeapClass(this, name, node); }
   _ensureHeapDestructor(className: string) { return topLevelFns._ensureHeapDestructor(this, className); }
+  _heapDeathDrop(className: string, ptrExpr: string) { return topLevelFns._heapDeathDrop(this, className, ptrExpr); }
   _classHasInheritance(cBase: string | null | undefined) { return topLevelFns._classHasInheritance(this, cBase); }
   emitVtableConstant(className: string, ifaceName: string, classNode: ClassDecl | null = null) { return topLevelFns.emitVtableConstant(this, className, ifaceName, classNode); }
   _getStringFields(className: string) { return topLevelFns._getStringFields(this, className); }

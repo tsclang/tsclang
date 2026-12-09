@@ -1,0 +1,12 @@
+// [R] #394: inner array literals are heap-backed too — push on an inner row
+// grows a heap store (no stack realloc), and the recursive free macro
+// releases every nested buffer at scope exit.
+function run(): void {
+    let m: Array<Array<i32>> = [[1, 2], [3, 4]];
+    m[0].push(5);
+    console.log(m[0][2]);
+    console.log(m[1][0]);
+}
+native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_array_buffers());";
+run();
+native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_array_buffers());";

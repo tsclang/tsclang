@@ -1,0 +1,18 @@
+// [R] #394: a class field of type Arc<T> — assignment from `new T(...)`
+// allocates the Arc block and runs the constructor on it; the target class
+// gets refcount fields; the owner's death releases the field's reference.
+class Inner {
+    s: string;
+    constructor(s: string) { this.s = s; }
+}
+class Owner {
+    inner: Arc<Inner>;
+    constructor() { this.inner = new Inner("hello"); }
+}
+function probe(): void {
+    let o = new Owner();
+    console.log(o.inner.s);
+}
+native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_arcs());";
+probe();
+native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_arcs());";

@@ -36,16 +36,27 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
           ctx._arcClasses.set(tName, info);
         }
       }
-      if (nd.kind === 'VarDecl') {
+      if (nd.kind === 'VarDecl' || nd.kind === 'Field') {
+        // #394: class FIELDS typed Arc<T>/Weak<T> (including the nullable
+        // `Arc<T> | null` spelling — flatten the union) arc-allocate in the
+        // ctor/assign interceptors, so their class needs the refcount prefix
+        // just like a local Arc slot.
         const _checkTypeAnn = (ta: TypeAnn | null | undefined) => {
           if (!ta) return;
-          if (ta.kind === 'TypeRef' && (ta.name === 'Arc' || ta.name === 'Weak')) {
-            const tArg = ta.typeArgs?.[0];
-            if (tArg?.kind === 'TypeRef') {
-              const info = ctx._arcClasses.get(tArg.name) ?? {};
-              if (ta.name === 'Arc') { info.arc = true; if (!info.hasOwnProperty('refFirst')) info.refFirst = true; }
-              if (ta.name === 'Weak') { info.weak = true; if (!info.hasOwnProperty('refFirst')) info.refFirst = true; }
-              ctx._arcClasses.set(tArg.name, info);
+          const leaves = ta.kind === 'TypeUnion'
+            ? ctx.flattenUnion(ta).filter((t: TypeAnn) =>
+                !(t.kind === 'TypeRef' && (t.name === 'null' || t.name === 'undefined')) &&
+                !(t.kind === 'TypeLiteral' && t.value === 'null'))
+            : [ta];
+          for (const leaf of leaves) {
+            if (leaf.kind === 'TypeRef' && (leaf.name === 'Arc' || leaf.name === 'Weak')) {
+              const tArg = leaf.typeArgs?.[0];
+              if (tArg?.kind === 'TypeRef') {
+                const info = ctx._arcClasses.get(tArg.name) ?? {};
+                if (leaf.name === 'Arc') { info.arc = true; if (!info.hasOwnProperty('refFirst')) info.refFirst = true; }
+                if (leaf.name === 'Weak') { info.weak = true; if (!info.hasOwnProperty('refFirst')) info.refFirst = true; }
+                ctx._arcClasses.set(tArg.name, info);
+              }
             }
           }
         };

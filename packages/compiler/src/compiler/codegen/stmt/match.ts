@@ -4,6 +4,7 @@ import type { Assign, Expression, MatchCase, MatchPattern, VarDecl, Stmt, CatchC
 import type { SymbolInfo } from '@tsclang/ast';
 import { escapeCString } from '../expr/literals.js';
 import { ensureResultFree } from '../types/result.js';
+import { _arcSlotReleaseC } from '../misc/arc-helpers.js';
 import { _arcValueSlotInner } from '../types/helpers.js';
 import { _errTypeName } from './control-flow.js';
 
@@ -275,9 +276,12 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
         for (const s of restStmts) ctx.visitStmt(s, lines, depth + 1);
         if (_arcLive0) {
           // #372: block-end release — only when the block can still fall
-          // through (a trailing unconditional exit already flushed the arc)
+          // through (a trailing unconditional exit already flushed the arc).
+          // #394: the primary-slot death convention — X_free cascades the
+          // pointee's owned resources before the release (rendered before
+          // popScope so the symbol still resolves).
           if (restStmts.length === 0 || !_stmtTerminates(restStmts[restStmts.length - 1])) {
-            lines.push(`${II}tsc_arc_release(${varName});`);
+            lines.push(`${II}${_arcSlotReleaseC(ctx, varName!)};`);
           }
           ctx._arcLocalStack.pop();
         }
@@ -367,9 +371,11 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
         for (const s of restStmts) ctx.visitStmt(s, lines, depth + 1);
         if (arcInner) {
           // #372: block-end release — only when the block can still fall
-          // through (a trailing unconditional exit already flushed the arc)
+          // through (a trailing unconditional exit already flushed the arc).
+          // #394: same primary-slot death convention as the no-catch pose
+          // above (rendered before popScope so the symbol still resolves).
           if (restStmts.length === 0 || !_stmtTerminates(restStmts[restStmts.length - 1])) {
-            lines.push(`${II}tsc_arc_release(${varName});`);
+            lines.push(`${II}${_arcSlotReleaseC(ctx, varName!)};`);
           }
           ctx._arcLocalStack.pop();
         }
@@ -410,8 +416,14 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
 export function droppedValueRelease(ctx: CodeGenContext, ctype: string, cExpr: string): string | null {
   if (ctype === 'String') return `tsc_string_release(${cExpr});`;
   // Arc value slot (#370): a bare class pointer in a value slot is a single
-  // Arc reference nobody moved — release it
-  if (_arcValueSlotInner(ctx, ctype)) return `tsc_arc_release(${cExpr});`;
+  // Arc reference nobody moved — release it. #394: X_free cascades the
+  // pointee's owned resources first (primary-slot death convention).
+  const dvArcInner = _arcValueSlotInner(ctx, ctype);
+  if (dvArcInner) {
+    ctx._ensureClassFree(dvArcInner);
+    const dvFree = ctx.classes.get(dvArcInner)?._classFreeFn;
+    return dvFree ? `${dvFree}(${cExpr}); tsc_arc_release(${cExpr});` : `tsc_arc_release(${cExpr});`;
+  }
   const m = /^Array_(\w+)$/.exec(ctype);
   if (m) return `tsc_array_free_${m[1]}(&${cExpr});`;
   if (ctx.classes.has(ctype)) {

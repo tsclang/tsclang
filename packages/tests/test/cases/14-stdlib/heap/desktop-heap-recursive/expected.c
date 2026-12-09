@@ -11,8 +11,9 @@ static Node Node_new(int32_t v) {
     return self;
 }
 
-static void Node_destructor(Node *n) {
-    if (n->next != NULL) { Node_destructor(n->next); tsc_free(n->next); }
+static void Node_free(Node *self) {
+    if (!self) return;
+    if (self->next != NULL) { Node_free(self->next); tsc_free(self->next); }
 }
 
 int32_t _tsc_main(void) {
@@ -25,8 +26,8 @@ int32_t _tsc_main(void) {
     child->next = root;
     root = NULL;
     int32_t _ret_2 = child->next->value;
-    if (child->next != NULL) { Node_destructor(child->next); tsc_free(child->next); }
-    if (child != NULL) { Node_destructor(child); tsc_free(child); }
+    if (child->next != NULL) { Node_free(child->next); tsc_free(child->next); }
+    if (child != NULL) { Node_free(child); tsc_free(child); }
     return _ret_2;
 }
 

@@ -4,7 +4,7 @@
 typedef struct { int32_t x; } Point;
 typedef struct { Point * *data; size_t length; size_t capacity; } Array_Point;
 
-#define tsc_array_free_Point(arr) do { Array_Point *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) { if (_a_->data[_i_]) { Point_destructor(_a_->data[_i_]); tsc_free(_a_->data[_i_]); } } if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)
+#define tsc_array_free_Point(arr) do { Array_Point *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) { if (_a_->data[_i_]) { tsc_free(_a_->data[_i_]); } } if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)
 #define tsc_array_push_Point(arr, ...) do { Array_Point *_a_ = (arr); Point * _v_ = (__VA_ARGS__); if (_a_->length >= _a_->capacity) { size_t _nc_ = _a_->capacity == 0 ? 8 : _a_->capacity * 2; _a_->data = (Point **)_tsc_arr_data_realloc(_a_->data, _nc_ * sizeof(Point *)); _a_->capacity = _nc_; } _a_->data[_a_->length++] = _v_; } while(0)
 #define tsc_array_clone_Point(arr) ({ \
     Array_Point *_ca_ = (arr); \
@@ -19,9 +19,6 @@ static Point Point_new(int32_t x) {
     Point self = {0};
     self.x = x;
     return self;
-}
-
-static void Point_destructor(Point *p) {
 }
 
 static Point *Point_clone(const Point *self) {

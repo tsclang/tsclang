@@ -1,0 +1,14 @@
+// [R] #394: `new Inner(args)` under an Arc<T> expectation runs the
+// constructor on the freshly allocated block — the field is initialized,
+// not garbage; the owned payload is released at scope exit.
+class Inner {
+    s: string;
+    constructor(s: string) { this.s = s; }
+}
+function probe(): void {
+    let x: Arc<Inner> = new Inner("hello");
+    console.log(x.s);
+}
+native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_arcs());";
+probe();
+native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_arcs());";

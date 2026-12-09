@@ -1,11 +1,12 @@
 import type { CodeGenContext } from '../../codegen.js';
-import type { Expression, TypeAnn, TypeRef, VarDecl, ObjectField, Call, Block, Literal } from '@tsclang/ast';
+import type { Expression, TypeAnn, TypeRef, VarDecl, ObjectField, Call, Block, Literal, Argument } from '@tsclang/ast';
 import type { SymbolInfo } from '@tsclang/ast';
 import { resolveDecimalBase } from '../types/decimal.js';
 import { RUNTIME_CHANNEL_IDENTS, _arcValueSlotInner } from '../types/helpers.js';
 import { ensureAtomicCType, ensureChannelCType, ensureSignalCType } from '../types/infer.js';
 import { _isInteriorMutableCollection } from '../misc/emit-helpers.js';
 import { heapArrayLitStore, closureArrayLitElems, borrowedElemRetains } from '../misc/arrays.js';
+import { _emitArcFieldInits, _arcHandleDropC } from '../misc/arc-helpers.js';
 export const PRIMITIVE_IDENTS = new Set(['i8','i16','i32','i64','u8','u16','u32','u64','f32','f64','d8','d16','d32','d64','boolean','usize']);
 
 // True when the expression contains an n-suffixed literal anywhere
@@ -186,20 +187,11 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
       p(`${_cellSym._closureEnvLocal ?? 'env'}->${node.name} = ${initC};`);
       return;
     }
-    // Apply class field defaults right after a raw tsc_arc_alloc. tsc_arc_alloc
-    // calloc()s, so fields without an initializer are already zeroed — only
-    // fields WITH a default need an explicit assignment.
+    // Apply class field defaults right after a raw tsc_arc_alloc — moved to
+    // misc/arc-helpers.ts (_emitArcFieldInits), shared with the field-assign
+    // interceptor (#394).
     const emitArcFieldInits = (name: string, innerType: string) => {
-      const fields = ctx.classes.get(innerType)?.fields;
-      if (!fields) return;
-      for (const f of fields as unknown as Array<{ name?: string; init?: Expression | null; typeAnn?: TypeAnn | null; _ctype?: string }>) {
-        if (typeof f === 'string' || !f.init) continue;
-        const prev = ctx._expectedType;
-        ctx._expectedType = ctx._fieldTypeCType(f);
-        const c = ctx.exprToC(f.init, lines, depth);
-        ctx._expectedType = prev;
-        p(`${name}->${f.name} = ${c};`);
-      }
+      _emitArcFieldInits(ctx, p, name, innerType, lines, depth);
     };
     {
         const { varKind, name, typeAnn, init } = node;
@@ -796,15 +788,12 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
             p(`${innerType} *${name} = tsc_arc_alloc(sizeof(${innerType}));`);
             emitArcFieldInits(name, innerType);
             ctx.define(name, { ctype: `${innerType} *`, varKind, isPointer: true, isArc: true, derefType: innerType });
-            const sFields = ctx._getStringFields(innerType);
-            if (sFields.length > 0) {
-              ctx._ensureClassFree(innerType);
-              const freeFn = ctx.classes.get(innerType)?._classFreeFn;
-              if (freeFn) ctx._registerCleanup(`${freeFn}(${name}); tsc_arc_release(${name})`);
-              else ctx._registerCleanup(`tsc_arc_release(${name})`);
-            } else {
-              ctx._registerCleanup(`tsc_arc_release(${name})`);
-            }
+            // #394: the primary slot's death drops the pointee's owned
+            // resources through X_free whenever the class has any (strings,
+            // arrays, class fields) — not just string fields.
+            ctx._ensureClassFree(innerType);
+            const freeFn = ctx.classes.get(innerType)?._classFreeFn;
+            ctx._registerCleanup(freeFn ? `${freeFn}(${name}); tsc_arc_release(${name})` : `tsc_arc_release(${name})`);
             return;
           }
         }
@@ -839,15 +828,30 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           throw ctx.errorCode('E301', null, { detail: `"Arc<T>" requires a heap allocator; "${ctx._allocatorName}" allocator does not support ARC` });
         }
 
-        // let x: Arc<T> = new T() / new Arc<T>(...) — arc alloc with field defaults applied
+        // let x: Arc<T> = new T(args) / new Arc<T>() — arc alloc; a direct
+        // `new T(args)` with a user ctor runs the ctor inside the block
+        // (`*x = T_new(args)`), otherwise field defaults are applied (#394)
         if (typeAnn?.kind === 'TypeRef' && typeAnn.name === 'Arc' && init?.kind === 'New') {
           const tArg = typeAnn.typeArgs?.[0];
           if (tArg?.kind === 'TypeRef') {
             const innerType = tArg.name;
+            const directNew = init.name === innerType;
+            const hasCtor = ctx.classes.get(innerType)?.methods?.some((m) => m.name === 'constructor');
+            if (directNew && !hasCtor && (init.args?.length ?? 0) > 0) {
+              throw ctx.errorCode('E415', init, { detail: `TypeError: class '${innerType}' has no constructor: 'new ${innerType}<...>(...)' with arguments has nowhere to go — declare a constructor (Expected 0 arguments, but got ${init.args!.length})` });
+            }
             p(`${innerType} *${name} = tsc_arc_alloc(sizeof(${innerType}));`);
-            emitArcFieldInits(name, innerType);
+            if (directNew && hasCtor) {
+              const argsC = (init.args ?? []).map((a: Argument) => ctx.exprToC(a.expr ?? a, lines, depth)).join(', ');
+              p(`*${name} = ${innerType}_new(${argsC});`);
+            } else {
+              emitArcFieldInits(name, innerType);
+            }
             ctx.define(name, { ctype: `${innerType} *`, varKind, isPointer: true, isArc: true, derefType: innerType });
-            ctx._registerCleanup(`tsc_arc_release(${name})`);
+            // #394: primary-slot death — X_free when the class has one
+            ctx._ensureClassFree(innerType);
+            const freeFn = ctx.classes.get(innerType)?._classFreeFn;
+            ctx._registerCleanup(freeFn ? `${freeFn}(${name}); tsc_arc_release(${name})` : `tsc_arc_release(${name})`);
             return;
           }
         }
@@ -1818,7 +1822,13 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                 if (_arcInner) {
                     p(`${ctx.varDecl('', valueType, name)} = ${resName}.value;`);
                     ctx.define(name, { ctype: valueType, varKind, isPointer: true, isArc: true, derefType: _arcInner });
-                    ctx._registerCleanup(`tsc_arc_release(${name})`);
+                    // #394: cascade the pointee's owned resources through
+                    // X_free before the release (same rule as every other
+                    // primary arc slot).
+                    ctx._ensureClassFree(_arcInner);
+                    const _freeFnArc = ctx.classes.get(_arcInner)?._classFreeFn;
+                    if (_freeFnArc) ctx._registerCleanup(`${_freeFnArc}(${name}); tsc_arc_release(${name})`);
+                    else ctx._registerCleanup(`tsc_arc_release(${name})`);
                 } else {
                     p(`${ctx.varDecl(qualifier, valueType, name)} = ${resName}.value;`);
                     ctx.define(name, { ctype: valueType, varKind });
@@ -2230,18 +2240,15 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                             ...(_isInferredArc ? { isPointer: true, isArc: true, derefType: _inferredArcInner! } : {}),
                             ...(_resSym ? { _resultType: _resSym._resultType, _resultIsVoid: _resSym._resultIsVoid, _resultValueType: _resSym._resultValueType, _resultErrKey: _resSym._resultErrKey, _resultErrTypes: _resSym._resultErrTypes } : {}),
                             ..._splitWrapperFlags });
-        // #391: release the inferred Arc reference at scope exit — string
-        // fields cascade through X_free first (same shape as `new Arc<T>()`).
+        // #391/#394: release the inferred Arc reference at scope exit — the
+        // pointee's owned resources (strings, arrays, nested classes) cascade
+        // through X_free first (same shape as `new Arc<T>()`); _ensureClassFree
+        // decides whether the class owns anything at all.
         if (_isInferredArc) {
-          const sFieldsInf = ctx._getStringFields(_inferredArcInner!);
-          if (sFieldsInf.length > 0) {
-            ctx._ensureClassFree(_inferredArcInner!);
-            const freeFnInf = ctx.classes.get(_inferredArcInner!)?._classFreeFn;
-            if (freeFnInf) ctx._registerCleanup(`${freeFnInf}(${name}); tsc_arc_release(${name})`);
-            else ctx._registerCleanup(`tsc_arc_release(${name})`);
-          } else {
-            ctx._registerCleanup(`tsc_arc_release(${name})`);
-          }
+          ctx._ensureClassFree(_inferredArcInner!);
+          const freeFnInf = ctx.classes.get(_inferredArcInner!)?._classFreeFn;
+          if (freeFnInf) ctx._registerCleanup(`${freeFnInf}(${name}); tsc_arc_release(${name})`);
+          else ctx._registerCleanup(`tsc_arc_release(${name})`);
         }
         // Register cleanup for class variables with owned resources: string
         // fields, a throws _base message, or class-typed fields that cascade

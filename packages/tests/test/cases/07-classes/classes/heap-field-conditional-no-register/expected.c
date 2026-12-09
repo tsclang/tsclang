@@ -4,8 +4,9 @@
 typedef struct Node Node;
 struct Node { int32_t value; Node *next; };
 
-static void Node_destructor(Node *n) {
-    if (n->next != NULL) { Node_destructor(n->next); tsc_free(n->next); }
+static void Node_free(Node *self) {
+    if (!self) return;
+    if (self->next != NULL) { Node_free(self->next); tsc_free(self->next); }
 }
 
 void _tsc_main(void) {
@@ -19,7 +20,7 @@ void _tsc_main(void) {
     }
     tsc_out_i32(a->value);
     tsc_out_ch('\n');
-    if (a != NULL) { Node_destructor(a); tsc_free(a); }
+    if (a != NULL) { Node_free(a); tsc_free(a); }
 }
 
 int main(void) {

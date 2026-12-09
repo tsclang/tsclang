@@ -3,6 +3,11 @@
 typedef struct { int32_t *data; size_t length; size_t capacity; } Array_i32;
 typedef struct { int32_t _refcount; int32_t _weakcount; Array_i32 items; } Bag;
 
+static void Bag_free(Bag *self) {
+    if (!self) return;
+    tsc_array_free_i32(&self->items);
+}
+
 static Bag *Bag_clone(const Bag *self) {
     Bag *_r = (Bag *)tsc_arc_alloc(sizeof(Bag));
     *_r = *self;
@@ -28,7 +33,7 @@ int main(void) {
     tsc_out_ch('\n');
     tsc_out_i32(b->items.data[2]);
     tsc_out_ch('\n');
-    tsc_arc_release(b);
-    tsc_arc_release(a);
+    Bag_free(b); tsc_arc_release(b);
+    Bag_free(a); tsc_arc_release(a);
     return 0;
 }

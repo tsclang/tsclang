@@ -1,0 +1,14 @@
+// [R] #394: the owner's death releases its Weak slot — weakcount drops, the
+// last arc block is freed, live arcs return to zero.
+class Target { v: i32; }
+class Holder { t: Weak<Target> | null; }
+function run(): void {
+    let tgt = new Arc<Target>();
+    tgt.v = 5;
+    let h = new Holder();
+    h.t = new Weak<Target>(tgt);
+    console.log(tgt.v);
+}
+native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_arcs());";
+run();
+native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_arcs());";

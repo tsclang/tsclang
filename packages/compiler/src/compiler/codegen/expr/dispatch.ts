@@ -4,6 +4,7 @@ import type { Expression, ObjLitProp } from '@tsclang/ast';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { _guardResultValue } from '../types/helpers.js';
 import { _checkClassMember } from '../misc/emit-helpers.js';
+import { heapArrayLitStore, borrowedElemRetains } from '../misc/arrays.js';
 
 // Base expression for a heap-class member access on an Ident: the raw name
 // (sync local), or self->name when the var was promoted into an async/gen
@@ -658,11 +659,21 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
         }
         const dataVar = `_arr_data_${ctx.tempCount++}`;
         const prevExpected = ctx._expectedType;
-        if (arrType?.startsWith('Array_') && ctx._expectedType?.startsWith('Array_')) {
-          ctx._expectedType = arrType;
+        if (ctx._expectedType?.startsWith('Array_')) {
+          // #394: a nested array literal item must see ITS OWN array type:
+          // ArrayLit peels one `Array_` layer off _expectedType, so handing
+          // out this array's own ident (arrType) left nested literals one
+          // level too shallow (the innermost [1, 2] of a number[][][] typed
+          // its elements Array_i32 instead of int32_t).
+          ctx._expectedType = elemType.startsWith('Array_') ? elemType : arrType;
         } else if (resolveDecimalBase(ctx, elemType)) {
           ctx._expectedType = resolveDecimalBase(ctx, elemType);
         }
+        // #394: elements of an array-of-arrays render under the owning-slot
+        // flag — a nested ArrayLit then heap-copies its buffer instead of
+        // borrowing the stack (see the _arrLitElemPos branch below).
+        const prevLitElemPos = ctx._arrLitElemPos;
+        if (elemType.startsWith('Array_')) ctx._arrLitElemPos = true;
         const items = elems.map((e: { expr: Expression }) => {
           let c = ctx.exprToC(e.expr, lines, depth);
           if (e.expr.kind === 'Ident') {
@@ -681,11 +692,26 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
             c = ctx._wrapOptValue(c, e.expr, elemType);
           }
           return c;
-        }).join(', ');
+        });
+        ctx._arrLitElemPos = prevLitElemPos;
         ctx._expectedType = prevExpected;
         if (ctx._inAsyncFunc) {
-          ctx.topLevel.push(`static ${elemType} ${dataVar}[] = {${items}};`);
+          ctx.topLevel.push(`static ${elemType} ${dataVar}[] = {${items.join(', ')}};`);
           return `(${arrType}){.data = ${dataVar}, .length = ${elems.length}, .capacity = 0}`;
+        }
+        if (ctx._arrLitElemPos && !ctx._inHoistedLambda
+            && !node.elems.some((e: { spread?: boolean }) => e.spread)) {
+            // #394: this literal is an element of an outer array literal —
+            // the outer store heap-copies the slot, so the buffer must be
+            // heap-backed too (invariant: capacity > 0 ⇒ heap data): push or
+            // realloc through the outer would move a stack pointer, and the
+            // recursive free macro would free it. Borrowed elements get the
+            // #396 per-slot retain; the recursive macro releases them back.
+            const comp = heapArrayLitStore(ctx, items, elemType, (l: string) => lines.push(l));
+            const tmp = `_arrlit_${ctx.tempCount++}`;
+            lines.push(`${arrType} ${tmp} = ${comp};`);
+            borrowedElemRetains(ctx, node, elemType, tmp, (l: string) => lines.push(l));
+            return tmp;
         }
         if (ctx._inHoistedLambda) {
           // #394: allocate through the fail-fast counting wrapper — the
@@ -702,7 +728,7 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
           for (const ai of assignItems) lines.push(`${ai};`);
           return `(${arrType}){.data = ${dataVar}, .length = ${elems.length}, .capacity = ${elems.length}}`;
         }
-        lines.push(`${elemType} ${dataVar}[] = {${items}};`);
+        lines.push(`${elemType} ${dataVar}[] = {${items.join(', ')}};`);
         return `(${arrType}){.data = ${dataVar}, .length = ${elems.length}, .capacity = ${elems.length}}`;
       }
 

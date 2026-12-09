@@ -330,9 +330,9 @@ export function _ensureArrayStruct(ctx: CodeGenContext, arrName: string, et: str
         const base = et.slice(0, -2);
         if (ctx.classes.get(base)?._isHeap) {
           // #361: @heap class elements are owned pointer allocations — the
-          // free macro cascades X_destructor + tsc_free per element. Ensure
-          // the destructor exists first so the macro can reference it.
-          ctx._ensureHeapDestructor(base);
+          // free macro drops each element through X_free + tsc_free (#394).
+          // Ensure the class helper exists first so the macro can route.
+          ctx._ensureClassFree(base);
           ctx._ensureArrayFreeMacro(base, arrName, et);
           ctx._ensureArrayPushMacro(base, arrName, et);
         }
@@ -379,11 +379,49 @@ export function _ensureArrayFreeMacro(ctx: CodeGenContext, elemIdent: string, ar
         ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) ${efree}(&_a_->data[_i_]); if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     } else if (et.endsWith(' *') && ctx.classes.get(et.slice(0, -2))?._isHeap) {
         // #361: @heap class elements are owned pointer allocations — release
-        // each through X_destructor + tsc_free (NULL slots skipped: a moved-out
+        // each through the class drop (NULL slots skipped: a moved-out
         // source or an unset entry owns nothing), then the backing store
         // (owning arrays only, capacity > 0).
+        // #394: the element drop routes through X_free — the same death-site
+        // shape _heapDeathDrop emits — with the #388 mid-emission contract:
+        // the element class may be on _classFreeStack right now, its _free
+        // name deterministic and guaranteed (the array field is itself a
+        // resource).
         const base = et.slice(0, -2);
-        ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) { if (_a_->data[_i_]) { ${base}_destructor(_a_->data[_i_]); tsc_free(_a_->data[_i_]); } } if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
+        const efree = ctx.classes.get(base)?._classFreeFn ?? (ctx._classFreeStack.includes(base) ? `${base}_free` : null);
+        const drop = efree ? `${efree}(_a_->data[_i_]); tsc_free(_a_->data[_i_])` : `tsc_free(_a_->data[_i_])`;
+        ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) { if (_a_->data[_i_]) { ${drop}; } } if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
+    } else if (et.startsWith('Array_')) {
+        // #394: an array-of-arrays owns every inner array — release each
+        // through the inner element free helper before the outer store
+        // (recursively: the inner helper cascades into ITS elements).
+        // Emitted as a static inline FUNCTION, not a macro: every free
+        // macro declares its own `_a_`, and C scoping starts before the
+        // initializer — a macro-in-macro call `inner(&_a_->data[_i_])`
+        // would rebind `_a_` to the inner macro's fresh declaration and
+        // produce mistyped C. A function call cannot be captured, so any
+        // nesting depth is safe. The inner helper is ensured FIRST so it
+        // is defined above this function in the fwd section.
+        const innerArr = et.replace(/ \*$/, '');
+        const innerElemIdent = innerArr.slice(6);
+        const innerEt = ctx._arrIdentToCType(innerElemIdent);
+        ctx._ensureArrayStruct(innerArr, innerEt);
+        ctx._ensureArrayFreeMacro(innerElemIdent, innerArr, innerEt);
+        // The inner helper may be a MACRO that calls the element class _free
+        // (value-class or @heap elements). A macro-in-macro expands at its
+        // use site below every definition, but THIS helper is a static inline
+        // FUNCTION in the fwd section — above the class _free definition —
+        // and C refuses to call an undeclared function. Forward-declare it
+        // (the #388 mid-emission contract: the name is deterministic and the
+        // function is guaranteed — the array field is itself a resource).
+        const innerClsT = innerEt.endsWith(' *') ? innerEt.slice(0, -2) : innerEt;
+        const innerFree = ctx.classes.get(innerClsT)?._classFreeFn
+          ?? (ctx._classFreeStack.includes(innerClsT) ? `${innerClsT}_free` : null);
+        if (innerFree && !ctx._emittedHelpers.has(`fwdfree_${innerFree}`)) {
+          ctx._emittedHelpers.add(`fwdfree_${innerFree}`);
+          ctx.addFwd(`static void ${innerFree}(${innerClsT} *);`);
+        }
+        ctx.addFwd(`static inline void tsc_array_free_${elemIdent}(${arrName} *_arr_) { if (_arr_->data) { for (size_t _i_ = 0; _i_ < _arr_->length; _i_++) tsc_array_free_${innerElemIdent}(&_arr_->data[_i_]); if (_arr_->capacity > 0) _tsc_arr_data_free(_arr_->data); } _arr_->data = NULL; _arr_->length = 0; _arr_->capacity = 0; }`);
     } else {
       ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data && _a_->capacity > 0) _tsc_arr_data_free(_a_->data); _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     }

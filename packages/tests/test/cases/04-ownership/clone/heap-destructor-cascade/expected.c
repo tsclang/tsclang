@@ -18,8 +18,9 @@ static Node *Node_clone(const Node *self) {
     return _r;
 }
 
-static void Node_destructor(Node *n) {
-    if (n->next != NULL) { Node_destructor(n->next); tsc_free(n->next); }
+static void Node_free(Node *self) {
+    if (!self) return;
+    if (self->next != NULL) { Node_free(self->next); tsc_free(self->next); }
 }
 
 void run(void) {
@@ -37,8 +38,8 @@ void run(void) {
     tsc_out_ch('\n');
     tsc_out_i32(c->next->v);
     tsc_out_ch('\n');
-    if (c != NULL) { Node_destructor(c); tsc_free(c); }
-    if (a != NULL) { Node_destructor(a); tsc_free(a); }
+    if (c != NULL) { Node_free(c); tsc_free(c); }
+    if (a != NULL) { Node_free(a); tsc_free(a); }
 }
 
 int main(void) {

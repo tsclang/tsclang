@@ -8,8 +8,9 @@ typedef struct {
     int32_t tag;
     HNode * h;
 } mk_state;
-static void HNode_destructor(HNode *h) {
-    tsc_string_release(h->tag);
+static void HNode_free(HNode *self) {
+    if (!self) return;
+    tsc_string_release(self->tag);
 }
 
 static void mk_poll(mk_state *self) {
@@ -23,8 +24,7 @@ static void mk_poll(mk_state *self) {
             goto _cleanup;
         _cleanup:
             if (self->h != NULL) {
-                HNode_destructor(self->h);
-                tsc_free(self->h);
+                HNode_free(self->h); tsc_free(self->h);
             }
             self->_done = true;
             return;

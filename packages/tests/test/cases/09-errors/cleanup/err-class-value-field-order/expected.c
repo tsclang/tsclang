@@ -15,6 +15,11 @@ static void AppError_free(AppError *self) {
     tsc_string_release(self->_base.message);
 }
 
+static void Node_free(Node *self) {
+    if (!self) return;
+    AppError_free(&self->err);
+}
+
 Result_Node___AppError make_i32(int32_t tag) {
     if (tag < 0) {
         return (Result_Node___AppError){.ok = false, .error = AppError_new(STR_LIT("negative"))};
@@ -37,7 +42,7 @@ void _tsc_main(void) {
         Node * a = _res_0.value;
         tsc_out_i32(a->value);
         tsc_out_ch('\n');
-        tsc_arc_release(a);
+        Node_free(a); tsc_arc_release(a);
     } else {
         AppError e = _res_0.error;
         tsc_out_string(e._base.message);

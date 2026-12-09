@@ -4,6 +4,7 @@ import type { ThrowsCtx } from '../top-level/decorators.js';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { _CELLABLE, _collectArrowCaptures } from '../misc/nested-fns.js';
 import { _zeroForCType } from '../misc/new-expr.js';
+import { _arcSlotReleaseC } from '../misc/arc-helpers.js';
 import { _emitAsyncThrowStmt } from '../async/async-stmt.js';
 export function _emitRetainIfNeeded(ctx: CodeGenContext, valC: string, valNode: Expression, p: (s: string) => void) {
     if (valNode.kind === 'Ident') {
@@ -793,7 +794,9 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           ctx._restoreCleanups(_snap);
           if (upgradeReleaseVar) {
             const innerI = ' '.repeat(ctx.indent * (depth + 1));
-            lines.push(`${innerI}tsc_arc_release(${upgradeReleaseVar});`);
+            // #394: primary-slot death convention — X_free cascades the
+            // pointee's owned resources before the release
+            lines.push(`${innerI}${_arcSlotReleaseC(ctx, upgradeReleaseVar)};`);
           }
         } else if (!alt && node.consequent.kind === 'ExprStmt') {
           // Inline (no else): if (cond) expr;

@@ -15,7 +15,7 @@ int main(void) {
     Node *strong = tsc_weak_upgrade(w);
     if (strong != NULL) {
         tsc_out_str("alive\n");
-        tsc_arc_release(strong);
+        Node_free(strong); tsc_arc_release(strong);
     }
     tsc_weak_release(w);
     Node_free(n); tsc_arc_release(n);

@@ -314,8 +314,7 @@ export function _buildAsyncPoll(ctx: CodeGenContext, body: Block | null) {
       }
       for (const { name, cname } of (sc.heapFields ?? [])) {
         lines.push(`            if (self->${name} != NULL) {`);
-        lines.push(`                ${cname}_destructor(self->${name});`);
-        lines.push(`                tsc_free(self->${name});`);
+        lines.push(`                ${ctx._heapDeathDrop(cname, 'self->' + name)};`);
         lines.push('            }');
       }
       lines.push('            self->_done = true;');

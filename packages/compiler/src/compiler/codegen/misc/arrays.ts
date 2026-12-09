@@ -7,6 +7,10 @@ export function arrayLitToC(ctx: CodeGenContext, node: ArrayLit, _elemType: stri
     const _prevET = ctx._expectedType;
     const _decElem = resolveDecimalBase(ctx, _elemType);
     if (_decElem) ctx._expectedType = _decElem;
+    // #394: array-of-arrays elements render under the owning-slot flag —
+    // nested literals heap-copy their buffers (capacity > 0 ⇒ heap data).
+    const _prevLitElemPos = ctx._arrLitElemPos;
+    if (_elemType.startsWith('Array_')) ctx._arrLitElemPos = true;
     for (const e of node.elems) {
       if (e.spread) {
         const sym = e.expr?.kind === 'Ident' ? ctx.lookup(e.expr.name) : null;
@@ -34,6 +38,7 @@ export function arrayLitToC(ctx: CodeGenContext, node: ArrayLit, _elemType: stri
         result.push(c);
       }
     }
+    ctx._arrLitElemPos = _prevLitElemPos;
     ctx._expectedType = _prevET;
     return result;
 }

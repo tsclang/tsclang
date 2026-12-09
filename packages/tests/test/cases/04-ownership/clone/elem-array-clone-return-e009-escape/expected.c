@@ -14,7 +14,8 @@ typedef struct { Array_Inner *data; size_t length; size_t capacity; } Array_Arra
     for (size_t _ci_ = 0; _ci_ < _ca_->length; _ci_++) { _cr_.data[_ci_] = Inner_clone(&_ca_->data[_ci_]); } \
     _cr_; \
 })
-#define tsc_array_free_Array_Inner(arr) do { Array_Array_Inner *_a_ = (arr); if (_a_->data && _a_->capacity > 0) _tsc_arr_data_free(_a_->data); _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)
+static void Inner_free(Inner *);
+static inline void tsc_array_free_Array_Inner(Array_Array_Inner *_arr_) { if (_arr_->data) { for (size_t _i_ = 0; _i_ < _arr_->length; _i_++) tsc_array_free_Inner(&_arr_->data[_i_]); if (_arr_->capacity > 0) _tsc_arr_data_free(_arr_->data); } _arr_->data = NULL; _arr_->length = 0; _arr_->capacity = 0; }
 
 static Inner Inner_new(String t) {
     Inner self = {0};
@@ -39,11 +40,14 @@ Array_Inner first_Array_Array_Inner(Array_Array_Inner xs) {
 }
 
 void _tsc_main(void) {
-    Inner _arr_data_1[] = {Inner_new(STR_LIT("bolt"))};
-    Array_Inner _lit_2[] = {(Array_Inner){.data = _arr_data_1, .length = 1, .capacity = 1}};
-    Array_Inner *_d_3 = (Array_Inner*)_tsc_arr_data_alloc(1 * sizeof(Array_Inner));
-    memcpy(_d_3, _lit_2, 1 * sizeof(Array_Inner));
-    Array_Array_Inner arr2 = {.data = _d_3, .length = 1, .capacity = 1};
+    Inner _lit_2[] = {Inner_new(STR_LIT("bolt"))};
+    Inner *_d_3 = (Inner*)_tsc_arr_data_alloc(1 * sizeof(Inner));
+    memcpy(_d_3, _lit_2, 1 * sizeof(Inner));
+    Array_Inner _arrlit_4 = {.data = _d_3, .length = 1, .capacity = 1};
+    Array_Inner _lit_5[] = {_arrlit_4};
+    Array_Inner *_d_6 = (Array_Inner*)_tsc_arr_data_alloc(1 * sizeof(Array_Inner));
+    memcpy(_d_6, _lit_5, 1 * sizeof(Array_Inner));
+    Array_Array_Inner arr2 = {.data = _d_6, .length = 1, .capacity = 1};
     Array_Inner b = first_Array_Array_Inner(arr2);
     tsc_out_u64((uint64_t)b.length);
     tsc_out_ch('\n');

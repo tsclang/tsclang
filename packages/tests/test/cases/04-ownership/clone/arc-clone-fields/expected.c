@@ -3,6 +3,11 @@
 typedef struct { int32_t x; } Inner;
 typedef struct { int32_t _refcount; int32_t _weakcount; int32_t v; String tag; Inner inner; } Outer;
 
+static void Outer_free(Outer *self) {
+    if (!self) return;
+    tsc_string_release(self->tag);
+}
+
 static Inner Inner_clone(const Inner *self) {
     return *self;
 }
@@ -15,11 +20,6 @@ static Outer *Outer_clone(const Outer *self) {
     tsc_string_retain(_r->tag);
     _r->inner = Inner_clone(&self->inner);
     return _r;
-}
-
-static void Outer_free(Outer *self) {
-    if (!self) return;
-    tsc_string_release(self->tag);
 }
 
 int main(void) {
@@ -37,6 +37,6 @@ int main(void) {
     tsc_out_string(b->tag);
     tsc_out_ch('\n');
     Outer_free(b); tsc_arc_release(b);
-    tsc_arc_release(a);
+    Outer_free(a); tsc_arc_release(a);
     return 0;
 }

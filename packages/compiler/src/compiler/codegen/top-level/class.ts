@@ -6,6 +6,7 @@ import { DEFAULT_TARGET } from '@tsclang/shared';
 import { _warnedFieldInits } from '../misc/new-expr.js';
 import { _isOwnedArrayCType } from '../stmt/vardecl.js';
 import { _arrayElemRefersTo, _isHeapPtrType } from '../types/helpers.js';
+import { _arcTypeInner } from '../misc/arc-helpers.js';
 
 function _implName(iface: TypeRef | string): string {
     return typeof iface === 'string' ? iface : iface.name;
@@ -614,7 +615,44 @@ export function _classRetainCalls(ctx: CodeGenContext, className: string, varC: 
     const calls: string[] = [];
     if (cls._isThrowsClass) calls.push(`tsc_string_retain(${varC}._base.message);`);
     for (const sf of ctx._getStringFields(className)) calls.push(`tsc_string_retain(${varC}.${sf});`);
+    // #394: a copied owner holds its own strong ref on every Arc<T> field
+    // (guarded — a nullable slot may still be NULL mid-flow).
+    for (const f of cls.fields ?? []) {
+        const arcInner = _arcTypeInner(ctx, (f as { typeAnn?: TypeAnn | null }).typeAnn);
+        if (arcInner && ctx.classes.get(arcInner)?._userClass && typeof f !== 'string') {
+            calls.push(`if (${varC}.${f.name}) tsc_arc_retain(${varC}.${f.name});`);
+        }
+    }
     return calls;
+}
+
+// #394: the nullable-class-field shape for _ensureClassFree — a union whose
+// single non-null leaf is a user class, value OR @heap (the latter rejected
+// by _nullableUserClassFieldPtr, which must stay selective: it fixes the
+// field's C type). Weak/Arc/Ref spellings carry typeArgs and never match.
+// Returns the inner class name, or null.
+function _nullableClassFieldInner(ctx: CodeGenContext, f: { typeAnn?: TypeAnn | null }): string | null {
+    const ta = f.typeAnn;
+    if (ta?.kind !== 'TypeUnion') return null;
+    const allLeaves = ctx.flattenUnion(ta);
+    const nonNull = allLeaves.filter((t: TypeAnn) => !(t.kind === 'TypeRef' && (t.name === 'null' || t.name === 'undefined'))
+                                      && !(t.kind === 'TypeLiteral' && t.value === 'null'));
+    if (nonNull.length !== 1 || allLeaves.length === nonNull.length) return null;
+    const leaf = nonNull[0];
+    if (leaf.kind !== 'TypeRef' || leaf.typeArgs?.length) return null;
+    const inner = ctx.classes.get(leaf.name);
+    if (!inner?._userClass || inner.isTuple || inner.isDiscriminatedUnion) return null;
+    return leaf.name;
+}
+
+// #394: the single death-site drop for a @heap class slot — X_free releases
+// the owned fields (when the class has any; empty classes skip the function),
+// tsc_free releases the block. Mirrors the Arc death shape
+// (X_free(p); tsc_arc_release(p)). Call sites keep their own NULL guards.
+export function _heapDeathDrop(ctx: CodeGenContext, className: string, ptrExpr: string): string {
+    ctx._ensureClassFree(className);
+    const freeFn = ctx.classes.get(className)?._classFreeFn;
+    return freeFn ? `${freeFn}(${ptrExpr}); tsc_free(${ptrExpr})` : `tsc_free(${ptrExpr})`;
 }
 
 export function _ensureClassFree(ctx: CodeGenContext, className: string) {
@@ -647,10 +685,40 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
     // _ensureArrayStruct). Without this branch an array-field class got no
     // _free at all: the buffer AND the elements' owned strings leaked.
     const arrayFields: { name: string; freeMacro: string }[] = [];
+    // #394: Weak<T> fields hold a weakcount of the target — the owner's
+    // death releases it (tsc_weak_release is NULL-safe, so a nullable Weak
+    // slot needs no guard).
+    const weakFields: string[] = [];
+    // #394: Arc<T> fields hold a strong refcount of the target — the owner's
+    // death is the primary-slot drop (X_free of the pointee when it has one,
+    // then tsc_arc_release of the block). The field slot starts NULL
+    // (ctor-zeroed / nullable), so the release is guarded.
+    const arcFields: { name: string; freeFn: string | null }[] = [];
     for (const f of cls.fields ?? []) {
         const fname = typeof f === 'string' ? f : (f.name ?? f);
         const ftype = ctx._fieldTypeCType(f);
-        if (ftype !== 'String' && ctx.classes.has(ftype)) {
+        // Weak detection covers the nullable spelling too (`Weak<T> | null`):
+        // flatten the union and require Weak as the single non-null leaf —
+        // the same shape _nullableUserClassFieldPtr matches (which, however,
+        // rejects Weak's typeArgs, so the field reaches neither branch).
+        const isWeakField = (() => {
+            const ta = f.typeAnn;
+            if (ta?.kind === 'TypeRef') return ta.name === 'Weak';
+            if (ta?.kind !== 'TypeUnion') return false;
+            const leaves = ctx.flattenUnion(ta).filter((t: TypeAnn) => !(t.kind === 'TypeRef' && (t.name === 'null' || t.name === 'undefined'))
+                                                       && !(t.kind === 'TypeLiteral' && t.value === 'null'));
+            return leaves.length === 1 && leaves[0].kind === 'TypeRef' && (leaves[0] as TypeRef).name === 'Weak';
+        })();
+        // #394: Arc<T> field (nullable spelling included — _arcTypeInner
+        // flattens the union; its typeArgs make _nullableClassFieldInner
+        // reject it, so no double-capture risk in the cascade below).
+        const arcInnerName = _arcTypeInner(ctx, f.typeAnn);
+        if (isWeakField) {
+            weakFields.push(fname);
+        } else if (arcInnerName && ctx.classes.get(arcInnerName)?._userClass) {
+            ctx._ensureClassFree(arcInnerName);
+            arcFields.push({ name: fname, freeFn: ctx.classes.get(arcInnerName)?._classFreeFn ?? null });
+        } else if (ftype !== 'String' && ctx.classes.has(ftype)) {
             ctx._ensureClassFree(ftype);
             const nested = ctx.classes.get(ftype)?._classFreeFn;
             if (nested) classFields.push({ name: fname, freeFn: nested });
@@ -666,9 +734,13 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
         } else {
             // Strict shape check (not just `X*`): Weak<T>/Ref<T>/Arc<T> fields
             // also resolve to pointers but must NOT enter the nullable cascade.
-            const nptr = ctx._nullableUserClassFieldPtr(f);
-            if (nptr) {
-                const innerName = nptr.slice(0, -2);
+            // #394: unlike _nullableUserClassFieldPtr (which rejects @heap
+            // inners because it also fixes the field's C type), this accepts
+            // @heap inner classes — their nullable slots own a malloc block
+            // dropped through Inner_free + tsc_free, the cascade the old
+            // X_destructor owned (#392), now living in _free.
+            const innerName = _nullableClassFieldInner(ctx, f);
+            if (innerName) {
                 const inner = ctx.classes.get(innerName);
                 // Inner still mid-emission (self/mutual nullable cycle): its
                 // _free is being written right now — the name is deterministic,
@@ -686,7 +758,7 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
             }
         }
     }
-    if (stringFields.length === 0 && classFields.length === 0 && nullableFields.length === 0 && arrayFields.length === 0 && !isThrowsClass) {
+    if (stringFields.length === 0 && classFields.length === 0 && nullableFields.length === 0 && arrayFields.length === 0 && weakFields.length === 0 && arcFields.length === 0 && !isThrowsClass) {
       ctx._classFreeStack.pop();
       return;
     }
@@ -734,6 +806,16 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
                 arrayByTag.set(tag, arr);
             }
         }
+        // #394: Arc<T> payload fields release their refcount per tag too.
+        const arcByTag = new Map<string, { name: string; freeFn: string | null }[]>();
+        for (const af of arcFields) {
+            for (const [tag, fields] of Object.entries(cls.tagVariantFields)) {
+                if (!(fields as string[]).includes(af.name)) continue;
+                const arr = arcByTag.get(tag) ?? [];
+                arr.push(af);
+                arcByTag.set(tag, arr);
+            }
+        }
         const releases = Object.entries(cls.tagVariantFields)
             .map(([tag, fields]) => ({
                 tag,
@@ -743,6 +825,7 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
                     ...(classByTag.get(tag) ?? []).map((c) => `${c.freeFn}(&self->${c.name});`),
                     ...(nullableByTag.get(tag) ?? []).map((n) => `if (self->${n.name} != NULL) { ${n.freeFn ? `${n.freeFn}(self->${n.name}); ` : ''}tsc_free(self->${n.name}); }`),
                     ...(arrayByTag.get(tag) ?? []).map((a) => `${a.freeMacro}(&self->${a.name});`),
+                    ...(arcByTag.get(tag) ?? []).map((a) => `if (self->${a.name} != NULL) { ${a.freeFn ? `${a.freeFn}(self->${a.name}); ` : ''}tsc_arc_release(self->${a.name}); }`),
                 ],
             }))
             .filter((v) => v.parts.length > 0);
@@ -787,6 +870,13 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
     }
     for (const af of arrayFields) {
         ctx.addTop(`    ${af.freeMacro}(&self->${af.name});`);
+    }
+    for (const wf of weakFields) {
+        ctx.addTop(`    tsc_weak_release(self->${wf});`);
+    }
+    for (const af of arcFields) {
+        const innerDrop = af.freeFn ? `${af.freeFn}(self->${af.name}); ` : '';
+        ctx.addTop(`    if (self->${af.name} != NULL) { ${innerDrop}tsc_arc_release(self->${af.name}); }`);
     }
     ctx.addTop('}');
     ctx.addTop('');

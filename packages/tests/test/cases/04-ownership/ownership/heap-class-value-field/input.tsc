@@ -1,0 +1,17 @@
+// [R] #394: an @heap class owning a value-class field dies through X_free —
+// the nested owned String is released, live strings return to zero.
+class Part {
+    name: string;
+    constructor(n: string) { this.name = n; }
+}
+@heap class Machine {
+    p: Part;
+    constructor() { this.p = new Part("bolt" + "!"); }
+}
+function probe(): void {
+    let m = new Machine();
+    console.log(m.p.name);
+}
+native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_strings());";
+probe();
+native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_strings());";

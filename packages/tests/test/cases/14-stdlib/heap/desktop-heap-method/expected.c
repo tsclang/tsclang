@@ -17,9 +17,6 @@ static int32_t Counter_get(const Counter *self) {
     return self->count;
 }
 
-static void Counter_destructor(Counter *c) {
-}
-
 int32_t _tsc_main(void) {
     Counter *_heap_0 = (Counter *)tsc_malloc(sizeof(Counter));
     *_heap_0 = Counter_new();
@@ -27,7 +24,7 @@ int32_t _tsc_main(void) {
     Counter_increment(c);
     Counter_increment(c);
     int32_t _ret_1 = Counter_get(c);
-    if (c != NULL) { Counter_destructor(c); tsc_free(c); }
+    if (c != NULL) { tsc_free(c); }
     return _ret_1;
 }
 

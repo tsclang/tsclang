@@ -1652,7 +1652,7 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
               for (const l of pre) lines.push(I + l);
               lines.push(`${I}self->${name} = ${tmp};`);
               ctx.define(name, { ctype: `${init.name} *`, varKind: stmt.varKind ?? 'const', isPointer: true, derefType: init.name, _isHeap: true });
-              ctx._ensureHeapDestructor(init.name);
+              ctx._ensureClassFree(init.name);
               (sctx!.heapFields ??= []).push({ name, cname: init.name });
               sctx!.hasCleanup = true;
               return;

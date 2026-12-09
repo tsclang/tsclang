@@ -24,11 +24,29 @@ let node: Arc<Node> = new Node();  // refcount = 1
 | Паттерн (инферред) | Семантика | C-вывод |
 |--------------------|-----------|---------|
 | `let b = a` (источник уже Arc) | ARC Retain | `Node *b = tsc_arc_retain(a);` + cleanup: `tsc_arc_release(b);` |
-| `let a = mk()` (fn возвращает `Arc<T>`) | Владение результатом | `Node *a = mk();` + cleanup: `Node_free(a); tsc_arc_release(a);` (X_free только если есть string-поля) |
-| `let c = a.clone()` / `structuredClone(a)` | Владение свежим блоком | `Node *c = Node_clone(a);` + cleanup: `tsc_arc_release(c);` |
+| `let a = mk()` (fn возвращает `Arc<T>`) | Владение результатом | `Node *a = mk();` + cleanup: `Node_free(a); tsc_arc_release(a);` |
+| `let c = a.clone()` / `structuredClone(a)` | Владение свежим блоком | `Node *c = Node_clone(a);` + cleanup: `Node_free(c); tsc_arc_release(c);` (клон глубоко копирует owned-ресурсы — у клона свои) |
 | `let y = a.field` / `let e = arr[i]` | **Заём** — копия хендла, владелец жив | `Node *y = a->field;` — без cleanup |
 
+**Правило смерти слота (#394).** Каждая точка смерти Arc-слота, владеющего единственной ссылкой, дропает pointee по конвенции primary-slot: `X_free(p); tsc_arc_release(p)` — `X_free` каскадом освобождает ресурсы самого класса (string/array/nested-class/weak/arc-поля), а голый `tsc_arc_release` остаётся только когда классу нечем владеть (нет `X_free` — нет и вызова). Точки: объявление слота, reassign (drop-old), выход из блока, unwrap throws-результата в `try`-ok-ветке, `w.upgrade()` во временный слот, отброшенное значение value-arm Result, копия-retain. Retain-копии (`let b = a`) регистрируют только `tsc_arc_release` — чужая ссылка не даёт права разбирать pointee.
+
 C-квалификатор `const` на Arc-биндингах не эмитится: `tsc_arc_release` декрементирует `_refcount` pointee, а const-указатель делает его read-only. Семантическая константность `const` (запрет переприсваивания) проверяется на уровне TSClang.
+
+### Arc-поля классов (#394)
+
+Поле класса с типом `Arc<T>` (включая `Arc<T> | null`) — слот, владеющий arc-блоком:
+
+| Паттерн | Семантика | C-вывод |
+|---------|-----------|---------|
+| `o.f = new T(args)` (в т.ч. в конструкторе) | Новый блок, ctor внутри | `T *blk = tsc_arc_alloc(sizeof(T)); *blk = T_new(args);` + drop-old + `o.f = blk;` |
+| `o.f = new Arc<T>()` / `o.f = new T()` (без ctor) | Новый блок + дефолты полей | `tsc_arc_alloc` + явные присваивания полей с инициализаторами |
+| `o.f = other.f` / `o.f = handle` | Retain | `if (rhs) tsc_arc_retain(rhs);` + drop-old + assign — источник сохраняет свою ссылку |
+| `o.f = null` (nullable-поле) | Drop-old | drop-old + `o.f = NULL;` |
+| `o.f = mk()` (свежий RHS) | Transfer | drop-old + assign (RHS считается fresh/owned) |
+| Смерть владельца | Каскада | `Owner_free`: `if (self->f != NULL) { T_free(self->f); tsc_arc_release(self->f); }` |
+| Копия владельца (`Owner` по значению) | Retain полей | `if (v.f) tsc_arc_retain(v.f);` |
+
+Drop-old везде — конвенция primary-slot, NULL-guarded (`tsc_arc_release` не NULL-safe): конструктор начинает с zeroed-поля. Присваивание в nullable-поле без старого значения не платит за проверку лишний раз — guard дешёвый и всегда корректный.
 
 ### Weak\<T\> — weak reference
 

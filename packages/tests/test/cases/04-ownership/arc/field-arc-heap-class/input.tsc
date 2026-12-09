@@ -1,0 +1,17 @@
+// [R] #394: an @heap class owning an Arc field — the block's death releases
+// the field's Arc reference, live arcs return to zero.
+class Inner {
+    s: string;
+    constructor(s: string) { this.s = s; }
+}
+@heap class Node {
+    inner: Arc<Inner>;
+    constructor() { this.inner = new Inner("world"); }
+}
+function probe(): void {
+    let n = new Node();
+    console.log(n.inner.s);
+}
+native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_arcs());";
+probe();
+native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_arcs());";

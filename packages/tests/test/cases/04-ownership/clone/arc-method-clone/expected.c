@@ -2,6 +2,11 @@
 
 typedef struct { int32_t _refcount; int32_t _weakcount; int32_t v; String tag; } Counter;
 
+static void Counter_free(Counter *self) {
+    if (!self) return;
+    tsc_string_release(self->tag);
+}
+
 static Counter *Counter_clone(const Counter *self) {
     Counter *_r = (Counter *)tsc_arc_alloc(sizeof(Counter));
     *_r = *self;
@@ -9,11 +14,6 @@ static Counter *Counter_clone(const Counter *self) {
     _r->_weakcount = 0;
     tsc_string_retain(_r->tag);
     return _r;
-}
-
-static void Counter_free(Counter *self) {
-    if (!self) return;
-    tsc_string_release(self->tag);
 }
 
 int main(void) {
@@ -30,6 +30,6 @@ int main(void) {
     tsc_out_string(b->tag);
     tsc_out_ch('\n');
     Counter_free(b); tsc_arc_release(b);
-    tsc_arc_release(a);
+    Counter_free(a); tsc_arc_release(a);
     return 0;
 }

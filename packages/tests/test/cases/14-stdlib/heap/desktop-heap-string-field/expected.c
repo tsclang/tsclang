@@ -9,8 +9,9 @@ static Item Item_new(String n) {
     return self;
 }
 
-static void Item_destructor(Item *i) {
-    tsc_string_release(i->name);
+static void Item_free(Item *self) {
+    if (!self) return;
+    tsc_string_release(self->name);
 }
 
 String make(void) {
@@ -19,7 +20,7 @@ String make(void) {
     Item *it = _heap_0;
     tsc_string_retain(it->name);
     String _ret_1 = it->name;
-    if (it != NULL) { Item_destructor(it); tsc_free(it); }
+    if (it != NULL) { Item_free(it); tsc_free(it); }
     return _ret_1;
 }
 

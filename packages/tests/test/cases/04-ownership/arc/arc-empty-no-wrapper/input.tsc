@@ -1,0 +1,10 @@
+// [F] #394: an Arc binding of a class with no owned fields dies with a bare
+// tsc_arc_release — no Empty_free wrapper is emitted (empty body => no
+// function, no call).
+class Empty { v: i32; }
+function run(): void {
+    let x = new Arc<Empty>();
+    x.v = 1;
+    console.log(x.v);
+}
+run();
