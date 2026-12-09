@@ -28,8 +28,10 @@ static int32_t _closure_2_fn(_closure_2_env *env) {
 }
 
 void _tsc_main(void) {
-    int32_t _arr_data_0[] = {10, 20};
-    Array_i32 items = (Array_i32){.data = _arr_data_0, .length = 2, .capacity = 2};
+    int32_t _lit_0[] = {10, 20};
+    int32_t *_d_1 = (int32_t*)_tsc_arr_data_alloc(2 * sizeof(int32_t));
+    memcpy(_d_1, _lit_0, 2 * sizeof(int32_t));
+    Array_i32 items = {.data = _d_1, .length = 2, .capacity = 2};
     tsc_closure a = {.env = NULL, .fn = (void*)_lambda_0_i32};
     tsc_closure b = {.env = NULL, .fn = (void*)_lambda_1_i32};
     bool first = true;
@@ -43,16 +45,16 @@ void _tsc_main(void) {
         *f_env = (_closure_2_env){._hdr = {._refcount = 1, ._destroy = _closure_2_destroy}, ._outer = env};
         tsc_closure f = {.env = f_env, .fn = (void*)_closure_2_fn};
         if (first) {
-            { void *_old_env_1 = a.env;
+            { void *_old_env_2 = a.env;
               a = f;
               tsc_env_retain(a.env);
-              tsc_env_release(_old_env_1); }
+              tsc_env_release(_old_env_2); }
             first = false;
         } else {
-            { void *_old_env_2 = b.env;
+            { void *_old_env_3 = b.env;
               b = f;
               tsc_env_retain(b.env);
-              tsc_env_release(_old_env_2); }
+              tsc_env_release(_old_env_3); }
         }
         tsc_env_release(f_env);
         tsc_env_release(env);
@@ -61,6 +63,7 @@ void _tsc_main(void) {
     tsc_out_ch('\n');
     tsc_out_i32(((int32_t (*)(void *))b.fn)(b.env));
     tsc_out_ch('\n');
+    tsc_array_free_i32(&items);
 }
 
 int main(void) {

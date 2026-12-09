@@ -3,7 +3,7 @@
 static Array_string tags = {.data = NULL, .length = 0, .capacity = 0};
 
 void add_string(String s) {
-    { String *_tsc_ptr_0 = &(tags.data[tags.length]); String _tsc_tmp = tsc_string_concat(STR_LIT("tag: "), s); tsc_string_retain(_tsc_tmp); tsc_string_release(*_tsc_ptr_0); *_tsc_ptr_0 = _tsc_tmp; }
+    { String *_tsc_ptr_0 = &(tags.data[tags.length]); String _tsc_tmp = tsc_string_concat(STR_LIT("tag: "), s); tsc_string_release(*_tsc_ptr_0); *_tsc_ptr_0 = _tsc_tmp; }
 }
 
 void _tsc_main(void) {

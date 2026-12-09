@@ -36,9 +36,14 @@ int main(void) {
             AppError e = _res_2.error;
             String note = tsc_string_concat_n((String[]){ STR_LIT("["), e._base.message, STR_LIT("]") }, 3);
             String _lit_3[] = {note, note};
-            Array_string parts = {.data = _lit_3, .length = 2, .capacity = 2};
+            String *_d_4 = (String*)_tsc_arr_data_alloc(2 * sizeof(String));
+            memcpy(_d_4, _lit_3, 2 * sizeof(String));
+            Array_string parts = {.data = _d_4, .length = 2, .capacity = 2};
+            tsc_string_retain(parts.data[0]);
+            tsc_string_retain(parts.data[1]);
             tsc_out_string(parts.data[0]);
             tsc_out_ch('\n');
+            tsc_array_free_string(&parts);
             tsc_string_release(note);
         }
         Result_void_AppError_free(&_res_2);

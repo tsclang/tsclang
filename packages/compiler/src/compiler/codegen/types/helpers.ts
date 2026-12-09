@@ -360,11 +360,11 @@ export function _ensureArrayFreeMacro(ctx: CodeGenContext, elemIdent: string, ar
     if (ctx._emittedHelpers.has(key)) return;
     ctx._emittedHelpers.add(key);
     if (elemIdent === 'tsc_unknown') {
-      ctx.addFwd(`#define tsc_array_free_tsc_unknown(arr) do { Array_tsc_unknown *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) tsc_unknown_drop(&_a_->data[_i_]); if (_a_->capacity > 0) free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
+      ctx.addFwd(`#define tsc_array_free_tsc_unknown(arr) do { Array_tsc_unknown *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) tsc_unknown_drop(&_a_->data[_i_]); if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     } else if (elemIdent === 'tsc_closure') {
         // #298 s3: closure arrays own their element envs — release each before
         // freeing the store (matches the inline cleanup the literal path emits).
-        ctx.addFwd(`#define tsc_array_free_tsc_closure(arr) do { Array_tsc_closure *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) tsc_env_release(_a_->data[_i_].env); if (_a_->capacity > 0) free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
+        ctx.addFwd(`#define tsc_array_free_tsc_closure(arr) do { Array_tsc_closure *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) tsc_env_release(_a_->data[_i_].env); if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     } else if (ctx.classes.has(et) && (ctx.classes.get(et)?._classFreeFn || ctx._classFreeStack.includes(et))) {
         // #354: class-typed elements are owned by the array — each element is
         // released through its class _free (tag-aware for error subclasses)
@@ -376,16 +376,16 @@ export function _ensureArrayFreeMacro(ctx: CodeGenContext, elemIdent: string, ar
         // name is deterministic, so reference it before the definition —
         // macros expand at the use site, which sits below both.
         const efree = ctx.classes.get(et)!._classFreeFn ?? `${et}_free`;
-        ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) ${efree}(&_a_->data[_i_]); if (_a_->capacity > 0) free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
+        ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) ${efree}(&_a_->data[_i_]); if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     } else if (et.endsWith(' *') && ctx.classes.get(et.slice(0, -2))?._isHeap) {
         // #361: @heap class elements are owned pointer allocations — release
         // each through X_destructor + tsc_free (NULL slots skipped: a moved-out
         // source or an unset entry owns nothing), then the backing store
         // (owning arrays only, capacity > 0).
         const base = et.slice(0, -2);
-        ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) { if (_a_->data[_i_]) { ${base}_destructor(_a_->data[_i_]); tsc_free(_a_->data[_i_]); } } if (_a_->capacity > 0) free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
+        ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) { if (_a_->data[_i_]) { ${base}_destructor(_a_->data[_i_]); tsc_free(_a_->data[_i_]); } } if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     } else {
-      ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data && _a_->capacity > 0) free(_a_->data); _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
+      ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data && _a_->capacity > 0) _tsc_arr_data_free(_a_->data); _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     }
 }
 
@@ -425,7 +425,7 @@ export function _ensureArrayPushMacro(ctx: CodeGenContext, elemIdent: string, ar
     // freed (e.g. the catch-arm Result slot flush).
     const retains = ctx._classRetainCalls(et, '_v_');
     const retainC = retains.length ? ` ${retains.join(' ')}` : '';
-    ctx.addFwd(`#define tsc_array_push_${elemIdent}(arr, ...) do { ${arrName} *_a_ = (arr); ${et} _v_ = (__VA_ARGS__);${retainC} if (_a_->length >= _a_->capacity) { size_t _nc_ = _a_->capacity == 0 ? 8 : _a_->capacity * 2; _a_->data = (${et}*)realloc(_a_->data, _nc_ * sizeof(${et})); _a_->capacity = _nc_; } _a_->data[_a_->length++] = _v_; } while(0)`);
+    ctx.addFwd(`#define tsc_array_push_${elemIdent}(arr, ...) do { ${arrName} *_a_ = (arr); ${et} _v_ = (__VA_ARGS__);${retainC} if (_a_->length >= _a_->capacity) { size_t _nc_ = _a_->capacity == 0 ? 8 : _a_->capacity * 2; _a_->data = (${et}*)_tsc_arr_data_realloc(_a_->data, _nc_ * sizeof(${et})); _a_->capacity = _nc_; } _a_->data[_a_->length++] = _v_; } while(0)`);
 }
 
 export function _ensureArrayCreateMacro(ctx: CodeGenContext, elemIdent: string, arrName: string, et: string) {
@@ -434,7 +434,7 @@ export function _ensureArrayCreateMacro(ctx: CodeGenContext, elemIdent: string, 
     ctx._emittedHelpers.add(key);
     // i32 and f64 have hardcoded macros in runtime.h
     if (elemIdent === 'i32' || elemIdent === 'f64') return;
-    ctx.addFwd(`#define tsc_array_create_${elemIdent}(cap) ({ size_t _c_ = (size_t)(cap); ${et} *_d_ = (${et}*)_tsc_xmalloc(_c_ * sizeof(${et})); (${arrName}){ .data = _d_, .length = 0, .capacity = _c_ }; })`);
+    ctx.addFwd(`#define tsc_array_create_${elemIdent}(cap) ({ size_t _c_ = (size_t)(cap); ${et} *_d_ = (${et}*)_tsc_arr_data_alloc(_c_ * sizeof(${et})); (${arrName}){ .data = _d_, .length = 0, .capacity = _c_ }; })`);
 }
 
 // Compile-time-known OOB read (literal index vs literal length) routes to a
@@ -663,7 +663,7 @@ export function _ensureArrayMapMacro(ctx: CodeGenContext, fromEt: string, toEt: 
     ctx._emitArrayMacro(name, [
       `#define ${name}(arr, fn) ({ \\`,
       `    Array_${fromEt} _a_ = (arr); \\`,
-      `    ${toCType} *_d_ = (${toCType}*)_tsc_xmalloc(_a_.length * sizeof(${toCType})); \\`,
+      `    ${toCType} *_d_ = (${toCType}*)_tsc_arr_data_alloc(_a_.length * sizeof(${toCType})); \\`,
       `    for (size_t _i_ = 0; _i_ < _a_.length; _i_++) _d_[_i_] = (fn)(${elem}); \\`,
       `    (Array_${toEt}){ .data = _d_, .length = _a_.length, .capacity = _a_.length }; \\`,
       `})`,
@@ -685,11 +685,11 @@ export function _ensureArrayFlatMapMacro(ctx: CodeGenContext, fromEt: string, to
       `        for (size_t _j_ = 0; _j_ < _chunk_.length; _j_++) { \\`,
       `            if (_r_.length >= _r_.capacity) { \\`,
       `                size_t _nc_ = _r_.capacity == 0 ? 8 : _r_.capacity * 2; \\`,
-      `                _r_.data = (${toCType}*)_tsc_xrealloc(_r_.data, _nc_ * sizeof(${toCType})); _r_.capacity = _nc_; \\`,
+      `                _r_.data = (${toCType}*)_tsc_arr_data_realloc(_r_.data, _nc_ * sizeof(${toCType})); _r_.capacity = _nc_; \\`,
       `            } \\`,
       `            _r_.data[_r_.length++] = _chunk_.data[_j_]; \\`,
       `        } \\`,
-      `        if (_chunk_.capacity > 0) free(_chunk_.data); \\`,
+      `        if (_chunk_.capacity > 0) _tsc_arr_data_free(_chunk_.data); \\`,
       `    } \\`,
       `    _r_; \\`,
       `})`,
@@ -708,7 +708,7 @@ export function _ensureArrayFilterMacro(ctx: CodeGenContext, et: string, etC: st
       `        if ((pred)(${elem})) { \\`,
       `            if (_r_.length >= _r_.capacity) { \\`,
       `                size_t _nc_ = _r_.capacity == 0 ? 8 : _r_.capacity * 2; \\`,
-      `                _r_.data = (${etC}*)_tsc_xrealloc(_r_.data, _nc_ * sizeof(${etC})); _r_.capacity = _nc_; \\`,
+      `                _r_.data = (${etC}*)_tsc_arr_data_realloc(_r_.data, _nc_ * sizeof(${etC})); _r_.capacity = _nc_; \\`,
       `            } \\`,
       `            _r_.data[_r_.length++] = _a_.data[_i_]; \\`,
       `        } \\`,
@@ -850,7 +850,7 @@ export function _ensureArrayConcatMacro(ctx: CodeGenContext, et: string, etC: st
       `#define ${name}(a, b) ({ \\`,
       `    Array_${et} _a_ = (a), _b_ = (b); \\`,
       `    size_t _n_ = _a_.length + _b_.length; \\`,
-      `    ${etC} *_d_ = (${etC}*)_tsc_xmalloc(_n_ * sizeof(${etC})); \\`,
+      `    ${etC} *_d_ = (${etC}*)_tsc_arr_data_alloc(_n_ * sizeof(${etC})); \\`,
       `    memcpy(_d_, _a_.data, _a_.length * sizeof(${etC})); \\`,
       `    memcpy(_d_ + _a_.length, _b_.data, _b_.length * sizeof(${etC})); \\`,
       `    (Array_${et}){ .data = _d_, .length = _n_, .capacity = _n_ }; \\`,
@@ -866,7 +866,7 @@ export function _ensureArraySliceMacro(ctx: CodeGenContext, et: string, etC: str
       `    Array_${et} _a_ = (arr); int32_t _s_ = (start), _e_ = (end_idx); \\`,
       `    if (_s_ < 0) _s_ = 0; if (_e_ > (int32_t)_a_.length) _e_ = (int32_t)_a_.length; \\`,
       `    size_t _n_ = (_s_ < _e_) ? (size_t)(_e_ - _s_) : 0; \\`,
-      `    ${etC} *_d_ = (${etC}*)_tsc_xmalloc(_n_ * sizeof(${etC})); \\`,
+      `    ${etC} *_d_ = (${etC}*)_tsc_arr_data_alloc(_n_ * sizeof(${etC})); \\`,
       `    if (_n_) memcpy(_d_, _a_.data + _s_, _n_ * sizeof(${etC})); \\`,
       `    (Array_${et}){ .data = _d_, .length = _n_, .capacity = _n_ }; \\`,
       `})`,
@@ -959,7 +959,7 @@ export function _ensureArrayCloneMacro(ctx: CodeGenContext, et: string, node: un
     ctx.addFwd(`#define tsc_array_clone_${elemIdent}(arr) ({ \\`);
     ctx.addFwd(`    ${arrName} *_ca_ = (arr); \\`);
     ctx.addFwd(`    ${arrName} _cr_; \\`);
-    ctx.addFwd(`    _cr_.data = (${et}*)_tsc_xmalloc(_ca_->length * sizeof(${et})); \\`);
+    ctx.addFwd(`    _cr_.data = (${et}*)_tsc_arr_data_alloc(_ca_->length * sizeof(${et})); \\`);
     ctx.addFwd(`    _cr_.length = _ca_->length; _cr_.capacity = _ca_->length; \\`);
     ctx.addFwd(`    for (size_t _ci_ = 0; _ci_ < _ca_->length; _ci_++) { ${elemStmt} } \\`);
     ctx.addFwd(`    _cr_; \\`);
@@ -972,7 +972,7 @@ export function _ensureArrayFlatMacro(ctx: CodeGenContext, et: string, etC: stri
     ctx._emitArrayMacro(name, [
       `#define ${name}(arr) ({ \\`,
       `    Array_${et} _a_ = (arr); \\`,
-      `    ${etC} *_d_ = (${etC}*)_tsc_xmalloc(_a_.length * sizeof(${etC})); \\`,
+      `    ${etC} *_d_ = (${etC}*)_tsc_arr_data_alloc(_a_.length * sizeof(${etC})); \\`,
       `    memcpy(_d_, _a_.data, _a_.length * sizeof(${etC})); \\`,
       `    (Array_${et}){ .data = _d_, .length = _a_.length, .capacity = _a_.length }; \\`,
       `})`,
@@ -998,7 +998,7 @@ export function _ensureArrayWithMacro(ctx: CodeGenContext, et: string, etC: stri
       `#define ${name}(arr, idx, val) ({ \\`,
       `    Array_${et} _a_ = (arr); int32_t _i_ = (idx); ${etC} _v_ = (val); \\`,
       `    if (_i_ < 0) _i_ = (int32_t)_a_.length + _i_; \\`,
-      `    ${etC} *_d_ = (${etC}*)_tsc_xmalloc(_a_.length * sizeof(${etC})); \\`,
+      `    ${etC} *_d_ = (${etC}*)_tsc_arr_data_alloc(_a_.length * sizeof(${etC})); \\`,
       `    memcpy(_d_, _a_.data, _a_.length * sizeof(${etC})); \\`,
       `    _d_[(size_t)_i_] = _v_; \\`,
       `    (Array_${et}){ .data = _d_, .length = _a_.length, .capacity = _a_.length }; \\`,
@@ -1012,7 +1012,7 @@ export function _ensureArrayToReversedMacro(ctx: CodeGenContext, et: string, etC
     ctx._emitArrayMacro(name, [
       `#define ${name}(arr) ({ \\`,
       `    Array_${et} _a_ = (arr); \\`,
-      `    ${etC} *_d_ = (${etC}*)_tsc_xmalloc(_a_.length * sizeof(${etC})); \\`,
+      `    ${etC} *_d_ = (${etC}*)_tsc_arr_data_alloc(_a_.length * sizeof(${etC})); \\`,
       `    for (size_t _i_ = 0; _i_ < _a_.length; _i_++) _d_[_i_] = _a_.data[_a_.length - 1 - _i_]; \\`,
       `    (Array_${et}){ .data = _d_, .length = _a_.length, .capacity = _a_.length }; \\`,
       `})`,
@@ -1031,7 +1031,7 @@ export function _ensureArrayToSplicedMacro(ctx: CodeGenContext, et: string, etC:
       `    if ((size_t)_dc_ > _a_.length - (size_t)_s_) _dc_ = (int32_t)(_a_.length - (size_t)_s_); \\`,
       `    ${etC} _ins_[] = {__VA_ARGS__}; size_t _ni_ = sizeof(_ins_) / sizeof(${etC}); \\`,
       `    size_t _new_len_ = (size_t)_s_ + _ni_ + (_a_.length - (size_t)_s_ - (size_t)_dc_); \\`,
-      `    ${etC} *_d_ = (${etC}*)_tsc_xmalloc(_new_len_ * sizeof(${etC})); \\`,
+      `    ${etC} *_d_ = (${etC}*)_tsc_arr_data_alloc(_new_len_ * sizeof(${etC})); \\`,
       `    memcpy(_d_, _a_.data, (size_t)_s_ * sizeof(${etC})); \\`,
       `    memcpy(_d_ + _s_, _ins_, _ni_ * sizeof(${etC})); \\`,
       `    memcpy(_d_ + _s_ + _ni_, _a_.data + _s_ + _dc_, (_a_.length - (size_t)_s_ - (size_t)_dc_) * sizeof(${etC})); \\`,
@@ -1046,7 +1046,7 @@ export function _ensureArrayKeysMacro(ctx: CodeGenContext, et: string, etC: stri
     ctx._emitArrayMacro(name, [
       `#define ${name}(arr) ({ \\`,
       `    Array_${et} _a_ = (arr); \\`,
-      `    int32_t *_d_ = (int32_t*)_tsc_xmalloc(_a_.length * sizeof(int32_t)); \\`,
+      `    int32_t *_d_ = (int32_t*)_tsc_arr_data_alloc(_a_.length * sizeof(int32_t)); \\`,
       `    for (size_t _i_ = 0; _i_ < _a_.length; _i_++) _d_[_i_] = (int32_t)_i_; \\`,
       `    (Array_i32){ .data = _d_, .length = _a_.length, .capacity = _a_.length }; \\`,
       `})`,
@@ -1059,7 +1059,7 @@ export function _ensureArrayValuesMacro(ctx: CodeGenContext, et: string, etC: st
     ctx._emitArrayMacro(name, [
       `#define ${name}(arr) ({ \\`,
       `    Array_${et} _a_ = (arr); \\`,
-      `    ${etC} *_d_ = (${etC}*)_tsc_xmalloc(_a_.length * sizeof(${etC})); \\`,
+      `    ${etC} *_d_ = (${etC}*)_tsc_arr_data_alloc(_a_.length * sizeof(${etC})); \\`,
       `    if (_a_.length) memcpy(_d_, _a_.data, _a_.length * sizeof(${etC})); \\`,
       `    (Array_${et}){ .data = _d_, .length = _a_.length, .capacity = _a_.length }; \\`,
       `})`,
@@ -1098,9 +1098,10 @@ export function _ensureArrayResizeMacro(ctx: CodeGenContext, et: string, etC: st
       `#define ${name}(arr, new_len, def_val) do { \\`,
       `    Array_${et} *_a_ = (arr); size_t _nl_ = (size_t)(new_len); ${etC} _dv_ = (def_val); \\`,
       `    if (_nl_ > _a_->capacity) { \\`,
-      `        ${etC} *_nd_ = (${etC}*)_tsc_xmalloc(_nl_ * sizeof(${etC})); \\`,
+      `        ${etC} *_nd_ = (${etC}*)_tsc_arr_data_alloc(_nl_ * sizeof(${etC})); \\`,
       `        if (_a_->length > 0) memcpy(_nd_, _a_->data, _a_->length * sizeof(${etC})); \\`,
       `        for (size_t _i_ = _a_->length; _i_ < _nl_; _i_++) _nd_[_i_] = _dv_; \\`,
+      `        if (_a_->data && _a_->capacity > 0) _tsc_arr_data_free(_a_->data); \\`,
       `        _a_->data = _nd_; _a_->capacity = _nl_; \\`,
       `    } else if (_nl_ > _a_->length) { \\`,
       `        for (size_t _i_ = _a_->length; _i_ < _nl_; _i_++) _a_->data[_i_] = _dv_; \\`,
@@ -1116,9 +1117,10 @@ export function _ensureArrayReallocateMacro(ctx: CodeGenContext, et: string, etC
     ctx._emitArrayMacro(name, [
       `#define ${name}(arr, new_cap) do { \\`,
       `    Array_${et} *_a_ = (arr); size_t _nc_ = (size_t)(new_cap); \\`,
-      `    ${etC} *_nd_ = (${etC}*)_tsc_xmalloc(_nc_ * sizeof(${etC})); \\`,
+      `    ${etC} *_nd_ = (${etC}*)_tsc_arr_data_alloc(_nc_ * sizeof(${etC})); \\`,
       `    size_t _cp_ = _a_->length < _nc_ ? _a_->length : _nc_; \\`,
       `    if (_cp_ > 0) memcpy(_nd_, _a_->data, _cp_ * sizeof(${etC})); \\`,
+      `    if (_a_->data && _a_->capacity > 0) _tsc_arr_data_free(_a_->data); \\`,
       `    _a_->data = _nd_; _a_->capacity = _nc_; \\`,
       `    if (_a_->length > _nc_) _a_->length = _nc_; \\`,
       `} while(0)`,
@@ -1138,7 +1140,7 @@ export function _ensureArraySpliceMacro(ctx: CodeGenContext, et: string, etC: st
       `    ${etC} _ins_[] = {__VA_ARGS__}; size_t _ni_ = sizeof(_ins_) / sizeof(${etC}); \\`,
       `    Array_${et} _r_ = {NULL, 0, 0}; \\`,
       `    if (_dc_ > 0) { \\`,
-      `        _r_.data = (${etC}*)_tsc_xmalloc((size_t)_dc_ * sizeof(${etC})); \\`,
+      `        _r_.data = (${etC}*)_tsc_arr_data_alloc((size_t)_dc_ * sizeof(${etC})); \\`,
       `        memcpy(_r_.data, _a_->data + _s_, (size_t)_dc_ * sizeof(${etC})); \\`,
       `        _r_.length = (size_t)_dc_; _r_.capacity = (size_t)_dc_; \\`,
       `    } \\`,
@@ -1146,7 +1148,7 @@ export function _ensureArraySpliceMacro(ctx: CodeGenContext, et: string, etC: st
       `    size_t _new_len_ = (size_t)_s_ + _ni_ + _tail_; \\`,
       `    if (_new_len_ > _a_->capacity) { \\`,
       `        size_t _nc_ = _new_len_ * 2; \\`,
-      `        _a_->data = (${etC}*)_tsc_xrealloc(_a_->data, _nc_ * sizeof(${etC})); _a_->capacity = _nc_; \\`,
+      `        _a_->data = (${etC}*)_tsc_arr_data_realloc(_a_->data, _nc_ * sizeof(${etC})); _a_->capacity = _nc_; \\`,
       `    } \\`,
       `    if (_ni_ != (size_t)_dc_) { \\`,
       `        memmove(_a_->data + _s_ + _ni_, _a_->data + _s_ + _dc_, _tail_ * sizeof(${etC})); \\`,
@@ -1187,7 +1189,7 @@ export function _ensureArrayUnshiftMacro(ctx: CodeGenContext, et: string, etC: s
       `    Array_${et} *_a_ = (arr); ${etC} _v_ = (val); \\`,
       `    if (_a_->length >= _a_->capacity) { \\`,
       `        size_t _nc_ = _a_->capacity == 0 ? 8 : _a_->capacity * 2; \\`,
-      `        _a_->data = (${etC}*)_tsc_xrealloc(_a_->data, _nc_ * sizeof(${etC})); _a_->capacity = _nc_; \\`,
+      `        _a_->data = (${etC}*)_tsc_arr_data_realloc(_a_->data, _nc_ * sizeof(${etC})); _a_->capacity = _nc_; \\`,
       `    } \\`,
       `    memmove(_a_->data + 1, _a_->data, _a_->length * sizeof(${etC})); \\`,
       `    _a_->data[0] = _v_; _a_->length++; \\`,

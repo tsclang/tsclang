@@ -4,8 +4,8 @@
 typedef struct { String name; } Person;
 typedef struct { Person * *data; size_t length; size_t capacity; } Array_Person;
 
-#define tsc_array_free_Person(arr) do { Array_Person *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) { if (_a_->data[_i_]) { Person_destructor(_a_->data[_i_]); tsc_free(_a_->data[_i_]); } } if (_a_->capacity > 0) free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)
-#define tsc_array_push_Person(arr, ...) do { Array_Person *_a_ = (arr); Person * _v_ = (__VA_ARGS__); if (_a_->length >= _a_->capacity) { size_t _nc_ = _a_->capacity == 0 ? 8 : _a_->capacity * 2; _a_->data = (Person **)realloc(_a_->data, _nc_ * sizeof(Person *)); _a_->capacity = _nc_; } _a_->data[_a_->length++] = _v_; } while(0)
+#define tsc_array_free_Person(arr) do { Array_Person *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) { if (_a_->data[_i_]) { Person_destructor(_a_->data[_i_]); tsc_free(_a_->data[_i_]); } } if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)
+#define tsc_array_push_Person(arr, ...) do { Array_Person *_a_ = (arr); Person * _v_ = (__VA_ARGS__); if (_a_->length >= _a_->capacity) { size_t _nc_ = _a_->capacity == 0 ? 8 : _a_->capacity * 2; _a_->data = (Person **)_tsc_arr_data_realloc(_a_->data, _nc_ * sizeof(Person *)); _a_->capacity = _nc_; } _a_->data[_a_->length++] = _v_; } while(0)
 
 static Person Person_new(String n) {
     Person self = {0};

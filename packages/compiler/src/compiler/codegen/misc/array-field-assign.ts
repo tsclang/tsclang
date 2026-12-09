@@ -69,7 +69,7 @@ export function _tryArrayFieldAssign(
       const buf = `_lit_${ctx.tempCount++}`;
       const heap = `_d_${ctx.tempCount++}`;
       p(`${et} ${buf}[] = {${elemsC.join(', ')}};`);
-      p(`${et} *${heap} = (${et} *)_tsc_xmalloc(${elemsC.length} * sizeof(${et}));`);
+      p(`${et} *${heap} = (${et} *)_tsc_arr_data_alloc(${elemsC.length} * sizeof(${et}));`);
       p(`memcpy(${heap}, ${buf}, ${elemsC.length} * sizeof(${et}));`);
       p(`${dstC} = (${fieldCType}){.data = ${heap}, .length = ${elemsC.length}, .capacity = ${elemsC.length}};`);
     }
@@ -84,7 +84,7 @@ export function _tryArrayFieldAssign(
     // unsafe under the field cascade.
     const nC = ctx.exprToC(right.arraySize, lines, depth);
     const heap = `_d_${ctx.tempCount++}`;
-    p(`${et} *${heap} = (${et} *)_tsc_xmalloc(${nC} * sizeof(${et}));`);
+    p(`${et} *${heap} = (${et} *)_tsc_arr_data_alloc(${nC} * sizeof(${et}));`);
     p(`memset(${heap}, 0, ${nC} * sizeof(${et}));`);
     p(freeOld);
     p(`${dstC} = (${fieldCType}){.data = ${heap}, .length = ${nC}, .capacity = ${nC}};`);
@@ -105,7 +105,7 @@ export function _tryArrayFieldAssign(
     if (src?._isFnParam && src.ctype === fieldCType && !src.rest) {
       const heap = `_d_${ctx.tempCount++}`;
       p(freeOld);
-      p(`${et} *${heap} = (${et} *)_tsc_xmalloc(${right.name}.length * sizeof(${et}));`);
+      p(`${et} *${heap} = (${et} *)_tsc_arr_data_alloc(${right.name}.length * sizeof(${et}));`);
       p(`memcpy(${heap}, ${right.name}.data, ${right.name}.length * sizeof(${et}));`);
       const retains = et === 'String'
         ? [`tsc_string_retain(${heap}[_ri_]);`]
@@ -141,7 +141,7 @@ export function _tryArrayFieldAssign(
         p(`${dstC} = ${right.name};`);
       } else {
         const heap = `_d_${ctx.tempCount++}`;
-        p(`${et} *${heap} = (${et} *)_tsc_xmalloc(${right.name}.length * sizeof(${et}));`);
+        p(`${et} *${heap} = (${et} *)_tsc_arr_data_alloc(${right.name}.length * sizeof(${et}));`);
         p(`memcpy(${heap}, ${right.name}.data, ${right.name}.length * sizeof(${et}));`);
         p(`${dstC} = (${fieldCType}){.data = ${heap}, .length = ${right.name}.length, .capacity = ${right.name}.length};`);
       }

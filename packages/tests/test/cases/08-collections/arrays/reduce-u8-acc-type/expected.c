@@ -19,9 +19,12 @@ static double _lambda_0_f64_adapter(double _p0, uint8_t _p1) {
 int main(void) {
     TSC_INIT();
     uint8_t _lit_0[] = {1, 2, 3, 4, 5};
-    Array_u8 arr = {.data = _lit_0, .length = 5, .capacity = 5};
+    uint8_t *_d_1 = (uint8_t*)_tsc_arr_data_alloc(5 * sizeof(uint8_t));
+    memcpy(_d_1, _lit_0, 5 * sizeof(uint8_t));
+    Array_u8 arr = {.data = _d_1, .length = 5, .capacity = 5};
     const double sum = tsc_array_reduce_u8_f64(arr, _lambda_0_f64_adapter, 0);
     tsc_out_f64((double)(sum));
     tsc_out_ch('\n');
+    tsc_array_free_u8(&arr);
     return 0;
 }

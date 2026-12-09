@@ -6,7 +6,7 @@ typedef struct { const int32_t *ptr; size_t length; } Slice_i32;
 int main(void) {
     TSC_INIT();
     int32_t _lit_0[] = {10, 20, 30};
-    int32_t *_d_1 = (int32_t*)_tsc_xmalloc(3 * sizeof(int32_t));
+    int32_t *_d_1 = (int32_t*)_tsc_arr_data_alloc(3 * sizeof(int32_t));
     memcpy(_d_1, _lit_0, 3 * sizeof(int32_t));
     Array_i32 arr = {.data = _d_1, .length = 3, .capacity = 3};
     {

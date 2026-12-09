@@ -29,16 +29,19 @@ static void Result_void_AppError_free(Result_void_AppError *r) {
 
 void work_string(String tag) {
     String _lit_2[] = {STR_LIT("x"), STR_LIT("y")};
-    Array_string keep = {.data = _lit_2, .length = 2, .capacity = 2};
-    Result_void_AppError _res_3 = fail_string(tag);
-    if (!_res_3.ok) {
-        AppError e = _res_3.error;
+    String *_d_3 = (String*)_tsc_arr_data_alloc(2 * sizeof(String));
+    memcpy(_d_3, _lit_2, 2 * sizeof(String));
+    Array_string keep = {.data = _d_3, .length = 2, .capacity = 2};
+    Result_void_AppError _res_4 = fail_string(tag);
+    if (!_res_4.ok) {
+        AppError e = _res_4.error;
         tsc_out_string(e._base.message);
         tsc_out_ch('\n');
     }
-    Result_void_AppError_free(&_res_3);
+    Result_void_AppError_free(&_res_4);
     tsc_out_string(keep.data[0]);
     tsc_out_ch('\n');
+    tsc_array_free_string(&keep);
 }
 
 int main(void) {

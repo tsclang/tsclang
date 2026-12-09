@@ -31,18 +31,21 @@ Result_void_AppError relay_string(String tag) {
     Result_void_AppError _result = {0};
     Array_string keep = {0};
     String _lit_2[] = {STR_LIT("x"), STR_LIT("y")};
-    keep = (Array_string){.data = _lit_2, .length = 2, .capacity = 2};
-    Result_void_AppError _res_3 = fail_string(tag);
-    if (!_res_3.ok) {
-        AppError e = _res_3.error;
+    String *_d_3 = (String*)_tsc_arr_data_alloc(2 * sizeof(String));
+    memcpy(_d_3, _lit_2, 2 * sizeof(String));
+    keep = (Array_string){.data = _d_3, .length = 2, .capacity = 2};
+    Result_void_AppError _res_4 = fail_string(tag);
+    if (!_res_4.ok) {
+        AppError e = _res_4.error;
         AppError t = e;
         _result = (Result_void_AppError){.ok = false, .error = t};
         goto cleanup;
     }
-    Result_void_AppError_free(&_res_3);
+    Result_void_AppError_free(&_res_4);
         _result = (Result_void_AppError){.ok = true};
         goto cleanup;
     cleanup:
+        tsc_array_free_string(&keep);
         return _result;
 }
 
@@ -50,13 +53,13 @@ int main(void) {
     TSC_INIT();
     (void)printf("before=%u\n", (unsigned)tsc_debug_live_strings());
     for (int32_t i = 0; i < 3; i++) {
-        Result_void_AppError _res_4 = relay_string(STR_LIT("a.txt"));
-        if (!_res_4.ok) {
-            AppError e = _res_4.error;
+        Result_void_AppError _res_5 = relay_string(STR_LIT("a.txt"));
+        if (!_res_5.ok) {
+            AppError e = _res_5.error;
             tsc_out_string(e._base.message);
             tsc_out_ch('\n');
         }
-        Result_void_AppError_free(&_res_4);
+        Result_void_AppError_free(&_res_5);
     }
     (void)printf("after=%u\n", (unsigned)tsc_debug_live_strings());
     return 0;

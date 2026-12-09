@@ -5,6 +5,7 @@ import { resolveDecimalBase } from '../types/decimal.js';
 import { RUNTIME_CHANNEL_IDENTS, _arcValueSlotInner } from '../types/helpers.js';
 import { ensureAtomicCType, ensureChannelCType, ensureSignalCType } from '../types/infer.js';
 import { _isInteriorMutableCollection } from '../misc/emit-helpers.js';
+import { heapArrayLitStore, closureArrayLitElems, borrowedElemRetains } from '../misc/arrays.js';
 export const PRIMITIVE_IDENTS = new Set(['i8','i16','i32','i64','u8','u16','u32','u64','f32','f64','d8','d16','d32','d64','boolean','usize']);
 
 // True when the expression contains an n-suffixed literal anywhere
@@ -1082,30 +1083,47 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
         const suppressConst = !init || (enumDef2?.isEnum && !enumDef2?.isConst && !enumDef2?.isStringLiteralUnion) || enumDef2?.isKeyOf || enumDef2?.isMutable || enumDef2?.isStruct || (ctype.startsWith('opt_') && !typeAnn) || ctype.startsWith('_anon_') || ctype === 'Slice_u8' || (enumDef2 && !enumDef2.isEnum && !enumDef2.isStruct && !enumDef2.isScalarAlias && !enumDef2.isTuple) || isGenericClassInst || ctype.startsWith('volatile ') || ctype === 'Date' || _isInteriorMutableCollection(ctype) || _isInferredArc;
         const qualifier = (varKind === 'const' && !suppressConst) ? 'const ' : '';
 
-        // #298 s3: literal-backed array marked by the block/top-level
-        // pre-scan (a `push` targets it in this subtree) — heap-copy the
-        // elements at declaration. Covers the `T[]`, `Array<T>` and inferred
-        // paths uniformly; closure-element literals are handled in their own
-        // branch below (they carry extra ARC metadata).
+        // #394: EVERY non-empty literal declaration heap-copies its elements.
+        // Invariant: capacity > 0 ⇒ heap-backed data — every death site
+        // (tsc_array_free, resize/reallocate replacing the store, push
+        // growth) may free/realloc the buffer unconditionally. The old
+        // #298 s3 push pre-scan marked only mutation targets and missed
+        // resize/reallocate/cleanup frees (stack `free` = UB); universal
+        // heapification replaces it. Covers `T[]`, `Array<T>` and inferred
+        // paths; closure-element literals are handled in their own branch
+        // below (they carry extra ARC metadata).
         if (init?.kind === 'ArrayLit' && (init.elems?.length ?? 0) > 0
             && !init.elems.some((e: { spread?: boolean }) => e.spread)
             && ctype?.startsWith('Array_') && !ctype.endsWith(' *')
-            && ctype !== 'Array_tsc_closure'
-            && ctx._litHeapifyHas(name)) {
+            && ctype !== 'Array_tsc_closure') {
+          // Inferred literal: keep the E120 mixed-elements check the
+          // expression path performs (an annotation resolves it instead).
+          if (!typeAnn) ctx._checkLitMixed(node, init.elems as { expr: Expression }[]);
+          // Keep the E415 bare-throws check the expression path performs on
+          // literal elements ([risky()] must not silently become a Result).
+          ctx._checkNoBareThrows(init);
           const elemIdent = ctype.slice(6);
           const et = ctx._arrIdentToCType(elemIdent);
           ctx._ensureArrayStruct(ctype, et);
+          // The registered cleanup references the free macro — make sure it
+          // exists for non-runtime element types (d32, aliases, ...).
+          ctx._ensureArrayFreeMacro(elemIdent, ctype, et);
           ctx._expectedType = et.startsWith('Array_') ? et : null;
           const elems = ctx.arrayLitToC(init, et, lines, depth);
           ctx._expectedType = null;
-          const bufVar = `_lit_${ctx.tempCount++}`;
-          const heapVar = `_d_${ctx.tempCount++}`;
-          p(`${et} ${bufVar}[] = {${elems.join(', ')}};`);
-          p(`${et} *${heapVar} = (${et}*)_tsc_xmalloc(${elems.length} * sizeof(${et}));`);
-          p(`memcpy(${heapVar}, ${bufVar}, ${elems.length} * sizeof(${et}));`);
-          p(`${qualifier}${ctype} ${name} = {.data = ${heapVar}, .length = ${elems.length}, .capacity = ${elems.length}};`);
+          const initC = heapArrayLitStore(ctx, elems, et, p);
+          if (ctx._gotoCleanupPreDecls?.has(name)) {
+            // Pre-declared as {0} at fn top (goto-cleanup pattern): assign,
+            // don't redeclare.
+            p(`${name} = (${ctype})${initC};`);
+          } else {
+            p(`${qualifier}${ctype} ${name} = ${initC};`);
+          }
+          borrowedElemRetains(ctx, init, et, name, p);
           ctx._registerCleanup(`tsc_array_free_${elemIdent}(&${name})`);
-          ctx.define(name, { ctype, elemType: elemIdent, arrElemCType: et, isArray: true, arraySize: elems.length, varKind });
+          // initNode: stdlib static validators (decodeUtf8 E418) follow an
+          // Ident argument back to its literal declaration.
+          ctx.define(name, { ctype, elemType: elemIdent, arrElemCType: et, isArray: true, arraySize: elems.length, varKind, initNode: init });
           return;
         }
 
@@ -1258,18 +1276,25 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           ctx._ensureArrayStruct(arrName, et);
           const elemIdent = ctx._arrayElemIdent(et);
 
-          // new T[N] С‚Р–Рў stack array + Array_T struct
+          // new T[N] → heap-backed store + Array_T struct (#394 invariant:
+          // capacity > 0 ⇒ heap data — a stack buffer breaks push growth,
+          // resize/reallocate replacement and the exit free). The size may
+          // be a runtime expression: capture it once, it can carry calls.
           if (init?.kind === 'New' && init.arraySize != null) {
             const nC = ctx.exprToC(init.arraySize, lines, depth);
-            const dataVar = `_buf_data_${ctx._bufDataCount ?? 0}`;
-            ctx._bufDataCount = (ctx._bufDataCount ?? 0) + 1;
-            p(`${et} ${dataVar}[${nC}] = {0};`);
+            const nVar = `_n_${ctx.tempCount++}`;
+            const heapVar = `_d_${ctx.tempCount++}`;
+            ctx._ensureArrayFreeMacro(elemIdent, arrName, et);
+            p(`size_t ${nVar} = (size_t)(${nC});`);
+            p(`${et} *${heapVar} = (${et}*)_tsc_arr_data_alloc(${nVar} * sizeof(${et}));`);
+            p(`memset(${heapVar}, 0, ${nVar} * sizeof(${et}));`);
             if (ctx._gotoCleanupPreDecls?.has(name)) {
               // Pre-declared as {0} at fn top (goto-cleanup pattern): assign, don't redeclare
-              p(`${name} = (${arrName}){.data = ${dataVar}, .length = ${nC}, .capacity = ${nC}};`);
+              p(`${name} = (${arrName}){.data = ${heapVar}, .length = ${nVar}, .capacity = ${nVar}};`);
             } else {
-              p(`${arrName} ${name} = {.data = ${dataVar}, .length = ${nC}, .capacity = ${nC}};`);
+              p(`${arrName} ${name} = {.data = ${heapVar}, .length = ${nVar}, .capacity = ${nVar}};`);
             }
+            ctx._registerCleanup(`tsc_array_free_${elemIdent}(&${name})`);
             ctx.define(name, { ctype: arrName, elemType: elemIdent, arrElemCType: et, isArray: true, varKind });
             return;
           }
@@ -1281,17 +1306,23 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
               p(`${qualifier}${arrName} ${name} = {.data = NULL, .length = 0, .capacity = 0};`);
             }
           } else if (init.kind === 'ArrayLit') {
-            const litVar = `_lit_${ctx.tempCount++}`;
+            // #394: heap-copy the elements (capacity > 0 ⇒ heap data).
+            // Normally intercepted by the universal literal branch above;
+            // kept here so this path can never regress to a stack store.
+            ctx._checkNoBareThrows(init);
             ctx._expectedType = et?.startsWith('Array_') ? et : null;
             const elems = ctx.arrayLitToC(init, et, lines, depth);
             ctx._expectedType = null;
-            p(`${et} ${litVar}[] = {${elems.join(', ')}};`);
+            ctx._ensureArrayFreeMacro(elemIdent, arrName, et);
+            const initC = heapArrayLitStore(ctx, elems, et, p);
             if (ctx._gotoCleanupPreDecls?.has(name)) {
               // Pre-declared at fn top (goto-cleanup pattern): assign a compound literal
-              p(`${name} = (${arrName}){.data = ${litVar}, .length = ${elems.length}, .capacity = ${elems.length}};`);
+              p(`${name} = (${arrName})${initC};`);
             } else {
-              p(`${qualifier}${arrName} ${name} = {.data = ${litVar}, .length = ${elems.length}, .capacity = ${elems.length}};`);
+              p(`${qualifier}${arrName} ${name} = ${initC};`);
             }
+            borrowedElemRetains(ctx, init, et, name, p);
+            ctx._registerCleanup(`tsc_array_free_${elemIdent}(&${name})`);
           } else {
             // #384 A3: same nested-element E009 as the unannotated path —
             // `let b: Inner[] = arr2[0]` never reaches the late chain.
@@ -1562,47 +1593,19 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           // declarations and the expression paths.
           ctx._ensureArrayStruct(arrCtype, 'tsc_closure');
           if (init?.kind === 'ArrayLit' && init.elems.length > 0) {
-            const elemBorrowed: boolean[] = [];
-            const elems = init.elems.map((e: { expr: Expression }) => {
-              if (e.expr?.kind === 'Ident') {
-                const s = ctx.lookup(e.expr.name);
-                // Plain function name → env-convention adapter; closure variable is already tsc_closure
-                if (s?.funcName) { elemBorrowed.push(false); return ctx.plainFnToClosure(s) ?? `(tsc_closure){.env = NULL, .fn = (void*)${s.funcName}}`; }
-                // Closure variable: the array element is a copy — the env is
-                // borrowed from the source var and retained below (ARC env)
-                elemBorrowed.push(s?.ctype === 'tsc_closure');
-                return ctx.exprToC(e.expr, lines, depth);
-              }
-              const c = ctx.exprToC(e.expr, lines, depth);
-              elemBorrowed.push(false);
-              // Calls returning tsc_closure and inline arrows already produce a
-              // tsc_closure value — wrapping them again is invalid C
-              if (ctx.inferType(e.expr) === 'tsc_closure' || c.startsWith('(tsc_closure)')) return c;
-              return `(tsc_closure){.env = NULL, .fn = (void*)${c}}`;
-            });
-            const litName = `_${name}_lit`;
-            p(`tsc_closure ${litName}[] = {${elems.join(', ')}};`);
-            if (ctx._litHeapifyHas(name)) {
-              // #298 s3: push targets this array — heap-back the elements
-              // (realloc of the static literal would be UB).
-              const heapVar = `_d_${ctx.tempCount++}`;
-              p(`tsc_closure *${heapVar} = (tsc_closure*)_tsc_xmalloc(${elems.length} * sizeof(tsc_closure));`);
-              p(`memcpy(${heapVar}, ${litName}, ${elems.length} * sizeof(tsc_closure));`);
-              p(`${qualifier}${arrCtype} ${name} = {.data = ${heapVar}, .length = ${elems.length}, .capacity = ${elems.length}};`);
-              for (let ei = 0; ei < elemBorrowed.length; ei++) {
-                if (elemBorrowed[ei]) p(`tsc_env_retain(${name}.data[${ei}].env);`);
-              }
-              ctx._registerCleanup(`tsc_array_free_tsc_closure(&${name})`);
-            } else {
-              p(`${qualifier}${arrCtype} ${name} = {.data = ${litName}, .length = ${elems.length}, .capacity = ${elems.length}};`);
-              // ARC env: the array owns its elements — retain the ones copied
-              // from closure vars, release everything at scope exit
-              for (let ei = 0; ei < elemBorrowed.length; ei++) {
-                if (elemBorrowed[ei]) p(`tsc_env_retain(${name}.data[${ei}].env);`);
-              }
-              ctx._registerCleanup(`for (size_t _ci = 0; _ci < ${name}.length; _ci++) tsc_env_release(${name}.data[_ci].env)`);
+            // #394: heap-back the elements unconditionally (capacity > 0 ⇒
+            // heap data) — the free macro releases each env and the store,
+            // so the array is a plain owner like every other declaration.
+            const { elemsC, elemBorrowed } = closureArrayLitElems(ctx, init, lines, depth);
+            const initC = heapArrayLitStore(ctx, elemsC, 'tsc_closure', p);
+            p(`${qualifier}${arrCtype} ${name} = ${initC};`);
+            // ARC env: the array owns its elements — retain the ones copied
+            // from closure vars; the free macro releases them at scope exit
+            for (let ei = 0; ei < elemBorrowed.length; ei++) {
+              if (elemBorrowed[ei]) p(`tsc_env_retain(${name}.data[${ei}].env);`);
             }
-            ctx.define(name, { ctype: arrCtype, isArray: true, elemType: 'tsc_closure', arrElemCType: 'tsc_closure', arraySize: elems.length, varKind, _arrElemClosureParams, _arrElemClosureRet });
+            ctx._registerCleanup(`tsc_array_free_tsc_closure(&${name})`);
+            ctx.define(name, { ctype: arrCtype, isArray: true, elemType: 'tsc_closure', arrElemCType: 'tsc_closure', arraySize: elemsC.length, varKind, _arrElemClosureParams, _arrElemClosureRet });
             return;
           }
           p(`${qualifier}${arrCtype} ${name} = {0};`);

@@ -642,16 +642,9 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
         if (!elemType) elemType = elems.length ? ctx.inferType(elems[0].expr) : null;
         if (elemType === 'String *') elemType = 'String';
         if (!elemType) elemType = 'int32_t';
-        if (!ctx._expectedType?.startsWith('Array_') && elems.length > 1) {
-          const elemTypes = elems.map((e: { expr: Expression }) => {
-            const t = ctx.inferType(e.expr);
-            return t === 'String *' ? 'String' : t;
-          });
-          if (elemTypes.some((t: string) => t !== elemTypes[0])) {
-            const tsName = (ct: string) => (ct === 'double' || ct === 'float') ? 'number' : ctx.ctypeToTsName(ct);
-            const unique = [...new Set(elemTypes.map(tsName))];
-            throw ctx.errorCode('E120', node, { detail: `mixed array literal — specify type: [${unique.join(', ')}] (tuple) or T[]` });
-          }
+        if (!ctx._expectedType?.startsWith('Array_')) {
+          // E120 for inferred literals — shared with the vardecl interceptor
+          ctx._checkLitMixed(node, elems);
         }
         // #361: @heap class elements name the bare class (Array_Node) — see
         // _arrayElemIdent. elemType stays the C pair (`Node *`).
@@ -695,7 +688,9 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
           return `(${arrType}){.data = ${dataVar}, .length = ${elems.length}, .capacity = 0}`;
         }
         if (ctx._inHoistedLambda) {
-          lines.push(`${elemType} *${dataVar} = (${elemType}*)malloc(${elems.length} * sizeof(${elemType}));`);
+          // #394: allocate through the fail-fast counting wrapper — the
+          // store is freed by tsc_array_free (capacity > 0 ⇒ heap data).
+          lines.push(`${elemType} *${dataVar} = (${elemType}*)_tsc_arr_data_alloc(${elems.length} * sizeof(${elemType}));`);
           const assignItems = elems.map((e: { expr: Expression }, i: number) => {
             const c = ctx.exprToC(e.expr, lines, depth);
             if (e.expr.kind === 'Ident') {

@@ -909,7 +909,10 @@ class Context {
     this._emittedArrayStructs = new Set(['Array_string', 'Array_u8']);
     this._emittedOptStructs   = new Set(['opt_u8', 'opt_string']);
     this._emittedResultTypes = new Set();
-    this._emittedHelpers = new Set(['free_i32', 'free_string', 'free_u8']);
+    // free_u8/i32/f64/string are hardcoded in runtime.h — seed their keys so
+    // _ensureArrayFreeMacro never re-emits a duplicate #define (f64 was
+    // missing: a `f64[]` literal field init would have double-defined it).
+    this._emittedHelpers = new Set(['free_i32', 'free_string', 'free_u8', 'free_f64']);
     this._emittedImplicitVtables = new Set();
     this._emittedTasksPolls = new Set();
     this._emittedGenerics = new Set();
@@ -1235,6 +1238,23 @@ class Context {
     this.warnCode('W016', node, { name, prop, tag: tagField });
   }
 
+  // E120: an INFERRED literal (no annotation/expected type) with
+  // heterogeneous elements is ambiguous — a tuple or explicit T[] is
+  // required. Shared by the declaration interceptor (vardecl) and the
+  // expression path (dispatch) so every literal path enforces it.
+  _checkLitMixed(node: Expression | VarDecl, elems: { expr: Expression }[]) {
+    if (elems.length <= 1) return;
+    const elemTypes = elems.map((e) => {
+      const t = this.inferType(e.expr);
+      return t === 'String *' ? 'String' : t;
+    });
+    if (elemTypes.some((t) => t !== elemTypes[0])) {
+      const tsName = (ct: string) => (ct === 'double' || ct === 'float') ? 'number' : this.ctypeToTsName(ct);
+      const unique = [...new Set(elemTypes.map(tsName))];
+      throw this.errorCode('E120', node, { detail: `mixed array literal — specify type: [${unique.join(', ')}] (tuple) or T[]` });
+    }
+  }
+
   _checkNoBareThrows(expr: Expression | null | undefined) {
     if (!expr) return;
     switch (expr.kind) {
@@ -1280,7 +1300,7 @@ class Context {
         this._checkNoBareThrows(expr.end);
         break;
       case 'ArrayLit':
-        for (const el of ((expr as { elements?: unknown[] }).elements ?? [])) this._checkNoBareThrows(el as Expression);
+        for (const el of expr.elems ?? []) this._checkNoBareThrows(el.expr);
         break;
       case 'ObjLit':
         for (const p of expr.props ?? []) {

@@ -2,11 +2,14 @@
 
 int main(void) {
     TSC_INIT();
-    String _arr_data_0[] = {STR_LIT("a"), STR_LIT("b"), STR_LIT("c")};
-    Array_string arr = (Array_string){.data = _arr_data_0, .length = 3, .capacity = 3};
+    String _lit_0[] = {STR_LIT("a"), STR_LIT("b"), STR_LIT("c")};
+    String *_d_1 = (String*)_tsc_arr_data_alloc(3 * sizeof(String));
+    memcpy(_d_1, _lit_0, 3 * sizeof(String));
+    Array_string arr = {.data = _d_1, .length = 3, .capacity = 3};
     tsc_out_string(arr.data[0]);
     tsc_out_ch('\n');
     tsc_out_u64((uint64_t)arr.length);
     tsc_out_ch('\n');
+    tsc_array_free_string(&arr);
     return 0;
 }

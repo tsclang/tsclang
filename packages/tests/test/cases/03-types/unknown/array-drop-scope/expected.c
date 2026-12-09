@@ -10,8 +10,6 @@ static const tsc_unknown_vtable _tsc_vt_bool = {NULL, NULL};
 static const tsc_unknown_vtable _tsc_vt_char = {NULL, NULL};
 typedef struct { double *data; size_t length; size_t capacity; } Array_f64;
 
-#define tsc_array_free_f64(arr) do { Array_f64 *_a_ = (arr); if (_a_->data && _a_->capacity > 0) free(_a_->data); _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)
-
 static inline tsc_unknown tsc_unknown_from_i32(int32_t v) { tsc_unknown u = {.type_id = 1, .vtable = &_tsc_vt_i32}; memcpy(u.buffer, &v, sizeof(v)); return u; }
 static inline int32_t tsc_unknown_get_i32(const tsc_unknown *self) { int32_t v; memcpy(&v, self->buffer, sizeof(v)); return v; }
 static inline tsc_unknown tsc_unknown_from_i64(int64_t v) { tsc_unknown u = {.type_id = 2, .vtable = &_tsc_vt_i64}; memcpy(u.buffer, &v, sizeof(v)); return u; }

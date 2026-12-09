@@ -11,8 +11,11 @@ int32_t sumPair(int32_t *_arr) {
 int main(void) {
     TSC_INIT();
     int32_t _lit_0[] = {3, 4};
-    Array_i32 arr = {.data = _lit_0, .length = 2, .capacity = 2};
+    int32_t *_d_1 = (int32_t*)_tsc_arr_data_alloc(2 * sizeof(int32_t));
+    memcpy(_d_1, _lit_0, 2 * sizeof(int32_t));
+    Array_i32 arr = {.data = _d_1, .length = 2, .capacity = 2};
     tsc_out_i32(sumPair(arr.data));
     tsc_out_ch('\n');
+    tsc_array_free_i32(&arr);
     return 0;
 }

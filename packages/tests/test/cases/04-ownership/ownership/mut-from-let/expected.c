@@ -9,9 +9,12 @@ void fill_mut_Array_i32(Array_i32 *arr) {
 int main(void) {
     TSC_INIT();
     int32_t _lit_0[] = {1, 2, 3};
-    Array_i32 nums = {.data = _lit_0, .length = 3, .capacity = 3};
+    int32_t *_d_1 = (int32_t*)_tsc_arr_data_alloc(3 * sizeof(int32_t));
+    memcpy(_d_1, _lit_0, 3 * sizeof(int32_t));
+    Array_i32 nums = {.data = _d_1, .length = 3, .capacity = 3};
     fill_mut_Array_i32(&nums);
     tsc_out_i32(nums.data[0]);
     tsc_out_ch('\n');
+    tsc_array_free_i32(&nums);
     return 0;
 }

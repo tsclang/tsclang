@@ -4,8 +4,8 @@ typedef struct { TscError _base; } AppError;
 typedef struct { bool ok; union { int _dummy; AppError error; }; } Result_void_AppError;
 typedef struct { AppError *data; size_t length; size_t capacity; } Array_AppError;
 
-#define tsc_array_free_AppError(arr) do { Array_AppError *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) AppError_free(&_a_->data[_i_]); if (_a_->capacity > 0) free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)
-#define tsc_array_push_AppError(arr, ...) do { Array_AppError *_a_ = (arr); AppError _v_ = (__VA_ARGS__); tsc_string_retain(_v_._base.message); if (_a_->length >= _a_->capacity) { size_t _nc_ = _a_->capacity == 0 ? 8 : _a_->capacity * 2; _a_->data = (AppError*)realloc(_a_->data, _nc_ * sizeof(AppError)); _a_->capacity = _nc_; } _a_->data[_a_->length++] = _v_; } while(0)
+#define tsc_array_free_AppError(arr) do { Array_AppError *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) AppError_free(&_a_->data[_i_]); if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)
+#define tsc_array_push_AppError(arr, ...) do { Array_AppError *_a_ = (arr); AppError _v_ = (__VA_ARGS__); tsc_string_retain(_v_._base.message); if (_a_->length >= _a_->capacity) { size_t _nc_ = _a_->capacity == 0 ? 8 : _a_->capacity * 2; _a_->data = (AppError*)_tsc_arr_data_realloc(_a_->data, _nc_ * sizeof(AppError)); _a_->capacity = _nc_; } _a_->data[_a_->length++] = _v_; } while(0)
 
 static AppError AppError_new(String msg) {
     AppError self = {0};

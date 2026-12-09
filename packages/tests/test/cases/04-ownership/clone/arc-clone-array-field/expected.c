@@ -17,7 +17,7 @@ int main(void) {
     Bag *a = tsc_arc_alloc(sizeof(Bag));
     tsc_array_free_i32(&a->items);
     int32_t _lit_0[] = {1, 2, 3};
-    int32_t *_d_1 = (int32_t *)_tsc_xmalloc(3 * sizeof(int32_t));
+    int32_t *_d_1 = (int32_t *)_tsc_arr_data_alloc(3 * sizeof(int32_t));
     memcpy(_d_1, _lit_0, 3 * sizeof(int32_t));
     a->items = (Array_i32){.data = _d_1, .length = 3, .capacity = 3};
     Bag *b = Bag_clone(a);

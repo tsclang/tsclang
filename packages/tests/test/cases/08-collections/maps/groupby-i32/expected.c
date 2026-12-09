@@ -13,8 +13,10 @@ static String _lambda_0_string_adapter(double _p0) {
 
 int main(void) {
     TSC_INIT();
-    double _arr_data_0[] = {1, 2, 3, 4, 5, 6};
-    Array_f64 arr = (Array_f64){.data = _arr_data_0, .length = 6, .capacity = 6};
+    double _lit_0[] = {1, 2, 3, 4, 5, 6};
+    double *_d_1 = (double*)_tsc_arr_data_alloc(6 * sizeof(double));
+    memcpy(_d_1, _lit_0, 6 * sizeof(double));
+    Array_f64 arr = {.data = _d_1, .length = 6, .capacity = 6};
     TscMap_string_array_f64 grouped = tsc_map_group_by_f64(arr, _lambda_0_string_adapter);
     tsc_out_u64((uint64_t)grouped.size);
     tsc_out_ch('\n');
@@ -22,5 +24,6 @@ int main(void) {
     tsc_out_ch('\n');
     tsc_out_u64((uint64_t)grouped._vals[1].length);
     tsc_out_ch('\n');
+    tsc_array_free_f64(&arr);
     return 0;
 }

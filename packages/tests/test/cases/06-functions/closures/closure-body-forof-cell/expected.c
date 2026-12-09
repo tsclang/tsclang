@@ -21,7 +21,7 @@ static double _closure_2_fn(_closure_2_env *env) {
 
 static double _lambda_0_f64(void *_env) {
     double sum = 0.0;
-    double *_arr_data_0 = (double*)malloc(3 * sizeof(double));
+    double *_arr_data_0 = (double*)_tsc_arr_data_alloc(3 * sizeof(double));
     _arr_data_0[0] = 1;
     _arr_data_0[1] = 2;
     _arr_data_0[2] = 3;

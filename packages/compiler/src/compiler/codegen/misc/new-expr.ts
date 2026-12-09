@@ -40,7 +40,7 @@ export function classInitLiteral(ctx: CodeGenContext, cls: { fields?: RtClassFie
             const bufVar = `_lit_${ctx.tempCount++}`;
             const heapVar = `_d_${ctx.tempCount++}`;
             lines.push(`${I}${et} ${bufVar}[] = {${elems.join(', ')}};`);
-            lines.push(`${I}${et} *${heapVar} = (${et}*)_tsc_xmalloc(${elems.length} * sizeof(${et}));`);
+            lines.push(`${I}${et} *${heapVar} = (${et}*)_tsc_arr_data_alloc(${elems.length} * sizeof(${et}));`);
             lines.push(`${I}memcpy(${heapVar}, ${bufVar}, ${elems.length} * sizeof(${et}));`);
             return `.${f.name} = (${ftype}){.data = ${heapVar}, .length = ${elems.length}, .capacity = ${elems.length}}`;
         }

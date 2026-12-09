@@ -39,10 +39,13 @@ Array_i32 scaleItems_Array_i32_i32(Array_i32 items, int32_t factor) {
 
 int main(void) {
     TSC_INIT();
-    int32_t _arr_data_1[] = {1, 2, 3};
-    Array_i32 arr = (Array_i32){.data = _arr_data_1, .length = 3, .capacity = 3};
+    int32_t _lit_1[] = {1, 2, 3};
+    int32_t *_d_2 = (int32_t*)_tsc_arr_data_alloc(3 * sizeof(int32_t));
+    memcpy(_d_2, _lit_1, 3 * sizeof(int32_t));
+    Array_i32 arr = {.data = _d_2, .length = 3, .capacity = 3};
     Array_i32 result = scaleItems_Array_i32_i32(arr, 10);
     tsc_out_string(tsc_array_join_i32(result, STR_LIT(", ")));
     tsc_out_ch('\n');
+    tsc_array_free_i32(&arr);
     return 0;
 }

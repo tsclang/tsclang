@@ -1,6 +1,6 @@
 #include "runtime.h"
 
-#define tsc_array_create_string(cap) ({ size_t _c_ = (size_t)(cap); String *_d_ = (String*)_tsc_xmalloc(_c_ * sizeof(String)); (Array_string){ .data = _d_, .length = 0, .capacity = _c_ }; })
+#define tsc_array_create_string(cap) ({ size_t _c_ = (size_t)(cap); String *_d_ = (String*)_tsc_arr_data_alloc(_c_ * sizeof(String)); (Array_string){ .data = _d_, .length = 0, .capacity = _c_ }; })
 
 void use(void) {
     Array_string arr = tsc_array_create_string(0);

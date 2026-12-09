@@ -5,14 +5,14 @@ typedef struct { Array_i32 items; Array_u8 tags; } B;
 
 static void B_fill(B *self, Array_i32 a) {
     tsc_array_free_i32(&self->items);
-    int32_t *_d_0 = (int32_t *)_tsc_xmalloc(a.length * sizeof(int32_t));
+    int32_t *_d_0 = (int32_t *)_tsc_arr_data_alloc(a.length * sizeof(int32_t));
     memcpy(_d_0, a.data, a.length * sizeof(int32_t));
     self->items = (Array_i32){.data = _d_0, .length = a.length, .capacity = a.length};
 }
 
 static void B_fillAt(B *self, int32_t n, Array_u8 t) {
     tsc_array_free_u8(&self->tags);
-    uint8_t *_d_1 = (uint8_t *)_tsc_xmalloc(t.length * sizeof(uint8_t));
+    uint8_t *_d_1 = (uint8_t *)_tsc_arr_data_alloc(t.length * sizeof(uint8_t));
     memcpy(_d_1, t.data, t.length * sizeof(uint8_t));
     self->tags = (Array_u8){.data = _d_1, .length = t.length, .capacity = t.length};
 }

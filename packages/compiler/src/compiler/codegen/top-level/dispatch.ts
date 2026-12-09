@@ -1,9 +1,10 @@
-import type { Stmt, Param, Decorator, TypeAnn, TypeRef, FuncOverload, FuncDecl, DeclareModule, DeclareConst, DeclareFunction, VarDeclItem, New, Expression } from '@tsclang/ast';
+import type { Stmt, Param, Decorator, TypeAnn, TypeRef, FuncOverload, FuncDecl, DeclareModule, DeclareConst, DeclareFunction, VarDeclItem, New, Expression, ArrayLit } from '@tsclang/ast';
 import type { CodeGenContext, DeclareModuleEntry } from '../../codegen.js';
 // dispatch.ts
 import { handleStdlibImport, LANGUAGE_BUILTINS } from '../../stdlib-registry.js';
 import { _isInteriorMutableCollection } from '../misc/emit-helpers.js';
 import { _isStaticMapKeyComparable } from '../calls/embedded-collections.js';
+import { heapArrayLitStore, closureArrayLitElems, borrowedElemRetains } from '../misc/arrays.js';
 export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
     if (!node) return;
     switch (node.kind) {
@@ -306,10 +307,25 @@ export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
               const _fields = (cls.fields ?? []) as { init?: Expression }[];
               return _fields.some((f) => f.init && (_hasCallNode(f.init) || ctx._isHeapStringInit(f.init)));
             };
+            // #394: a non-empty dynamic-array literal declaration heap-copies
+            // its elements (alloc + memcpy + retains) — multi-line, none of
+            // it can carry the `static` prefix, so it takes the split path:
+            // zero-init static + runtime heap init. Fixed C arrays and
+            // tuples keep their constant initializers (array assignment is
+            // not valid C, so they must NOT be routed here); spread literals
+            // stay on the legacy path until Ф1.4.
+            const _litNeedsHeapStore = !!node.init && node.init.kind === 'ArrayLit'
+              && node.init.elems.length > 0
+              && !node.init.elems.some((e) => e.spread)
+              && (() => {
+                const t = node.typeAnn ? ctx.resolveType(node.typeAnn) : ctx.inferType(node.init);
+                return !!t && t.startsWith('Array_') && !t.endsWith(' *') && !t.includes('[');
+              })();
             const _needsSplitInit = !!node.init && (
               _hasCallNode(node.init)
               || ctx._isHeapStringInit(node.init)
-              || _isNewRuntimeInit(node.init));
+              || _isNewRuntimeInit(node.init)
+              || _litNeedsHeapStore);
             if (_needsSplitInit) {
               const _savedInit = node.init;
               const _savedAnn = node.typeAnn;
@@ -363,8 +379,42 @@ export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
               // so the split init is an array of statements: the temp sequence
               // first, the assignment last. The temp stays a local of the
               // init scope, not a static.
+              const _qualName = ctx._modulePrefix ? (ctx._modulePrefix + _origName) : _origName;
               const _initStmts: string[] = [];
-              let _initC = ctx.exprToC(_savedInit!, _initStmts, 0);
+              // Statements that must run AFTER the assignment: closure env
+              // retains read the populated store through the global name.
+              const _postStmts: string[] = [];
+              let _initC: string;
+              const _lit = _litNeedsHeapStore && _savedInit!.kind === 'ArrayLit' ? _savedInit as ArrayLit : null;
+              if (_lit) {
+                // #394: heap-store literal init for a promoted static. The
+                // program-lifetime store is never freed (same exclusion as
+                // the rodata literals), so no cleanup registration here.
+                if (_declCt === 'Array_tsc_closure') {
+                  const { elemsC, elemBorrowed } = closureArrayLitElems(ctx, _lit, _initStmts, 0);
+                  ctx._ensureArrayStruct('Array_tsc_closure', 'tsc_closure');
+                  _initC = `(${_declCt})${heapArrayLitStore(ctx, elemsC, 'tsc_closure', (s) => _initStmts.push(s))}`;
+                  for (let ei = 0; ei < elemBorrowed.length; ei++) {
+                    if (elemBorrowed[ei]) _postStmts.push(`tsc_env_retain(${_qualName}.data[${ei}].env);`);
+                  }
+                } else {
+                  if (!node.typeAnn) ctx._checkLitMixed(node, _lit.elems);
+                  // Same E415 bare-throws guard as the vardecl interceptor.
+                  ctx._checkNoBareThrows(_lit);
+                  const elemIdent = _declCt!.slice(6);
+                  const et = ctx._arrIdentToCType(elemIdent);
+                  // Struct + push macro only: the program-lifetime global is
+                  // never freed, so its free macro has no death site.
+                  ctx._ensureArrayStruct(_declCt!, et);
+                  ctx._expectedType = et.startsWith('Array_') ? et : null;
+                  const elems = ctx.arrayLitToC(_lit, et, _initStmts, 0);
+                  ctx._expectedType = null;
+                  _initC = `(${_declCt})${heapArrayLitStore(ctx, elems, et, (s) => _initStmts.push(s))}`;
+                  borrowedElemRetains(ctx, _lit, et, _qualName, (s) => _postStmts.push(s));
+                }
+              } else {
+                _initC = ctx.exprToC(_savedInit!, _initStmts, 0);
+              }
               // A bare braced list is not assignable in C — wrap it into a
               // compound literal. That includes ctor-less `new` literals and
               // the tsc_signal_create_* macros (std/reactive.h defines them
@@ -372,8 +422,7 @@ export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
               if (_declCt && (_initC.startsWith('{') || /^tsc_signal_create_/.test(_initC))) {
                 _initC = `(${_declCt})${_initC}`;
               }
-              const _qualName = ctx._modulePrefix ? (ctx._modulePrefix + _origName) : _origName;
-              const _splitInit: string[] = [..._initStmts, `${_qualName} = ${_initC};`];
+              const _splitInit: string[] = [..._initStmts, `${_qualName} = ${_initC};`, ..._postStmts];
               if (ctx._processedVarDecls?.has(node)) {
                 // Phase A.0 pre-emission (#295 v2a): the assignment runs at the
                 // node's source position, not at promotion time — a hoisted use

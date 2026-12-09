@@ -19,7 +19,10 @@ static void _lambda_0_void_adapter(uint8_t _p0) {
 int main(void) {
     TSC_INIT();
     uint8_t _lit_0[] = {10, 20, 30};
-    Array_u8 arr = {.data = _lit_0, .length = 3, .capacity = 3};
+    uint8_t *_d_1 = (uint8_t*)_tsc_arr_data_alloc(3 * sizeof(uint8_t));
+    memcpy(_d_1, _lit_0, 3 * sizeof(uint8_t));
+    Array_u8 arr = {.data = _d_1, .length = 3, .capacity = 3};
     tsc_array_foreach_u8(arr, _lambda_0_void_adapter);
+    tsc_array_free_u8(&arr);
     return 0;
 }

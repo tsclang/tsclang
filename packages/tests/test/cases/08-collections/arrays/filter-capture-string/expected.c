@@ -39,10 +39,13 @@ Array_i32 filterAbove_Array_i32_i32(Array_i32 items, int32_t threshold) {
 
 int main(void) {
     TSC_INIT();
-    int32_t _arr_data_1[] = {1, 5, 3, 8, 2};
-    Array_i32 arr = (Array_i32){.data = _arr_data_1, .length = 5, .capacity = 5};
+    int32_t _lit_1[] = {1, 5, 3, 8, 2};
+    int32_t *_d_2 = (int32_t*)_tsc_arr_data_alloc(5 * sizeof(int32_t));
+    memcpy(_d_2, _lit_1, 5 * sizeof(int32_t));
+    Array_i32 arr = {.data = _d_2, .length = 5, .capacity = 5};
     Array_i32 result = filterAbove_Array_i32_i32(arr, 3);
     tsc_out_string(tsc_array_join_i32(result, STR_LIT(", ")));
     tsc_out_ch('\n');
+    tsc_array_free_i32(&arr);
     return 0;
 }

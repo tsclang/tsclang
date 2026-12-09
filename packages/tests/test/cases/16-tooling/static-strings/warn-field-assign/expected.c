@@ -10,7 +10,7 @@ static void Logger_free(Logger *self) {
 static Logger logger = { .msg = STR_LIT("") };
 
 void note_string(String s) {
-    { String _tsc_tmp = tsc_string_concat(STR_LIT("note: "), s); tsc_string_retain(_tsc_tmp); tsc_string_release(logger.msg); logger.msg = _tsc_tmp; }
+    { String _tsc_tmp = tsc_string_concat(STR_LIT("note: "), s); tsc_string_release(logger.msg); logger.msg = _tsc_tmp; }
 }
 
 void _tsc_main(void) {

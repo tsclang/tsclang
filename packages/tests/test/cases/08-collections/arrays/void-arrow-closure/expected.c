@@ -40,7 +40,10 @@ void f_Array_i32_i32(Array_i32 arr, int32_t factor) {
 int main(void) {
     TSC_INIT();
     int32_t _lit_0[] = {10, 20, 30};
-    Array_i32 a = {.data = _lit_0, .length = 3, .capacity = 3};
+    int32_t *_d_1 = (int32_t*)_tsc_arr_data_alloc(3 * sizeof(int32_t));
+    memcpy(_d_1, _lit_0, 3 * sizeof(int32_t));
+    Array_i32 a = {.data = _d_1, .length = 3, .capacity = 3};
     f_Array_i32_i32(a, 3);
+    tsc_array_free_i32(&a);
     return 0;
 }

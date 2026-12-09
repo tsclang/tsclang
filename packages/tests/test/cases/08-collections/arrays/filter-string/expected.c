@@ -11,10 +11,13 @@ static bool _lambda_0_bool_adapter(String * _p0) {
 int main(void) {
     TSC_INIT();
     String _lit_0[] = {STR_LIT("apple"), STR_LIT("banana"), STR_LIT("cherry"), STR_LIT("date")};
-    Array_string arr = {.data = _lit_0, .length = 4, .capacity = 4};
+    String *_d_1 = (String*)_tsc_arr_data_alloc(4 * sizeof(String));
+    memcpy(_d_1, _lit_0, 4 * sizeof(String));
+    Array_string arr = {.data = _d_1, .length = 4, .capacity = 4};
     Array_string filtered = tsc_array_filter_string(arr, _lambda_0_bool_adapter);
     tsc_out_u64((uint64_t)filtered.length);
     tsc_out_ch('\n');
     tsc_array_free_string(&filtered);
+    tsc_array_free_string(&arr);
     return 0;
 }

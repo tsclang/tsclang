@@ -11,9 +11,13 @@ typedef struct { void *self; const Reader_vtable *vtable; } Reader;
 #endif
 
 int32_t countBytes_Reader(Reader r) {
-    uint8_t _buf_data_0[64] = {0};
-    Array_u8 buf = {.data = _buf_data_0, .length = 64, .capacity = 64};
-    return r.vtable->read(r.self, buf.data, buf.length);
+    size_t _n_0 = (size_t)(64);
+    uint8_t *_d_1 = (uint8_t*)_tsc_arr_data_alloc(_n_0 * sizeof(uint8_t));
+    memset(_d_1, 0, _n_0 * sizeof(uint8_t));
+    Array_u8 buf = {.data = _d_1, .length = _n_0, .capacity = _n_0};
+    size_t _ret_2 = r.vtable->read(r.self, buf.data, buf.length);
+    tsc_array_free_u8(&buf);
+    return _ret_2;
 }
 
 int main(void) {
