@@ -235,9 +235,10 @@ tsc_array_free_Node(&arr);                    // cleanup массива
 ```
 
 **Владение и уничтожение.** Массив — единственный владелец каждого элемента. Free-макрос
-каскадом освобождает каждый non-NULL элемент (`X_destructor` — release string-полей, затем
+каскадом освобождает каждый non-NULL элемент (`X_free` — release string-полей, затем
 `tsc_free`), затем backing store (owning `capacity > 0` only). NULL-слоты пропускаются —
-после move источника его cleanup-guard не деструкторит дважды.
+после move источника его cleanup-guard не деструкторит дважды. Класс-элемент без
+owned-полей не имеет `X_free` — макрос эмитит только `tsc_free` (#394 Ф3).
 
 **Push = move.** Push `@heap`-значения передаёт владение массиву: источник помечается
 moved (`E002` при дальнейшем использовании), `let`-источник затирается `= NULL`,
@@ -253,8 +254,9 @@ moved (`E002` при дальнейшем использовании), `let`-и�
 | cleanup массива | Каскад по элементам | `tsc_array_free_Node(&arr)` |
 
 Элемент-макросы зовутся по голому имени класса: `tsc_array_create_Node`,
-`tsc_array_push_Node`, `tsc_array_free_Node`. Деструктор `Node_destructor`
-генерируется автоматически при первом упоминании `Array_Node` (release всех string-полей).
+`tsc_array_push_Node`, `tsc_array_free_Node`. `Node_free` генерируется лениво —
+при первом упоминании `Array_Node` (release всех string-полей; пустое тело →
+нет функции, макрос зовёт только `tsc_free`, #394 Ф3).
 
 **Клонирование (#387).** `arr.clone()` / `structuredClone(arr)` → `tsc_array_clone_Node(&arr)` —
 поэлементный `Node_clone(_ca_->data[_ci_])` (heap-форма: свежий `tsc_malloc`-блок на элемент,

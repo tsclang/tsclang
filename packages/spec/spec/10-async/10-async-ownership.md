@@ -230,7 +230,7 @@ Throwing spawn: worker хранит исход в `env->result` и **не** ос
 Промоученная VarDecl с `new` в теле async-функции — честная аллокация в поле state-структуры (раньше generic-путь эмитил `(Node *){0}` — нулевой указатель без аллокации, dot-доступ вместо arrow, ownership молча терялся):
 
 - `const n: Arc<T> = new T()` / `const n = new Arc<T>()` — `self->n = tsc_arc_alloc(sizeof(T));` + полевые дефолты (`ptr->f = …`), доступ через `->`, `_cleanup` релизит: `X_free(self->n)` (классы со string-полями) + `tsc_arc_release(self->n)`, оба под NULL-guard — `tsc_arc_release`/`X_free` не NULL-safe, а state-структура стартует обнулённой.
-- `const h = new HHeapClass()` (@heap-класс) — temp `_heap_N` (malloc + ctor pre-lines) сохраняется в `self->h`, `_cleanup` зовёт `HHeapClass_destructor(self->h)` + `tsc_free(self->h)` под NULL-guard.
+- `const h = new HHeapClass()` (@heap-класс) — temp `_heap_N` (malloc + ctor pre-lines) сохраняется в `self->h`, `_cleanup` зовёт `HHeapClass_free(self->h)` + `tsc_free(self->h)` под NULL-guard (#394 Ф3: единая drop-функция X_free; класс без owned-полей — только `tsc_free`).
 - `return n;` / `return h;` — move-out: поле зануляется (`self->n = NULL;`) до записи результата, чтобы `_cleanup` не сделал второй release/free — перемещённой ссылкой владеет caller.
 - Границы: Arc/@heap **параметры** async-функции не освобождаются (callee не владеет); await-источники (`const r = await makeArc()`) живут по контракту слота await, а не `_cleanup`-поля — освобождение на стороне полученного значения.
 

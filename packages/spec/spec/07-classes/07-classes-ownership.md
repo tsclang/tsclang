@@ -636,7 +636,7 @@ child.next = root;
 ### Статус
 
 **Реализовано** (Шаг 2, коммит `cc97b2e`). Компилятор автоматически:
-- Генерирует `*_destructor()` (auto-gen string release для string-полей + каскад по nullable-полям @heap-классов, #392)
+- Генерирует единственную drop-функцию `X_free()` (#394 Ф3: `X_destructor` ликвидирован) — release string-полей + каскад по nullable-полям @heap-классов (#392). Правило «пустое тело → нет функции и нет вызова»: класс без owned-полей не получает `X_free`, точка смерти эмитит только `tsc_free(block)`
 - Emit `*_constructor()` wrapper поверх `*_new()`
 - Auto-malloc на `new X()`, auto-free на scope exit
 - Move semantics с `a = NULL` zero-out
@@ -662,23 +662,24 @@ child.next = new HeavyNode("grand-child");  // владение — у поля 
 typedef struct HeavyNode HeavyNode;
 struct HeavyNode { String data; HeavyNode *next; };
 
-static void HeavyNode_destructor(HeavyNode *self) {
+static void HeavyNode_free(HeavyNode *self) {
+    if (!self) return;
     tsc_string_release(self->data);
-    if (self->next != NULL) { HeavyNode_destructor(self->next); tsc_free(self->next); }
+    if (self->next != NULL) { HeavyNode_free(self->next); tsc_free(self->next); }
 }
 
-int main(void) {
-    HeavyNode* child = (HeavyNode*)tsc_malloc(sizeof(HeavyNode));
-    *child = HeavyNode_new("child");
+void _tsc_main(void) {
+    HeavyNode *_heap_0 = (HeavyNode *)tsc_malloc(sizeof(HeavyNode));
+    *_heap_0 = (HeavyNode){0};
+    HeavyNode *child = _heap_0;
 
-    HeavyNode* _heap_1 = (HeavyNode*)tsc_malloc(sizeof(HeavyNode));
-    *_heap_1 = HeavyNode_new("grand-child");
+    HeavyNode *_heap_1 = (HeavyNode *)tsc_malloc(sizeof(HeavyNode));
+    *_heap_1 = (HeavyNode){0};
     child->next = _heap_1;
 
-    // Auto-drop при выходе из scope: только корень — деструктор
+    // Auto-drop при выходе из scope: только корень — X_free
     // рекурсивно освобождает nullable-поля (#392)
-    if (child != NULL) { HeavyNode_destructor(child); tsc_free(child); }
-    return 0;
+    if (child != NULL) { HeavyNode_free(child); tsc_free(child); }
 }
 ```
 
@@ -691,19 +692,19 @@ a.value // ❌ use of moved value: "a" (E002)
 ```
 
 Move из `const` запрещён так же, как для структур: `E003` (в strict mode —
-`W008` с пометкой binding как moved). Деструкторная дроп-цель одна — либо
+`W008` с пометкой binding как moved). Дроп-цель одна — либо
 локаль, либо поле/move-цель.
 
 ### Владение heap-значением в указательном поле (#359 п.2)
 
-Деструктор `@heap`-класса **каскадирует** по указательным полям (nullable
-`X | null` → `X*`, #392): `if (self->next != NULL) { X_destructor(self->next);
+`X_free` `@heap`-класса **каскадирует** по указательным полям (nullable
+`X | null` → `X*`, #392): `if (self->next != NULL) { X_free(self->next);
 tsc_free(self->next); }` — той же формой, что `_free`-каскад стековых классов
-(#359 п.1). Прежде значение, присвоенное такому полю, не имело дроп-цели
+(#359 п.1). Прежнее значение, присвоенное такому полю, не имело дроп-цели
 вообще — детерминированная утечка; #359 п.2 закрывал её field-entry
 регистрацией с освобождением **до** владельца на каждый хоп, а #392 свёл
-освобождение к корню: block-exit эмитит только `X_destructor(owner);
-tsc_free(owner)` — деструктор рекурсивно освобождает цепочку любой глубины
+освобождение к корню: block-exit эмитит только `X_free(owner);
+tsc_free(owner)` — `X_free` рекурсивно освобождает цепочку любой глубины
 (клон-цепочки из `X_clone`-рекурсии больше не утекают). Field-entry
 регистрация сохраняется для drop-on-overwrite и отслеживания эскейпов.
 
@@ -711,7 +712,7 @@ tsc_free(owner)` — деструктор рекурсивно освобожд�
 
 | RHS | Семантика | Что эмиссия |
 |---|---|---|
-| `new X()` (fresh) | поле владеет | регистрация `owner->field` в кадре владельца (для drop-on-overwrite); при повторном присваивании в тот же путь — drop старого значения до нового assign; освобождение при выходе из scope — через деструктор владельца |
+| `new X()` (fresh) | поле владеет | регистрация `owner->field` в кадре владельца (для drop-on-overwrite); при повторном присваивании в тот же путь — drop старого значения до нового assign; освобождение при выходе из scope — через `X_free` владельца |
 | heap-локаль | **move** | проверки как у move-присваивания: `E002` если уже moved, `E003`/`W008` если `const`; источник помечается moved, `let`-источник затирается `x = NULL;` **после** строки присваивания |
 | корень пути (`a.next = a`) | self-assign | только разрегистрация entry — ничего не эмиссится |
 | прочее (выражение, non-heap) | без владения | прежнее поведение — только присваивание |
@@ -724,8 +725,8 @@ tsc_free(owner)` — деструктор рекурсивно освобожд�
 
 Консервативность (краевые случаи — в пользу звука):
 
-- регистрация выполняется только когда entry самого владельца лежит во **внутреннем кадре** (вложенный блок/if/loop → skip регистрации; утечки больше нет — деструктор владельца каскадит поле в любом случае, никогда не возникает ложный free);
-- условное присваивание (`if (c) a.next = new X();`) не регистрирует — но дроп происходит при смерти владельца через деструкторный каскад (#392).
+- регистрация выполняется только когда entry самого владельца лежит во **внутреннем кадре** (вложенный блок/if/loop → skip регистрации; утечки больше нет — `X_free` владельца каскадит поле в любом случае, никогда не возникает ложный free);
+- условное присваивание (`if (c) a.next = new X();`) не регистрирует — но дроп происходит при смерти владельца через `X_free`-каскад (#392).
 
 Тестирование: desktop-runtime ведёт счётчик живых блоков — `tsc_debug_live_heap()`
 (inline-обёртки `tsc_malloc`/`tsc_free`; embedded-таргет сохраняет zero-cost
@@ -758,9 +759,9 @@ class Q { p: P | null; }             // ✅ взаимная рекурсия ч
 компилятор эмитит struct-typedef'ы классов в топологическом порядке по этим
 рёбрам (стабильная сортировка: при уже валидном порядке исходников вывод
 байт-в-байт прежний; класс с value-полем, объявленным раньше зависимого
-класса, переставляется автоматически, #375). Деструктор `@heap`-класса освобождает
+класса, переставляется автоматически, #375). `X_free` `@heap`-класса освобождает
 собственные ресурсы узла (строки — по значению handle, без `&`) и **каскадирует**
-по nullable-полям @heap-классов (#392): `X_destructor(field); tsc_free(field)`
+по nullable-полям @heap-классов (#392): `X_free(field); tsc_free(field)`
 под null-guard, взаимная рекурсия — через forward-прототип (см. «Владение
 heap-значением в указательном поле», #359 п.2).
 

@@ -217,10 +217,6 @@ export interface ClassMeta {
   // Heap metadata
   _isHeap?: boolean;
   _heapClassName?: string;
-  _heapDestructorEmitted?: boolean;
-  // #392: set once the destructor body is fully written — distinguishes
-  // "emission in progress" (nullable-cycle recursion) from "done".
-  _heapDestructorDone?: boolean;
 
   // Free/cleanup metadata
   _classFreeEmitted?: boolean;
@@ -386,7 +382,7 @@ export interface SelfCtx {
   // inner class owns strings: X_free runs before tsc_arc_release (#374d).
   arcFields?: { name: string; freeFn: string | null }[];
   // @heap class instances from promoted `new` VarDecls — same late discovery.
-  // cname is the sanitized C name (X_destructor / tsc_free at cleanup).
+  // cname is the sanitized C name (X_free / tsc_free at cleanup).
   heapFields?: { name: string; cname: string }[];
   hasCleanup?: boolean;
   paramStringFields?: string[];
@@ -1651,8 +1647,8 @@ class Context {
   // ------------------------------------------------------------------
   // #359 p2: field-owned heap entries ("a->next = new Node()").
   // A fresh @heap value assigned to a pointer field of an owner local
-  // transfers the drop to the owner's frame — the class destructor does
-  // not cascade pointer fields (alias model), so without this the value
+  // transfers the drop to the owner's frame — X_free does not cascade
+  // plain pointer fields (alias model), so without this the value
   // leaks when only the owner is freed.
   // ------------------------------------------------------------------
 
@@ -2626,7 +2622,6 @@ class Context {
   _ensurePoolAlloc(className: string) { return topLevelFns._ensurePoolAlloc(this, className); }
   _ensurePoolDrop(className: string) { return topLevelFns._ensurePoolDrop(this, className); }
   _markHeapClass(name: string, node: ClassDecl) { return topLevelFns._markHeapClass(this, name, node); }
-  _ensureHeapDestructor(className: string) { return topLevelFns._ensureHeapDestructor(this, className); }
   _heapDeathDrop(className: string, ptrExpr: string) { return topLevelFns._heapDeathDrop(this, className, ptrExpr); }
   _classHasInheritance(cBase: string | null | undefined) { return topLevelFns._classHasInheritance(this, cBase); }
   emitVtableConstant(className: string, ifaceName: string, classNode: ClassDecl | null = null) { return topLevelFns.emitVtableConstant(this, className, ifaceName, classNode); }

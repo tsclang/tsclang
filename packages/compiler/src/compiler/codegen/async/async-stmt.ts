@@ -1643,7 +1643,7 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
           }
           // @heap class New — the generic path drops the pre-lines (the
           // `_heap_N` temp is never declared). Capture them, store the temp
-          // in the frame field, register destructor+free at _cleanup (#374d).
+          // in the frame field, register X_free+tsc_free at _cleanup (#374d).
           if (init.kind === 'New') {
             const cls = ctx.classes.get(init.name);
             if (cls?._isHeap) {

@@ -59,7 +59,7 @@ export function visitBlock(ctx: CodeGenContext, block: Block, lines: string[], d
       // #359 p2: field entry ("a->next") — freed BEFORE the owner entry
       // (reverse registration order = drop glue), guarded per hop, and
       // suppressed when the owner moved out (return/move escape).
-      // #392: when the owner is a @heap class its destructor now cascades
+      // #392: when the owner is a @heap class its X_free now cascades
       // nullable-class fields — a separate field free would double-free the
       // block, so the owner entry below releases the whole chain. Field
       // entries exist only for @heap owner chains (see _heapMemberPath).

@@ -304,7 +304,7 @@ export function _buildAsyncPoll(ctx: CodeGenContext, body: Block | null) {
       }
       // Arc/heap fields: the state frame starts zero-filled, so an early exit
       // BEFORE the allocation site reaches _cleanup with a NULL field — the
-      // guards keep that path free (tsc_arc_release/X_destructor are not
+      // guards keep that path free (tsc_arc_release/X_free are not
       // NULL-safe). Fields moved out by `return n` are nulled at the return.
       for (const { name, freeFn } of (sc.arcFields ?? [])) {
         lines.push(`            if (self->${name} != NULL) {`);
