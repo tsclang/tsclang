@@ -1,0 +1,16 @@
+// #399 stage 2 §5.2: pool move-overwrite — `b = a` releases b's old slot
+// before the moved-in ref lands, so the pool has room again.
+@pool(2) class Slot { n: i32; }
+
+try {
+    let a = new Slot();
+    a.n = 1;
+    let b = new Slot();
+    b.n = 2;
+    b = a;               // b's old slot released
+    console.log(b.n);    // 1 — moved-in value
+    let c = new Slot();  // the freed slot is allocatable again
+    console.log(c.n);    // 0
+} catch (e: Error) {
+    console.log("pool full");
+}

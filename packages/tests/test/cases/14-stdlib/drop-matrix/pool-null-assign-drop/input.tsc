@@ -1,0 +1,13 @@
+// #399 stage 2 §5.2: `p = null` on an owning pool local is a death point —
+// the slot is released, so the pool's only slot is allocatable again.
+@pool(1) class Slot { n: i32; }
+
+try {
+    let p = new Slot();
+    p.n = 7;
+    p = null;           // releases the slot
+    let q = new Slot(); // the freed slot is allocatable again
+    console.log(q.n);   // 0 — fresh slot
+} catch (e: Error) {
+    console.log("pool full");
+}

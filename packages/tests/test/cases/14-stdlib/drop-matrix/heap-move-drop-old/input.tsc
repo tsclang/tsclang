@@ -1,0 +1,11 @@
+// #399 stage 2 §5.2: heap move-overwrite — `b = a` is a death point for the
+// block b held: it is freed before the moved-in pointer lands (live=1).
+@heap class Box { v: i32; constructor(n: i32) { this.v = n; } }
+
+function main(): void {
+    let a = new Box(1);
+    let b = new Box(2);
+    b = a; // b's old block freed, a moved into b
+    console.log(b.v);
+    native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_heap());";
+}

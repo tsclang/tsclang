@@ -27,6 +27,7 @@ int main(void) {
         _catch_err_0 = (TscError){ .message = STR_LIT("pool exhausted: Spark") };
         goto _catch_0;
     }
+    *_pool_1 = (Spark){0};
     Spark *a = _pool_1;
     a->energy = 42;
     Spark_drop(a);
@@ -36,6 +37,7 @@ int main(void) {
         _catch_err_0 = (TscError){ .message = STR_LIT("pool exhausted: Spark") };
         goto _catch_0;
     }
+    *_pool_2 = (Spark){0};
     Spark *b = _pool_2;
     b->energy = 7;
     tsc_out_i32(b->energy);

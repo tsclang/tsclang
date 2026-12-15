@@ -151,6 +151,25 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
         }
         return `${l} = (${leftCtype}){false, 0}`;
       }
+      // #399 stage 2 §5.2: `h = null` on an owning heap/pool local is a death
+      // point — free the old block / release the old slot, then store NULL
+      // (the scope-exit auto-drop then no-ops on the NULL slot). Fn params are
+      // not owners (the caller keeps the value) — plain store for them.
+      if (node.left.kind === 'Ident' && leftCtype?.endsWith(' *') && !leftSym?._isFnParam) {
+        const inner = leftCtype.slice(0, -2);
+        const cls = ctx.classes.get(inner);
+        if (cls?._isPool) {
+          ctx._ensurePoolDrop(inner);
+          const I = ' '.repeat(ctx.indent * depth);
+          lines.push(`${I}${cls._poolDropFn}(${node.left.name});`);
+          return `${node.left.name} = NULL`;
+        }
+        if (cls?._isHeap && leftSym?._isHeap) {
+          const I = ' '.repeat(ctx.indent * depth);
+          lines.push(`${I}if (${node.left.name} != NULL) { ${ctx._heapDeathDrop(inner, node.left.name)}; }`);
+          return `${node.left.name} = NULL`;
+        }
+      }
     }
     // Narrowing LHS fix: use variable name directly for narrowed opt_ Ident
     let l;
@@ -158,6 +177,22 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
       l = node.left.name;
     } else {
       l = ctx.exprToC(node.left, lines, depth);
+    }
+    // #399 stage 2 §5.2: pool owner reassign — release the old slot BEFORE the
+    // RHS alloc lines run: the pool is a finite resource, so `p = new P()` on
+    // the pool's own last occupied slot must not report exhaustion. Heap keeps
+    // RHS-first (alloc new, then drop old — the pre-return hook below).
+    if (node.op === '=' && node.left.kind === 'Ident' && node.right?.kind === 'New' && !node.right.arraySize) {
+      const owSym = ctx.lookup(node.left.name);
+      const owCtype = owSym?.ctype ?? '';
+      if (owCtype.endsWith(' *') && !owSym?._isFnParam) {
+        const owCls = ctx.classes.get(owCtype.slice(0, -2));
+        if (owCls?._isPool) {
+          ctx._ensurePoolDrop(owCtype.slice(0, -2));
+          const I = ' '.repeat(ctx.indent * depth);
+          lines.push(`${I}${owCls._poolDropFn}(${node.left.name});`);
+        }
+      }
     }
     // #396: mixed-arm ternary into a String-owned slot (`s = c ? "a"+x : s2`).
     // One static retain decision cannot be sound for both arms — classifying
@@ -262,6 +297,19 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
             ctx.warnCode('W008', node, { name: node.right.name });
           } else {
             throw ctx.errorCode('E003');
+          }
+        }
+        // #399 stage 2 §5.2: the destination's current value is a death point
+        // too — release it before the moved-in pointer lands (the assign line
+        // itself is emitted by the caller from the return value).
+        if (leftSym && rightCtype && leftSym.ctype === rightCtype && !leftSym._isFnParam) {
+          const I = ' '.repeat(ctx.indent * depth);
+          const dstCls = ctx.classes.get(rightCtype.slice(0, -2));
+          if (dstCls?._isPool) {
+            ctx._ensurePoolDrop(rightCtype.slice(0, -2));
+            lines.push(`${I}${dstCls._poolDropFn}(${node.left.name});`);
+          } else if (dstCls?._isHeap && leftSym._isHeap) {
+            lines.push(`${I}if (${node.left.name} != NULL) { ${ctx._heapDeathDrop(rightCtype.slice(0, -2), node.left.name)}; }`);
           }
         }
         rightSym._moved = true;
@@ -806,6 +854,18 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
     // before the assign line; move nullout via post-stmt cleanup).
     if (node.op === '=' && node.left.kind === 'Member') {
       ctx._handleHeapFieldAssign(node, lines, depth);
+    }
+
+    // #399 stage 2 §5.2: heap owner reassign — RHS-first, matching the heap
+    // field interceptor: the new block's alloc lines are already above, now
+    // drop the block being replaced, then the pointer store lands.
+    if (node.op === '=' && node.left.kind === 'Ident' && node.right?.kind === 'New' && !node.right.arraySize) {
+      const owSym = ctx.lookup(node.left.name);
+      const owCtype = owSym?.ctype ?? '';
+      if (owSym?._isHeap && owCtype.endsWith(' *')) {
+        const I = ' '.repeat(ctx.indent * depth);
+        lines.push(`${I}if (${node.left.name} != NULL) { ${ctx._heapDeathDrop(owCtype.slice(0, -2), node.left.name)}; }`);
+      }
     }
 
     return `${l} ${node.op} ${r}`;

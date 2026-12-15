@@ -14,6 +14,7 @@ int32_t _tsc_main(void) {
     *_heap_0 = Node_new(42);
     Node *n = _heap_0;
     const int32_t v = n->value;
+    if (n != NULL) { tsc_free(n); }
     n = NULL;
     int32_t _ret_1 = v;
     if (n != NULL) { tsc_free(n); }
