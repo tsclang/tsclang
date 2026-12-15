@@ -1,0 +1,12 @@
+// #399 stage 3 §5.2: `p = null` on an owning arena local is a death point —
+// the destructor runs (X_free, block stays with the arena), the pointer
+// nulls. strings=0 proves the owned label was released.
+@arena("buf") class Tag { label: string; constructor(s: string) { this.label = s; } }
+
+function main(): void {
+    let buf = Arena.new(512);
+    let p = new Tag("x" + "!");
+    p = null;             // death point — destructor only
+    console.log(p === null);
+    native "(void)printf(\"strings=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

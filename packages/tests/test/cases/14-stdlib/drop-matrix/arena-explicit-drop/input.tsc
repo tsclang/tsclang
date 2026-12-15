@@ -1,0 +1,15 @@
+// #399 stage 3 §5: drop() consumes the value — nullout + moved; for a POD
+// arena class the drop is ZERO instructions (no X_free exists), the scope
+// exit emits nothing either. The cursor only moves forward.
+@arena("buf") class Spark { energy: i32; }
+
+function main(): void {
+    let buf = Arena.new(256);
+    let a = new Spark();
+    a.energy = 42;
+    drop(a);
+    let b = new Spark();   // next bump — the cursor never rewinds
+    b.energy = 7;
+    console.log(b.energy);
+    console.log(buf.used() > 0);
+}

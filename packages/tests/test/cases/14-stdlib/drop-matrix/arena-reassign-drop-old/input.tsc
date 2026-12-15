@@ -1,0 +1,14 @@
+// #399 stage 3 §5.2: drop-on-overwrite on the arena column — `h = new X()`
+// runs the old instance's destructor (X_free, no block free) before the new
+// one moves in. The labels are runtime strings so the counter can see them:
+// strings=1 at the probe — the old one released, the new one still owned by
+// h (dies at scope exit). A missing overwrite-drop would read 2.
+@arena("buf") class Box { label: string; constructor(s: string) { this.label = s; } }
+
+function main(): void {
+    let buf = Arena.new(1024);
+    let h = new Box("o" + "ne");
+    h = new Box("tw" + "o");
+    console.log(h.label);
+    native "(void)printf(\"strings=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

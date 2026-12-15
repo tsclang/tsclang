@@ -1,0 +1,10 @@
+// #399 stage 3 §5.2: the consume rule is uniform across strategies — the
+// arena column too: drop() nulls + marks moved, re-read is E002.
+@arena("buf") class Item { value: i32; constructor(v: i32) { this.value = v; } }
+
+function main(): void {
+    let buf = Arena.new(256);
+    let a = new Item(42);
+    drop(a);
+    console.log(a.value);
+}

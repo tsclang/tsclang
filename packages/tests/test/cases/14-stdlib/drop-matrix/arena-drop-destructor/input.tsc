@@ -1,0 +1,22 @@
+// #399 stage 3 §5: "destructor always, memory per strategy" on the arena
+// column — both death points (explicit drop() and the scope-exit auto-drop)
+// run X_free only; the block stays with the arena (used() does not rewind).
+// The labels are runtime strings so the counter sees them: strings=0
+// proves both destructors ran, used>0 proves no block was freed.
+@arena("buf")
+class Tagged { label: string; constructor(s: string) { this.label = s; } }
+
+function churn(buf: Mut<Arena>): void {
+    let t = new Tagged("al" + "pha");
+    console.log(t.label);
+    drop(t);                      // explicit death point — destructor only
+    let u = new Tagged("be" + "ta");   // auto-drop at scope exit — destructor only
+    console.log(u.label);
+}
+
+function main(): void {
+    let buf = Arena.new(1024);
+    churn(buf);
+    native "(void)printf(\"strings=%u\n\", (unsigned)tsc_debug_live_strings());";
+    console.log(buf.used() > 0);
+}
