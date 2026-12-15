@@ -483,10 +483,19 @@ export function _ensurePoolDrop(ctx: CodeGenContext, className: string) {
     ctx._ensurePoolAlloc(className); // drop requires alloc
     cls._poolDropEmitted = true;
     const { _poolDropFn: dropFn, _poolMaskVar: maskVar, _poolMaskType: maskType, _poolVar: poolVar } = cls;
+    // #399 stage 2 §5: "destructor always, memory per strategy" — release the
+    // owned fields through X_free before the slot goes back to the mask. The
+    // empty-body → no-function rule keeps field-less pools without a call.
+    ctx._ensureClassFree(className);
+    const freeFn = cls._classFreeFn;
     // Slot index via pointer arithmetic — the reference is a plain P* (NULL-or-owns)
     ctx.addTop(`static void ${dropFn}(${className} *self) {`);
-    ctx.addTop(`    if (self) ${maskVar} &= ~((${maskType})1 << (self - ${poolVar}));`);
-    ctx.addTop(`}`);
+    if (freeFn) {
+        ctx.addTop(`    if (self) { ${freeFn}(self); ${maskVar} &= ~((${maskType})1 << (self - ${poolVar})); }`);
+    } else {
+        ctx.addTop(`    if (self) ${maskVar} &= ~((${maskType})1 << (self - ${poolVar}));`);
+    }
+    ctx.addTop('}');
     ctx.addTop('');
 }
 

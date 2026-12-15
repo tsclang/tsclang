@@ -1,0 +1,17 @@
+// #399 stage 2 §5: "destructor always, memory per strategy" — X_drop runs
+// X_free(self) before clearing the mask bit, so owned string fields release.
+// Both death points: explicit drop() and the scope-exit auto-drop.
+@pool(2) class Tagged { label: string; constructor(s: string) { this.label = s; } }
+
+function churn(): void throws Error {
+    let t = new Tagged("alpha");
+    console.log(t.label);
+    drop(t);                      // explicit death point
+    let u = new Tagged("beta");   // auto-drop at scope exit
+    console.log(u.label);
+}
+
+function main(): void {
+    try { churn(); } catch (e: Error) { console.log("pool full"); return; }
+    native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_heap());";
+}

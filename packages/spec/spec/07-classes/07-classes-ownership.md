@@ -569,6 +569,9 @@ static Gem *Gem_alloc(void) {
 static void Gem_drop(Gem *self) {
     if (self) _gem_pool_mask &= ~((uint8_t)1 << (self - _gem_pool));
 }
+// Класс с owned-полями (string, value-класс, массив): деструктор всегда,
+// память по стратегии — `if (self) { Gem_free(self); <сброс бита>; }`
+// (правило «пустое тело → нет функции»: класс без owned-полей не получает X_free)
 ```
 
 ### Move semantics
@@ -602,7 +605,7 @@ drop(g);
 C-вывод — точка смерти + nullout; авто-дроп на выходе из scope видит consumed и не делает ничего (двойного освобождения нет):
 
 ```c
-Gem_drop(g);      // @pool: сброс бита маски (внутри guard if (self))
+Gem_drop(g);      // @pool: X_free(self) при owned-полях + сброс бита маски
 g = NULL;
 
 if (it != NULL) { Item_free(it); tsc_free(it); }  // @heap: деструктор + free
