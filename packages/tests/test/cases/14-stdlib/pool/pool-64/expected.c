@@ -2,33 +2,32 @@
 
 typedef struct { int32_t id; } Item;
 typedef struct { bool ok; union { int32_t value; TscError error; }; } Result_i32_TscError;
-typedef struct { bool has_value; Item *value; int _pool_idx; } opt_ref_Item;
 
 static Item _item_pool[64];
 static uint64_t _item_pool_mask = 0;
 
-static opt_ref_Item Item_alloc(void) {
+static Item *Item_alloc(void) {
     for (int _i = 0; _i < 64; _i++) {
         if (!(_item_pool_mask & ((uint64_t)1 << _i))) {
             _item_pool_mask |= ((uint64_t)1 << _i);
-            return (opt_ref_Item){true, &_item_pool[_i], _i};
+            return &_item_pool[_i];
         }
     }
-    return (opt_ref_Item){false, NULL, -1};
+    return NULL;
 }
 
-static void Item_drop(opt_ref_Item i) {
-    if (i.has_value) _item_pool_mask &= ~((uint64_t)1 << i._pool_idx);
+static void Item_drop(Item *self) {
+    if (self) _item_pool_mask &= ~((uint64_t)1 << (self - _item_pool));
 }
 
 Result_i32_TscError _tsc_main(void) {
-    opt_ref_Item _pool_0 = Item_alloc();
-    if (!_pool_0.has_value) {
+    Item *_pool_0 = Item_alloc();
+    if (_pool_0 == NULL) {
         return (Result_i32_TscError){.ok = false, .error = (TscError){ .message = STR_LIT("pool exhausted: Item") }};
     }
-    opt_ref_Item a = _pool_0;
-    a.value->id = 1;
-    return (Result_i32_TscError){.ok = true, .value = a.value->id};
+    Item *a = _pool_0;
+    a->id = 1;
+    return (Result_i32_TscError){.ok = true, .value = a->id};
     Item_drop(a);
 }
 

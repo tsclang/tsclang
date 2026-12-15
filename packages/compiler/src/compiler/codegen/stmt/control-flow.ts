@@ -723,9 +723,9 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             const optSide = nullSide === 'right' ? node.test.left : node.test.right;
             if (optSide.kind === 'Ident') {
               const sym = ctx.lookup(optSide.name);
-              // Pool opt_ref types: don't narrow (member access routed via .value-> in expr/dispatch.ts)
-              const isPool = sym?.ctype?.startsWith('opt_ref_') && ctx.classes.get(sym.ctype.slice(8))?._isPool;
-              if (sym?.ctype?.startsWith('opt_') && !isPool) {
+              // #399 stage 1: pool refs are P* (not opt_-prefixed), so they
+              // never match here — pointers stay unnarrowed like @heap
+              if (sym?.ctype?.startsWith('opt_')) {
                 // x != null → x is non-null in the then-block; x == null → x is
                 // non-null in the else-block (mirrors unknown-narrowing, #331)
                 if (node.test.op === '!=' || node.test.op === '!==') narrowVar = optSide.name;
@@ -740,8 +740,7 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
         if (!narrowVar && node.test.kind === 'Ident') {
           const sym = ctx.lookup(node.test.name);
           if (sym?.ctype?.startsWith('opt_')) {
-            const isPool = sym.ctype.startsWith('opt_ref_') && ctx.classes.get(sym.ctype.slice(8))?._isPool;
-            if (!isPool) narrowVar = node.test.name;
+            narrowVar = node.test.name;
           }
         }
         // Detect unknown narrowing: typeof x === "typename" → narrow x inside if-block

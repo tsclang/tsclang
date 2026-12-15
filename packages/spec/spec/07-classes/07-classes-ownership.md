@@ -468,7 +468,7 @@ const { name, email } = user;
 |------------|-----------|---------|------------|-------------|------|------|
 | `class` (default) | `new Point(10, 20)` | `Point p = Point_new(10, 20)` | Стек (на всех платформах) | `opt_Point` inline | memset src=0 | `_free()` release string-полей |
 | `@struct` | `new Point()` + присваивание полей | `Point p = {0}` | Стек/inline | Запрещён | copy | no-op |
-| `@pool(N)` | `new Gem(42)` | alloc from pool + constructor | BSS static pool | `opt_ref_Gem` pointer | pointer copy + `a = NULL` | `drop()` или auto-drop |
+| `@pool(N)` | `new Gem(42)` | alloc from pool + constructor | BSS static pool | `Gem *` (NULL = нет слота) | pointer copy + `a = NULL` | `drop()` или auto-drop |
 | `@heap` | `new Node(42)` | `malloc + constructor` | Heap | `Node*` (NULL) | pointer copy + `a = NULL` | auto-free при scope exit |
 
 #### Принципы
@@ -550,23 +550,23 @@ drop(g); // или auto-drop при выходе из scope
 
 ```c
 // В BSS сегменте
-static Gem _Gem_pool[4];
-static uint8_t _Gem_pool_used = 0;  // bitmask (uint8/16/32/64 в зависимости от N)
+static Gem _gem_pool[4];
+static uint8_t _gem_pool_mask = 0;  // bitmask (uint8/16/32/64 в зависимости от N)
 
-typedef struct { bool has_value; Gem *value; int _pool_idx; } opt_ref_Gem;
-
-static opt_ref_Gem Gem_pool_alloc(void) {
+// #399: ссылка на пул-объект — обычный Gem* (nullable pointer, NULL-or-owns),
+// та же форма, что у @heap; отдельного opt_ref-обёртки больше нет
+static Gem *Gem_alloc(void) {
     for (int _i = 0; _i < 4; _i++) {
-        if (!(_Gem_pool_used & ((uint8_t)1 << _i))) {
-            _Gem_pool_used |= ((uint8_t)1 << _i);
-            return (opt_ref_Gem){true, &_Gem_pool[_i], _i};
+        if (!(_gem_pool_mask & ((uint8_t)1 << _i))) {
+            _gem_pool_mask |= ((uint8_t)1 << _i);
+            return &_gem_pool[_i];
         }
     }
-    return (opt_ref_Gem){false, NULL, -1};
+    return NULL;
 }
 
-static void Gem_pool_free(opt_ref_Gem x) {
-    if (x.has_value) _Gem_pool_used &= ~((uint8_t)1 << x._pool_idx);
+static void Gem_drop(Gem *self) {
+    if (self) _gem_pool_mask &= ~((uint8_t)1 << (self - _gem_pool));
 }
 ```
 
@@ -581,11 +581,11 @@ let b = a; // Move: a → b, a становится null
 C-вывод:
 
 ```c
-opt_ref_Gem a = Gem_pool_alloc();
-Gem_constructor(a.value, 42);
+Gem *a = Gem_alloc();
+a->value = 42;
 
-opt_ref_Gem b = a;  // pointer copy
-a = (opt_ref_Gem){false, NULL, -1};  // zero-out source
+Gem *b = a;  // pointer copy
+a = NULL;    // zero-out source
 ```
 
 ### Pool-full → exception (не panic)
@@ -856,8 +856,8 @@ console.log(a.valuee); // ❌ error[E130]: class 'Node' has no member 'valuee'
 ```
 
 Проверка идёт по ctype на всех маршрутах эмиссии member-доступа: обычные
-классы и fallback dot/arrow, `@heap`-указатели (обе ветки — sym-флаг и
-`X *`), pool `opt_ref`-маршрут, closure-env слоты, catch-alias'ы (`TscError`
+классы и fallback dot/arrow, `@heap`- и `@pool`-указатели (обе ветки —
+sym-флаг и `X *`), closure-env слоты, catch-alias'ы (`TscError`
 принимает только `message`) и присваивание (`a.bogus = …`). Классы, не
 зарегистрированные в реестре, проверку пропускают — E130 не даёт ложных
 срабатываний на builtin-типах. Nullable-поля `X*` описаны в отдельной секции

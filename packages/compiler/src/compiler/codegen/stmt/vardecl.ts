@@ -1191,15 +1191,16 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           ctx._lastOptIsNull = undefined;
           ctx.define(name, { ctype, varKind, optIsNull: isNullInit || atNonNeg || emptyPop || parsedNull });
           // Track pool vars for auto-drop at block exit
-          if (ctype?.startsWith('opt_ref_') && ctx._currentBlockPoolVars) {
-            const _pcls2 = ctype.slice(8);
+          // #399 stage 1: pool refs are P* — detect via the class registry
+          if (ctype?.endsWith(' *') && ctx._currentBlockPoolVars) {
+            const _pcls2 = ctype.slice(0, -2);
             if (ctx.classes.get(_pcls2)?._isPool) {
               ctx._currentBlockPoolVars.push({ name, className: _pcls2 });
             }
           }
           // Heap vars are auto-registered in define()
           // Move semantics for pool refs: mark source moved and zero out
-          if (ctype?.startsWith('opt_ref_') && init?.kind === 'Ident') {
+          if (ctype?.endsWith(' *') && ctx.classes.get(ctype.slice(0, -2))?._isPool && init?.kind === 'Ident') {
             const initSym2 = ctx.lookup(init.name);
             if (initSym2) {
               initSym2._moved = true;
@@ -1207,7 +1208,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
               initSym2._movedSourceNode = init;
             }
             if (initSym2?.varKind === 'let') {
-              p(`${init.name} = (${ctype}){0};`);
+              p(`${init.name} = NULL;`);
             }
           }
           if (ctx._lastHalRead) { p(`(void)${name};`); ctx._lastHalRead = null; }
@@ -1741,7 +1742,9 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
               const structDef2 = ctx.classes.get(ctype);
               const PRIMITIVE_CTYPES = new Set(['int8_t','int16_t','int32_t','int64_t','uint8_t','uint16_t','uint32_t','uint64_t','float','double','bool','char','size_t']);
               const isPrimitiveTuple = structDef2?.isTuple && (structDef2.fields ?? []).every((f: { ctype?: string }) => PRIMITIVE_CTYPES.has(f.ctype?.replace(' *', '') ?? ''));
-              if ((structDef2?.fields && !isPrimitiveTuple) || ctype.startsWith('Array_') || ctype.startsWith('opt_ref_')) {
+              // #399 stage 1: pool refs are P* — detect via the class registry
+              const _poolRefC = !!ctype?.endsWith?.(' *') && !!ctx.classes.get(ctype.slice(0, -2))?._isPool;
+              if ((structDef2?.fields && !isPrimitiveTuple) || ctype.startsWith('Array_') || ctype.startsWith('opt_ref_') || _poolRefC) {
                 if (initSym2) {
                   initSym2._moved = true;
                   initSym2._movedLine = node.line;
@@ -1754,8 +1757,8 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
               // declarations qualify — see _moveZeroableC.
               const _mayZeroSrc = initSym2?.varKind === 'let'
                 || (initSym2?.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, ctype));
-              if (_mayZeroSrc && ((structDef2?.fields && !isPrimitiveTuple) || ctype.startsWith('opt_ref_'))) {
-                p(`${init.name} = (${ctype}){0};`);
+              if (_mayZeroSrc && ((structDef2?.fields && !isPrimitiveTuple) || ctype.startsWith('opt_ref_') || _poolRefC)) {
+                p(`${init.name} = ${_poolRefC ? 'NULL' : `(${ctype}){0}`};`);
               }
             }
             if (ctype === 'String') {
@@ -1860,8 +1863,8 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                     p(`${ctx.varDecl(qualifier, valueType, name)} = ${resName}.value;`);
                     ctx.define(name, { ctype: valueType, varKind });
                 }
-                if (valueType?.startsWith('opt_ref_') && ctx._currentBlockPoolVars) {
-                  const _pcls = valueType.slice(8);
+                if (valueType?.endsWith(' *') && ctx._currentBlockPoolVars) {
+                  const _pcls = valueType.slice(0, -2);
                   if (ctx.classes.get(_pcls)?._isPool) {
                     ctx._currentBlockPoolVars.push({ name, className: _pcls });
                   }
@@ -2137,20 +2140,22 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
               if (init.kind === 'Ident') {
                 const initSym2 = ctx.lookup(init.name);
                 const structDef2 = ctx.classes.get(ctype);
-                if (structDef2?.fields || ctype.startsWith('Array_') || ctype.startsWith('opt_ref_')) {
+                // #399 stage 1: pool refs are P* — detect via the class registry
+                const _poolRefC = !!ctype?.endsWith?.(' *') && !!ctx.classes.get(ctype.slice(0, -2))?._isPool;
+                if (structDef2?.fields || ctype.startsWith('Array_') || ctype.startsWith('opt_ref_') || _poolRefC) {
                   if (initSym2) {
                     initSym2._moved = true;
                     initSym2._movedLine = node.line;
                     initSym2._movedSourceNode = init; // for secondary span
                   }
                   // W008 (strict) allows moving out of a const source: the
-                  // binding is declared moved, so the C slot must be zeroed
+                  // binding is declared moved, so its C slot must be zeroed
                   // too or both owners free the same payload (#355 item 9).
                   // Only zeroable C declarations qualify — see _moveZeroableC.
                   const _mayZeroSrc = initSym2?.varKind === 'let'
                     || (initSym2?.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, ctype));
-                  if (_mayZeroSrc && (structDef2?.fields || ctype.startsWith('opt_ref_'))) {
-                    p(`${init.name} = (${ctype}){0};`);
+                  if (_mayZeroSrc && (structDef2?.fields || ctype.startsWith('opt_ref_') || _poolRefC)) {
+                    p(`${init.name} = ${_poolRefC ? 'NULL' : `(${ctype}){0}`};`);
                   }
                 }
               } else if (init.kind === 'Member' && init.object.kind === 'Ident') {
@@ -2286,8 +2291,8 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           if (freeFn) ctx._registerCleanup(`${freeFn}(&${name})`);
         }
         // Track pool vars for auto-drop at block exit
-        if (ctype?.startsWith('opt_ref_') && ctx._currentBlockPoolVars) {
-          const _pcls = ctype.slice(8);
+        if (ctype?.endsWith(' *') && ctx._currentBlockPoolVars) {
+          const _pcls = ctype.slice(0, -2);
           if (ctx.classes.get(_pcls)?._isPool) {
             ctx._currentBlockPoolVars.push({ name, className: _pcls });
           }

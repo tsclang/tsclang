@@ -41,7 +41,7 @@ typedef struct {
 | String | `opt_string = { bool; String value; }` | inline (ARC Copy) | `Option<String>` | 40 байт |
 | Value class (по умолчанию) | `opt_Foo = { bool; Foo value; }` | **inline struct** | `Option<Struct>` | sizeof(Foo) + padding |
 | `@heap` class | `Foo *` | **bare pointer** (NULL = absent) | `Option<Box<T>>` | 8 байт |
-| `@pool` class | `opt_ref_Foo = { bool; Foo* value; int _pool_idx; }` | pointer + pool idx | `Option<&T>` (с overhead) | 16 байт |
+| `@pool` class | `Foo *` | **bare pointer** (NULL = слот не занят) | `Option<&mut T>` в arena-слоте | 8 байт |
 | `Ref<T>` | `T *` | **bare pointer** (NULL = absent) | `Option<&T>` | 8 байт |
 
 **Правило:** `isPointer(T)` → bare pointer, без opt_-обёртки (pointer уже nullable через NULL). Иначе → `opt_T` struct с inline `T value`.

@@ -433,7 +433,7 @@ export function _emitPoolClass(ctx: CodeGenContext, name: string, poolDec: Decor
     const poolSize = parseInt((poolDec.args?.[0] as { value: string } | undefined)?.value ?? '0');
     const poolVar  = `_${name.toLowerCase()}_pool`;
     const maskVar  = `_${name.toLowerCase()}_pool_mask`;
-    const optType  = `opt_ref_${name}`;
+    const ptrType  = `${name} *`;
     const allocFn  = `${name}_alloc`;
     const dropFn   = `${name}_drop`;
     let maskType;
@@ -453,7 +453,7 @@ export function _emitPoolClass(ctx: CodeGenContext, name: string, poolDec: Decor
     // Mark in classes map — alloc/drop emitted lazily
     const cls = ctx.classes.get(name);
     if (cls) {
-      cls._isPool = true; cls._poolSize = poolSize; cls._poolOptType = optType;
+      cls._isPool = true; cls._poolSize = poolSize; cls._poolPtrType = ptrType;
       cls._poolAllocFn = allocFn; cls._poolDropFn = dropFn; cls._poolMaskVar = maskVar;
       cls._poolVar = poolVar; cls._poolMaskType = maskType;
     }
@@ -463,19 +463,17 @@ export function _ensurePoolAlloc(ctx: CodeGenContext, className: string) {
     const cls = ctx.classes.get(className);
     if (!cls?._isPool || cls._poolAllocEmitted) return;
     cls._poolAllocEmitted = true;
-    const { _poolOptType: optType, _poolAllocFn: allocFn, _poolVar: poolVar,
+    const { _poolAllocFn: allocFn, _poolVar: poolVar,
             _poolMaskVar: maskVar, _poolSize: poolSize, _poolMaskType: maskType } = cls;
-    ctx.addTop(`typedef struct { bool has_value; ${className} *value; int _pool_idx; } ${optType};`);
-    ctx.addTop('');
-    ctx.addTop(`static ${optType} ${allocFn}(void) {`);
+    ctx.addTop(`static ${className} *${allocFn}(void) {`);
     ctx.addTop(`    for (int _i = 0; _i < ${poolSize}; _i++) {`);
     ctx.addTop(`        if (!(${maskVar} & ((${maskType})1 << _i))) {`);
     ctx.addTop(`            ${maskVar} |= ((${maskType})1 << _i);`);
-    ctx.addTop(`            return (${optType}){true, &${poolVar}[_i], _i};`);
+    ctx.addTop(`            return &${poolVar}[_i];`);
     ctx.addTop(`        }`);
     ctx.addTop(`    }`);
-    ctx.addTop(`    return (${optType}){false, NULL, -1};`);
-    ctx.addTop(`}`);
+    ctx.addTop(`    return NULL;`);
+    ctx.addTop('}');
     ctx.addTop('');
 }
 
@@ -484,10 +482,10 @@ export function _ensurePoolDrop(ctx: CodeGenContext, className: string) {
     if (!cls?._isPool || cls._poolDropEmitted) return;
     ctx._ensurePoolAlloc(className); // drop requires alloc
     cls._poolDropEmitted = true;
-    const { _poolOptType: optType, _poolDropFn: dropFn, _poolMaskVar: maskVar, _poolMaskType: maskType } = cls;
-    const param = className[0].toLowerCase();
-    ctx.addTop(`static void ${dropFn}(${optType} ${param}) {`);
-    ctx.addTop(`    if (${param}.has_value) ${maskVar} &= ~((${maskType})1 << ${param}._pool_idx);`);
+    const { _poolDropFn: dropFn, _poolMaskVar: maskVar, _poolMaskType: maskType, _poolVar: poolVar } = cls;
+    // Slot index via pointer arithmetic — the reference is a plain P* (NULL-or-owns)
+    ctx.addTop(`static void ${dropFn}(${className} *self) {`);
+    ctx.addTop(`    if (self) ${maskVar} &= ~((${maskType})1 << (self - ${poolVar}));`);
     ctx.addTop(`}`);
     ctx.addTop('');
 }

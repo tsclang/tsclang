@@ -999,13 +999,14 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
         }
       }
     }
-    if (classSym?.ctype?.startsWith('opt_ref_')) {
-      const poolClassName = classSym.ctype.slice(8);
+    // #399 stage 1: pool refs are P* — receiver is the pointer itself
+    if (classSym?.ctype?.endsWith(' *') && ctx.classes.get(classSym.ctype.slice(0, -2))?._isPool) {
+      const poolClassName = classSym.ctype.slice(0, -2);
       const poolCls = ctx.classes.get(poolClassName);
-      if (poolCls?._isPool) {
+      if (poolCls) {
         const methodInfo = poolCls._methodNames?.get(prop);
         if (methodInfo?.isMoveMethod) {
-          // #385: an opt_ref_ receiver is a borrowed reference into a pool
+          // #385: a pool receiver is a borrowed reference into a pool
           // slot — consuming it by value would free the fields of a copy
           // and leave the slot dangling.
           throw ctx.errorCode('E016', callee, { borrow_type: 'Ref<T>', name: baseObject.kind === 'Ident' ? baseObject.name : '?' });
@@ -1015,7 +1016,7 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
         }
         if (methodInfo) {
           ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo.params), lines, depth);
-          return `${poolClassName}_${prop}(${objC}.value${argsC ? ', ' + argsC : ''})`;
+          return `${poolClassName}_${prop}(${objC}${argsC ? ', ' + argsC : ''})`;
         }
       }
     }
@@ -1191,7 +1192,7 @@ export function _resolveMarkableParams(ctx: CodeGenContext, params: { name: stri
 // _expectedType, or they fall back to the default number type (invalid C).
 // Lookup order mirrors the dispatch branches of methodCall: static/pool
 // classes named by the ident itself, interface receivers, then instance
-// methods on @heap `X *`, opt_ref_ and plain class symbols.
+// methods on @heap/@pool `X *` and plain class symbols.
 function _methodParamTypes(ctx: CodeGenContext, baseObject: Expression, sym: SymbolInfo | null, prop: string): (string | null)[] | null {
     if (baseObject.kind === 'Ident' && ctx.classes.has(baseObject.name)) {
         const mi = ctx.classes.get(baseObject.name)?._methodNames?.get(prop);
@@ -1204,7 +1205,7 @@ function _methodParamTypes(ctx: CodeGenContext, baseObject: Expression, sym: Sym
     }
     let poolName: string | null = null;
     if (sym?._isHeap && sym.ctype) poolName = sym.ctype.replace(/ \*$/, '');
-    else if (sym?.ctype?.startsWith('opt_ref_')) poolName = sym.ctype.slice(8);
+    else if (sym?.ctype?.endsWith(' *') && ctx.classes.has(sym.ctype.slice(0, -2))) poolName = sym.ctype.slice(0, -2);
     else if (sym?.ctype && ctx.classes.has(sym.ctype)) poolName = sym.ctype;
     if (poolName) {
         const mi = ctx.classes.get(poolName)?._methodNames?.get(prop);

@@ -203,8 +203,8 @@ class Gem { value: i32; constructor(v: i32) { ... } }
 let g = new Gem(42);                     // → Gem g = Gem_new(42); (стек)
 ```
 
-> `@pool` даёт pointer-семантику (`opt_ref_Gem`) без heap — для embedded, где malloc недоступен,
-> но нужен shared mutable доступ. На desktop даёт pool-аллокацию для частых alloc/dealloc.
+> `@pool` даёт pointer-семантику (`Gem *`, NULL-or-owns) без heap — для embedded, где malloc
+> недоступен, но нужен shared mutable доступ. На desktop даёт pool-аллокацию для частых alloc/dealloc.
 
 См. [07-classes-ownership.md](../07-classes/07-classes-ownership.md#pooln--статический-пул-объектов).
 
@@ -278,6 +278,6 @@ function process(): void {
 | 5 | `@platform` | function, method | все | conditional compilation |
 | 6 | `@struct` | class | все | value type, no methods/vtable |
 | 7 | `@heap` | class | desktop | `malloc`/`free`, pointer type |
-| 8 | `@pool(N)` | class | все | static pool, `opt_ref_T` |
+| 8 | `@pool(N)` | class | все | static pool, pointer type `T *` |
 | 9 | `@isr` | function | embedded | ISR handler |
 | 10 | `@stack` | function | все | BSS stack arrays + macros |

@@ -390,26 +390,11 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
           return `${rawName}->${node.prop}`;
         }
         const symType = sym?.ctype?.replace(' *', '');
-        if (ctx.classes.get(symType!)?._isHeap && sym?.ctype?.endsWith(' *')) {
+        // #399 stage 1: pool refs are P* — same member-access shape as @heap
+        if ((ctx.classes.get(symType!)?._isHeap || ctx.classes.get(symType!)?._isPool) && sym?.ctype?.endsWith(' *')) {
           _checkClassMember(ctx, symType!, node.prop, node);
           const rawName = node.object.kind === 'Ident' ? _heapBaseName(ctx, node.object.name) : ctx.exprToC(node.object, lines, depth);
           return `${rawName}->${node.prop}`;
-        }
-        // Pool opt_ref var: p.field → p.value->field (route through pool pointer)
-        // Note: only exclude has_value and _pool_idx (struct meta-fields); 'value' may be a class field
-        if (sym?.ctype?.startsWith('opt_ref_') && !['has_value','_pool_idx'].includes(node.prop)) {
-          const poolClassName = sym.ctype.slice(8);
-          const poolCls = ctx.classes.get(poolClassName);
-          if (poolCls?._isPool) {
-            // Check if this prop exists on the pool class itself (not on opt_ref wrapper)
-            const isClassField = poolCls.fields?.some((f: { name: string }) => f.name === node.prop);
-            if (isClassField || node.prop !== 'value') {
-              if (!isClassField) _checkClassMember(ctx, poolClassName, node.prop, node);
-              // Use raw variable name (not narrowed form) to avoid double-indirection
-              const rawName = node.object.kind === 'Ident' ? node.object.name : ctx.exprToC(node.object, lines, depth);
-              return `${rawName}.value->${node.prop}`;
-            }
-          }
         }
         const objC = ctx.exprToC(node.object, lines, depth);
         // String.bytes → Slice_u8 {.ptr = data, .length = length}
@@ -1070,11 +1055,11 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
       case 'Yield':    { if (node.value) ctx._checkNoBareThrows(node.value); return node.value ? ctx.exprToC(node.value, lines, depth) : '0'; }
       case 'Drop': {
         ctx._checkNoBareThrows(node.expr);
-        // drop(x) for pool opt_ref_T → T_drop(x)
+        // drop(x) for pool P* → P_drop(x)
         const dropExpr = node.expr;
         const dropSym = dropExpr?.kind === 'Ident' ? ctx.lookup(dropExpr.name) : null;
         const dropType = dropSym?.ctype ?? ctx.inferType(dropExpr);
-        const _dpcn = dropType?.startsWith('opt_ref_') ? dropType.slice(8) : null;
+        const _dpcn = dropType?.endsWith(' *') ? dropType.slice(0, -2) : null;
         if (_dpcn && ctx.classes.get(_dpcn)?._isPool) {
           ctx._ensurePoolDrop(_dpcn);
           const _dc = ctx.classes.get(_dpcn);

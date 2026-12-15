@@ -183,7 +183,9 @@ export function resolveType(ctx: CodeGenContext, typeNode: TypeAnn | string | nu
       const _cls = ctx.classes.get(name);
       if (_cls?._isPool) {
         ctx._ensurePoolAlloc(name);
-        return _cls._poolOptType!;
+        // #399 stage 1: pool reference is a plain P* (NULL-or-owns), same
+        // shape as @heap pointers; alloc/drop distinguish via the class registry
+        return _cls._poolPtrType!;
       }
       if (_cls?._isHeap) {
         return `${_cls?._cname ?? name} *`;

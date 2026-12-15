@@ -205,7 +205,7 @@ export interface ClassMeta {
   // Pool metadata
   _isPool?: boolean;
   _poolSize?: number;
-  _poolOptType?: string;
+  _poolPtrType?: string;
   _poolAllocFn?: string;
   _poolDropFn?: string;
   _poolMaskVar?: string;
@@ -1636,7 +1636,8 @@ class Context {
   _markPoolVarMoved(node: Expression | null) {
     if (node?.kind === 'Ident') {
       const sym = this.lookup(node.name);
-      if (sym?.ctype?.startsWith('opt_ref_')) {
+      // #399 stage 1: pool refs are P* — detect via the class registry
+      if (sym?.ctype?.endsWith(' *') && this.classes.get(sym.ctype.slice(0, -2))?._isPool) {
         sym._moved = true;
         sym._movedLine = node.line;
         sym._movedSourceNode = node;

@@ -225,11 +225,13 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
       }
     }
 
-    // Move tracking for `b = a` where a is Ident of owned type (opt_ref_, heap ptr, or struct)
+    // Move tracking for `b = a` where a is Ident of owned type (opt_ref_, heap/pool ptr, or struct)
     if (node.op === '=' && node.left.kind === 'Ident' && node.right?.kind === 'Ident' && node.left.name !== node.right.name) {
       const rightSym = ctx.lookup(node.right.name);
       const leftSym = ctx.lookup(node.left.name);
       const rightCtype = rightSym?.ctype;
+      // #399 stage 1: pool refs are P* — merge with the @heap move branch
+      const _rightIsPoolPtr = !!rightCtype?.endsWith(' *') && !!ctx.classes.get(rightCtype.slice(0, -2))?._isPool;
       if (rightCtype && rightCtype.startsWith('opt_ref_')) {
         if (rightSym._moved) {
           throw ctx.errorCode('E002', node.right, { name: node.right.name });
@@ -248,9 +250,10 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
           const I = ' '.repeat(ctx.indent * depth);
           // Post-statement: must land AFTER the assign line itself (the
           // caller pushes the returned expression after this visitor ran).
-          ctx._pushPostStmtCleanup(`${I}${node.right.name} = (${rightCtype}){false, NULL, -1};`);
+          // find()/iter opt_ref_T is a 2-field borrow wrapper
+          ctx._pushPostStmtCleanup(`${I}${node.right.name} = (${rightCtype}){false, NULL};`);
         }
-      } else if (rightSym?._isHeap) {
+      } else if (rightSym && (rightSym._isHeap || _rightIsPoolPtr)) {
         if (rightSym._moved) {
           throw ctx.errorCode('E002', node.right, { name: node.right.name });
         }

@@ -1215,3 +1215,23 @@ use-сайты #361 предполагают pointer-пару: касты `(Item
 
 **Тесты:** +4: 14-stdlib/pool/err-pool-and-struct [E] E412 (красный→зелёный), 07-classes/classes/{err-heap-and-pool, err-heap-and-struct} [E] E412 (coverage ранее непокрытых пар), 13-build/alignment/struct-packed [F] (позитив-комбинация из спеки). 07:98→100, 13:209→210, 14:342→343; Всего 2628 (частичный контроль 07/13/14; прочие — прогон (27)). Эпик #399 продолжается — stage 1 (unification opt_ref_X→X*) не начат.
 
+---
+
+## §57. #399 stage 1 — pool-ссылки `X *` вместо `opt_ref_X`: единая pointer-идиома с @heap (2026-12-15)
+
+**Цель:** representation-only унификация — пул-ссылка голый `X *` (NULL-or-owns), механически зеркалит @heap. Подход зафиксирован в #399 (comment 7743102613): representation умирает, find()/findLast()/iter/Map.get семантика `opt_ref_` ЖИВЁТ (граница stage 1).
+
+**Эмиссия:** `X_alloc(void)` возвращает `X *` (слот или NULL); `X_drop(X *self)` — слот-индекс указательной арифметикой `self - _x_pool`, сброс бита `_x_pool_mask`; new → `X *_pool_N = X_alloc(); if (_pool_N == NULL) {…}`; member `->` через ту же ветку, что @heap (`_heapBaseName`); move = ptr copy + `a = NULL`; `== null` — generic pointer path (перехват в operators.ts удалён). pool-vs-heap различаются реестром `_isPool`, НЕ префиксом ctype — все consumer-сайты проверяют `sym.ctype.endsWith(' *')` + `classes.get(...)?._isPool`. Методы уже принимали `P *self` — emitMethod не тронут, умер только call-site unwrap `.value` (method-dispatch).
+
+**ГОТЧА №1 — Arc shape-collision:** `_arcValueSlotInner` (types/helpers.ts) детектил Arc value-слоты по ФОРМЕ `/^(\w+) \*$/` — pool-указатели теперь совпали и catch-блоки эмили `tsc_arc_release(p)` на BSS-слоте без `_refcount` (gcc: «'Particle' has no member named '_refcount'»). Фикс: `_isPool`-классы исключены — BSS-слот не Arc value-slot, cleanup принадлежит pool-drop. Правило на будущее: ЛЮБОЙ новый producer `X *` обязан проверяться против Arc-детектора.
+
+**ГОТЧА №2 — TS null-narrowing:** `const ct = sym?.ctype` с последующим `sym.ctype…` теряет narrowing → TS18047; в условиях вида `sym?.ctype?.endsWith(' *') && this.classes.get(sym.ctype.slice(0,-2))?._isPool` держать inline-доступ, не промежуточную переменную.
+
+**Опознавательные признаки пула в кодегене:** `endsWith(' *')` + `_isPool` (было: `opt_ref_` префикс). `_stackSizeOf` НЕ тронут — его `endsWith(' *')`-ветка покрывает пул, opt_ref_-ветка осталась для find-семьи. `_poolOptType` → `_poolPtrType` в ClassMeta.
+
+**Отложено (stage 2, задокументировано):** pool `new P()` без аргументов пропускает zero-arg ctor (условие `hasCtor && node.args?.length > 0` в new-expr.ts сохранено намеренно); pool drop не вызывает деструктор полей (только бит маски).
+
+**Спека:** 07-classes-ownership.md — C-вывод @pool по реальной эмиссии (заодно убран spec-drift `Gem_pool_alloc`/`Gem_pool_free`/`_Gem_pool_used` — никогда не соответствовали коду), Move-блок, strategy-таблица; 03-null.md — @pool → `Foo *` bare pointer 8 байт (было 16: bool+ptr+idx); 15-decorators(-reference).md — описание №8 и таблицы.
+
+**Тесты:** representation-only — кейсов не добавлено, форма пинируется регеном: 24/27 goldens 14-stdlib/pool обновлены (expected.out не тронуты — runtime-семантика сохранена). Полный корпус: все 16 секций + book ✓, 2628 passed / 0 failed (прогон (29) в INDEX.md).
+

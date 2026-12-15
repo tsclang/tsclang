@@ -78,19 +78,8 @@ export function binaryToC(ctx: CodeGenContext, node: Binary, lines: string[], de
       }
     }
 
-    // Pool opt_ref null check: p != null → p.has_value, p == null → !p.has_value
-    if (node.op === '!=' || node.op === '!==' || node.op === '==' || node.op === '===') {
-      const _isNullLit = (n: Expression) => (n.kind === 'Literal' && n.litType === 'null') || (n.kind === 'Ident' && n.name === 'null');
-      const _nullSide = _isNullLit(node.right) ? 'right' : _isNullLit(node.left) ? 'left' : null;
-      if (_nullSide) {
-        const _other = _nullSide === 'right' ? node.left : node.right;
-        const _otherSym = _other.kind === 'Ident' ? ctx.lookup(_other.name) : null;
-        if (_otherSym?.ctype?.startsWith('opt_ref_') && ctx.classes.get(_otherSym.ctype.slice(8))?._isPool) {
-          const _vc = ctx.exprToC(_other, lines, depth);
-          return (node.op === '!=' || node.op === '!==') ? `${_vc}.has_value` : `!${_vc}.has_value`;
-        }
-      }
-    }
+    // #399 stage 1: pool refs are P* — null checks flow through the generic
+    // pointer comparison path below (p == NULL), same as @heap.
 
     // Nullish coalescing for optional types: opt_T ?? default → opt.has_value ? opt.value : default
     if (node.op === '??') {
@@ -749,7 +738,9 @@ export function unaryToC(ctx: CodeGenContext, node: Unary, lines: string[], dept
       if (node.op === '*') {
         const sym = node.expr.kind === 'Ident' ? ctx.lookup(node.expr.name) : null;
         const ctype = sym?.ctype ?? ctx.inferType(node.expr);
-        if (ctype?.startsWith('opt_ref_')) {
+        // find()/iter opt_ref_T (borrow wrappers) deref via .value;
+        // #399 stage 1: pool refs are already P* — plain deref like @heap
+        if (ctype?.startsWith('opt_ref_') && !ctx.classes.get(ctype.slice(8))?._isPool) {
           const e = ctx.exprToC(node.expr, lines, depth);
           if (node.expr.kind === 'Ident' && ctx._narrowedVars?.has(node.expr.name)) {
             return `*${e}`;

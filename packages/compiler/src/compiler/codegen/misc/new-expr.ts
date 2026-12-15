@@ -263,11 +263,11 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
         ctx._lastSuppressConst = true;
         const allocResult = `${cname}_alloc()`;
         const tmpName = `_pool_${ctx.tempCount++}`;
-        lines.push(`${cls._poolOptType} ${tmpName} = ${allocResult};`);
+        lines.push(`${cname} *${tmpName} = ${allocResult};`);
         if (!ctx._throwsCtx && !ctx._inTryBlock) {
           throw ctx.errorCode('E415', node, { detail: `pool allocation via "new ${name}()" may fail; wrap in try/catch or declare function as "throws Error"` });
         }
-        lines.push(`if (!${tmpName}.has_value) {`);
+        lines.push(`if (${tmpName} == NULL) {`);
         const errC = `(TscError){ .message = STR_LIT("pool exhausted: ${name}") }`;
         if (ctx._usesGotoCleanup) {
           lines.push(`    _result = (${ctx._throwsCtx!.resultType}){.ok = false, .error = ${errC}};`);
@@ -285,7 +285,7 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
         const hasCtor = cls.methods?.some((m) => m.name === 'constructor');
         if (hasCtor && node.args?.length > 0) {
           const argsC = node.args.map((a: Argument) => ctx.exprToC(a.expr ?? a, lines, depth)).join(', ');
-          lines.push(`*${tmpName}.value = ${cname}_new(${argsC});`);
+          lines.push(`*${tmpName} = ${cname}_new(${argsC});`);
         }
         return tmpName;
       }

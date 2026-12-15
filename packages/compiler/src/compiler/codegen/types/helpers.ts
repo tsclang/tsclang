@@ -202,6 +202,9 @@ export function _arcValueSlotInner(ctx: CodeGenContext, valType: string | null |
     if (!valType) return null;
     const m = /^(\w+) \*$/.exec(valType);
     if (!m) return null;
+    // #399 stage 1: pool refs are P* too — a BSS slot has no refcount header,
+    // it is not an Arc value slot (pool-drop handles its cleanup)
+    if (ctx.classes.get(m[1])?._isPool) return null;
     return ctx.classes.has(m[1]) ? m[1] : null;
 }
 

@@ -2,7 +2,6 @@
 
 typedef struct { int32_t value; } Gem;
 typedef struct { bool ok; union { int32_t value; TscError error; }; } Result_i32_TscError;
-typedef struct { bool has_value; Gem *value; int _pool_idx; } opt_ref_Gem;
 
 static Gem Gem_new(int32_t v) {
     Gem self = {0};
@@ -13,28 +12,28 @@ static Gem Gem_new(int32_t v) {
 static Gem _gem_pool[4];
 static uint8_t _gem_pool_mask = 0;
 
-static opt_ref_Gem Gem_alloc(void) {
+static Gem *Gem_alloc(void) {
     for (int _i = 0; _i < 4; _i++) {
         if (!(_gem_pool_mask & ((uint8_t)1 << _i))) {
             _gem_pool_mask |= ((uint8_t)1 << _i);
-            return (opt_ref_Gem){true, &_gem_pool[_i], _i};
+            return &_gem_pool[_i];
         }
     }
-    return (opt_ref_Gem){false, NULL, -1};
+    return NULL;
 }
 
-static void Gem_drop(opt_ref_Gem g) {
-    if (g.has_value) _gem_pool_mask &= ~((uint8_t)1 << g._pool_idx);
+static void Gem_drop(Gem *self) {
+    if (self) _gem_pool_mask &= ~((uint8_t)1 << (self - _gem_pool));
 }
 
 Result_i32_TscError _tsc_main(void) {
-    opt_ref_Gem _pool_0 = Gem_alloc();
-    if (!_pool_0.has_value) {
+    Gem *_pool_0 = Gem_alloc();
+    if (_pool_0 == NULL) {
         return (Result_i32_TscError){.ok = false, .error = (TscError){ .message = STR_LIT("pool exhausted: Gem") }};
     }
-    *_pool_0.value = Gem_new(42);
-    opt_ref_Gem g = _pool_0;
-    return (Result_i32_TscError){.ok = true, .value = g.value->value};
+    *_pool_0 = Gem_new(42);
+    Gem *g = _pool_0;
+    return (Result_i32_TscError){.ok = true, .value = g->value};
     Gem_drop(g);
 }
 

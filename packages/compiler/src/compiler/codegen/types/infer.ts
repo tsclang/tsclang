@@ -308,7 +308,8 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
           if (result) return result.monoName;
         }
         const poolCls = ctx.classes.get(node.name);
-        if (poolCls?._isPool) return `opt_ref_${node.name}`;
+        // #399 stage 1: pool ref is a plain P* — same shape as @heap
+        if (poolCls?._isPool) return `${node.name} *`;
         if (poolCls?._isHeap) return `${node.name} *`;
         return node.name;
       }
@@ -559,6 +560,10 @@ export function _inferCall(ctx: CodeGenContext, node: Call): string {
       let lookupType = objType2;
       if (lookupType?.startsWith('opt_ref_')) {
         const inner = lookupType.slice(8);
+        if (ctx.classes.get(inner)?._isPool) lookupType = inner;
+      } else if (lookupType?.endsWith(' *')) {
+        // #399 stage 1: pool refs are P* — methods live on the class
+        const inner = lookupType.slice(0, -2);
         if (ctx.classes.get(inner)?._isPool) lookupType = inner;
       }
       const cls2 = ctx.classes.get(lookupType);
