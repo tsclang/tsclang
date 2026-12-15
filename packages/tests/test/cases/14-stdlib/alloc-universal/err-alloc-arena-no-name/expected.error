@@ -1,2 +1,2 @@
-@alloc(strategy: "arena") requires name: "…" (stage 3; the arena stdlib is not implemented yet)
+@alloc(strategy: "arena") requires name: "…"; use @alloc(strategy: "arena", name: "frame")
 error[E412]

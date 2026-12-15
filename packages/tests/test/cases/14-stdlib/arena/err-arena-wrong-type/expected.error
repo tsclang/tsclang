@@ -1,0 +1,2 @@
+@arena("nope") must name an Arena binding — "nope" is int32_t, not Arena; use 'const nope = Arena.new(N)'
+error[E412]

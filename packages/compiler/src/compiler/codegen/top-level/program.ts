@@ -520,7 +520,7 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
     // escalates to E420. Dotted names ('@a.b') are always unknown: every
     // built-in is flat, and 'decorator function' names cannot contain a dot.
     {
-      const BUILTIN_DECORATORS = new Set(['static', 'readonly', 'platform', 'struct', 'pool', 'heap', 'packed', 'align', 'isr', 'stack']);
+      const BUILTIN_DECORATORS = new Set(['static', 'readonly', 'platform', 'struct', 'pool', 'heap', 'arena', 'alloc', 'packed', 'align', 'isr', 'stack']);
       const checkDecs = (decs: Decorator[] | undefined, host: unknown) => {
         for (const d of decs ?? []) {
           if (BUILTIN_DECORATORS.has(d.name) || ctx._decoratorFns.has(d.name)) continue;
@@ -744,7 +744,7 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
         // declared LATER in the source (mutual recursion) before Phase A
         // registers them. Keyed by source name and cname alike.
         if (!(n.typeParams as unknown[])?.length) {
-          const info = { cname: prefix + n.name, isHeap: ctx._isHeapAlloc(n.decorators) };
+          const info = { cname: prefix + n.name, isHeap: ctx._isPtrAlloc(n.decorators) };
           ctx._userClassPre.set(n.name, info);
           ctx._userClassPre.set(prefix + n.name, info);
         }

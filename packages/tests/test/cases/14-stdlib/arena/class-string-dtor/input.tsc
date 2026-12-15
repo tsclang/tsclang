@@ -1,0 +1,17 @@
+// #399 stage 3 §5: arena death = destructor ALWAYS, block NEVER — the owned
+// string is released by Named_free at scope exit (live strings back to 0),
+// while the block itself stays with the arena (used() does not rewind).
+@arena("buf")
+class Named { name: string; constructor(n: string) { this.name = n; } }
+
+function make(buf: Mut<Arena>): void {
+    const n = new Named("hel" + "lo");
+    console.log(n.name);
+}
+
+function main(): void {
+    let buf = Arena.new(1024);
+    make(buf);
+    native "(void)printf(\"strings=%u\n\", (unsigned)tsc_debug_live_strings());";
+    console.log(buf.used() > 0);
+}

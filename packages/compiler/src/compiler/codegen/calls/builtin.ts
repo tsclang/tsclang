@@ -153,6 +153,20 @@ export function _dispatchBuiltin(ctx: CodeGenContext, node: Call, lines: string[
         }
         if (callee.prop === 'used') return `tsc_arena_used(&${objC})`;
       }
+      // #399 stage 3: Mut<Arena>/Ref<Arena> receivers are already pointers
+      // (Mut → "Arena *", Ref → "const Arena *") — no address-of. reset()
+      // mutates, so the const Ref spelling is E412.
+      if (arenaSym?.ctype === 'Arena *' || arenaSym?.ctype === 'const Arena *') {
+        const objC = callee.object.name;
+        if (callee.prop === 'reset') {
+          if (arenaSym.ctype === 'const Arena *') {
+            throw ctx.errorCode('E412', node, { detail: `'${objC}' is a Ref<Arena> parameter — reset() mutates; pass it as 'Mut<Arena>'` });
+          }
+          ctx._lastSuppressConst = true;
+          return `tsc_arena_reset(${objC})`;
+        }
+        if (callee.prop === 'used') return `tsc_arena_used(${objC})`;
+      }
     }
 
     // Date instance method calls: d.getFullYear(), d.setMonth(2), etc.

@@ -1,0 +1,2 @@
+@arena and @pool are mutually exclusive; use one allocation strategy
+error[E412]

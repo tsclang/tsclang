@@ -221,7 +221,7 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
       // zero/field-default literal over the registered mono layout.
       const tmpl = ctx._genericClasses.get(name) as ClassDecl;
       const hasCtor = (tmpl.members ?? []).some((m) => m.kind === 'Method' && m.name === 'constructor');
-      const isHeapTmpl = ctx._isHeapAlloc(tmpl.decorators);
+      const isHeapTmpl = ctx._isPtrAlloc(tmpl.decorators);
       if (!hasCtor && !isHeapTmpl) {
         if ((node.args?.length ?? 0) > 0) {
           throw ctx.errorCode('E415', node, { detail: `TypeError: class '${name}' has no constructor: 'new ${name}<...>(...)' with arguments has nowhere to go — declare a constructor (Expected 0 arguments, but got ${node.args!.length})` });
@@ -242,6 +242,46 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
     const cls = ctx.classes.get(name);
     if (cls) {
       const cname = cls._cname ?? name;
+      // #399 stage 3: arena class — bump-allocate from the NAMED Arena
+      // binding (design §3.2/§4). The name resolves lexically at the
+      // new-site: an `Arena.new(N)` local/global (by value → &) or a
+      // Mut<Arena> parameter (already Arena*). A by-value Arena parameter
+      // would bump a cursor COPY — E412. OOM aborts in the runtime
+      // (panic[E403]), so unlike @pool this never needs try/catch.
+      if (cls._isArena) {
+        const arenaName = cls._arenaName!;
+        const sym = ctx.lookup(arenaName);
+        if (!sym) {
+          throw ctx.errorCode('E412', node, { detail: `@arena("${arenaName}") names no binding in this scope — declare 'const ${arenaName} = Arena.new(N)' or pass it as a 'Mut<Arena>' parameter before "new ${name}()"` });
+        }
+        let arenaPtr: string;
+        if (sym.ctype === 'Arena') {
+          if (sym._isFnParam) {
+            throw ctx.errorCode('E412', node, { detail: `"${arenaName}" is a by-value Arena parameter — allocations must go through the caller's arena; pass it as 'Mut<Arena>'` });
+          }
+          arenaPtr = `&${arenaName}`;
+        } else if (sym.ctype === 'Arena *') {
+          arenaPtr = arenaName;
+        } else if (sym.ctype === 'const Arena *') {
+          throw ctx.errorCode('E412', node, { detail: `"${arenaName}" is a Ref<Arena> — allocations mutate the cursor; pass it as 'Mut<Arena>'` });
+        } else {
+          throw ctx.errorCode('E412', node, { detail: `@arena("${arenaName}") must name an Arena binding — "${arenaName}" is ${sym.ctype}, not Arena; use 'const ${arenaName} = Arena.new(N)'` });
+        }
+        ctx._lastSuppressConst = true;
+        const tmpName = `_arenaobj_${ctx.tempCount++}`;
+        lines.push(`${cname} *${tmpName} = (${cname} *)tsc_arena_alloc(${arenaPtr}, sizeof(${cname}));`);
+        const hasCtor = cls.methods?.some((m) => m.name === 'constructor');
+        if (hasCtor) {
+          // argsC (argsToC) already evaluated each argument ONCE, hoisting
+          // fresh heap strings into _arg_N temps released after the
+          // statement — the ctor retains the borrow, so re-mapping node.args
+          // here would double-evaluate the expression and leak one ref.
+          lines.push(`*${tmpName} = ${cname}_new(${argsC});`);
+        } else {
+          lines.push(`*${tmpName} = (${cname})${classInitLiteral(ctx, cls, lines, depth)};`);
+        }
+        return tmpName;
+      }
       // Heap class: new HeapClass() → malloc + constructor (auto-free on scope exit)
       if (cls._isHeap) {
         ctx._lastSuppressConst = true;
@@ -250,8 +290,11 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
         lines.push(`${cname} *${tmpName} = (${cname} *)tsc_malloc(sizeof(${cname}));`);
         const hasCtor = cls.methods?.some((m) => m.name === 'constructor');
         if (hasCtor) {
-          const ctorArgs = node.args.map((a: Argument) => ctx.exprToC(a.expr ?? a, lines, depth)).join(', ');
-          lines.push(`*${tmpName} = ${cname}_new(${ctorArgs});`);
+          // Same single-evaluation contract as the stack ctor call above:
+          // reuse argsC — re-mapping node.args double-evaluates runtime
+          // string args (one ref leaks: the ctor retains the inline copy,
+          // only the hoisted _arg_N temp is ever released).
+          lines.push(`*${tmpName} = ${cname}_new(${argsC});`);
         } else {
           lines.push(`*${tmpName} = (${cname})${classInitLiteral(ctx, cls, lines, depth)};`);
         }
@@ -268,6 +311,11 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
           throw ctx.errorCode('E415', node, { detail: `pool allocation via "new ${name}()" may fail; wrap in try/catch or declare function as "throws Error"` });
         }
         lines.push(`if (${tmpName} == NULL) {`);
+        // The _arg_N temps were hoisted BEFORE the alloc (argsToC); their
+        // post-statement releases would land after the jump below and never
+        // run on this path — release them here instead. The normal flush
+        // still serves the success path; each copy runs exactly once.
+        for (const _cu of ctx._postStmtCleanups ?? []) lines.push(`    ${_cu}`);
         const errC = `(TscError){ .message = STR_LIT("pool exhausted: ${name}") }`;
         if (ctx._usesGotoCleanup) {
           lines.push(`    _result = (${ctx._throwsCtx!.resultType}){.ok = false, .error = ${errC}};`);
@@ -288,7 +336,7 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
         // new is a fresh instance, never the previous owner's bytes).
         const hasCtor = cls.methods?.some((m) => m.name === 'constructor');
         if (hasCtor) {
-          const argsC = node.args.map((a: Argument) => ctx.exprToC(a.expr ?? a, lines, depth)).join(', ');
+          // Same single-evaluation contract as heap/stack — reuse argsC.
           lines.push(`*${tmpName} = ${cname}_new(${argsC});`);
         } else {
           lines.push(`*${tmpName} = (${cname})${classInitLiteral(ctx, cls, lines, depth)};`);

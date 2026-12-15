@@ -1,0 +1,18 @@
+// #399 stage 3 §5: a POD arena class has no owned fields, so its _free does
+// not exist and the scope exit emits NOTHING for it — zero-instruction
+// death. The block stays with the arena (only reset() reclaims it), which
+// used() > 0 asserts from the caller side.
+@arena("buf")
+class Point { x: i32; }
+
+function pod(buf: Mut<Arena>): void {
+    const p = new Point();
+    p.x = 7;
+    console.log(p.x);
+}
+
+function main(): void {
+    let buf = Arena.new(256);
+    pod(buf);
+    console.log(buf.used() > 0);
+}

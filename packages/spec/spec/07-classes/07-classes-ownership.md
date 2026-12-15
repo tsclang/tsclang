@@ -470,6 +470,7 @@ const { name, email } = user;
 | `@struct` | `new Point()` + присваивание полей | `Point p = {0}` | Стек/inline | Запрещён | copy | no-op |
 | `@pool(N)` | `new Gem(42)` | alloc from pool + constructor (fresh slot: zero-arg ctor тоже вызывается, ctor-less `new` пишет zero/field-default литерал — повторно занятый слот начинается с чистого состояния) | BSS static pool | `Gem *` (NULL = нет слота) | pointer copy + `a = NULL` | `drop()` или auto-drop |
 | `@heap` | `new Node(42)` | `malloc + constructor` | Heap | `Node*` (NULL) | pointer copy + `a = NULL` | auto-free при scope exit |
+| `@arena(name)` | `new Particle(1)` | `tsc_arena_alloc(&name, …)` + constructor | Арена `name` (`Arena.new(N)`) | `Particle*` (NULL) | pointer copy + `a = NULL` | деструктор при scope exit (`X_free`), блок — никогда (память возвращается только `name.reset()`) |
 
 #### Принципы
 
@@ -689,6 +690,69 @@ child.next = root;
 
 ---
 
+## `@arena(name)` — арена (#399 stage 3)
+
+`@arena(name)` (#399 ст. 3, дизайн-док §3.2/§4/§5) размещает объекты класса в **именованной арене**: `new X()` двигает курсор арены `name` на `sizeof(X)` и инициализирует блок. Отдельный `free` блока невозможен by design — память возвращается целиком `name.reset()`.
+
+**Смерть = деструктор всегда, блок никогда** (§5): в каждой точке смерти (scope exit, `drop()`, drop-on-overwrite) арена-слот вызывает `X_free(ptr)` — release owned-полей (string, nullable-владельцы, массивы), но НЕ `tsc_free`/pool-free блока. Класс без owned-полей (POD) не получает `X_free` вовсе — точка смерти эмитит **ноль инструкций**: `{0}`-литерал, выход из scope, ничего.
+
+### Синтаксис
+
+```typescript
+@arena("frame")
+class Particle { x: i32; constructor(v: i32) { this.x = v; } }
+
+let frame = Arena.new(4096);
+const p = new Particle(1);       // bump из frame
+// scope exit: Particle_free(p) — если бы были owned-поля; блока не касается
+frame.reset();                   // вся память фрейма — назад
+```
+
+### C-вывод
+
+```c
+// класс переиспользует heap-представление: X* ctype, доступ p->f, move/E002
+Particle *_arenaobj_0 = (Particle *)tsc_arena_alloc(&frame, sizeof(Particle));
+*_arenaobj_0 = Particle_new(1);
+Particle *p = _arenaobj_0;
+// scope exit (класс с owned-полями):
+if (p != NULL) { Particle_free(p); }   // только деструктор, без tsc_free
+```
+
+### Разрешение имени на new-сайте
+
+Имя из `@arena(name)` резолвится лексически (`ctx.lookup`) в каждом `new X()`:
+
+| Байндинг | C-форма | Правило |
+|---|---|---|
+| `let/const frame = Arena.new(N)` (локаль/глобаль) | `&frame` | bump по значению-курсору |
+| параметр `Mut<Arena>` (`Arena *`) | `frame` | уже указатель |
+| параметр `Ref<Arena>` (`const Arena *`) | — | `E412`: аллокация мутирует курсор |
+| by-value параметр `Arena` | — | `E412`: bump копии курсора развёл бы аллокации |
+| нет байндинга / не-Arena тип | — | `E412` |
+
+Тексты (`E412`): `@arena("nope") names no binding in this scope — declare 'const nope = Arena.new(N)' or pass it as a 'Mut<Arena>' parameter before "new X()"` · `"frame" is a by-value Arena parameter — allocations must go through the caller's arena; pass it as 'Mut<Arena>'` · `"frame" is a Ref<Arena> — allocations mutate the cursor; pass it as 'Mut<Arena>'` · `@arena("nope") must name an Arena binding — "nope" is int32_t, not Arena; use 'const nope = Arena.new(N)'`.
+
+OOM арены — `panic[E403]` в runtime (fail-fast, как все runtime-аллокации): `new X()` арены — **не** throws-путь, try/catch не нужен (в отличие от `@pool`).
+
+### Move / drop / точки смерти
+
+Представление переиспользывает heap-механику (`_isHeap`): pointer copy + `a = NULL`, use-after-move → `E002`, `drop()` и drop-on-overwrite работают. Матрица точек смерти (§5.2) — early `drop()`, auto-drop, drop-on-overwrite, E002-after-drop — арена-колонка идентична heap, кроме смерти: `X_free` без освобождения блока (POD — пусто). Значение `Arena` и `reset()/used()` — см. [14-stdlib.md](../14-stdlib/14-stdlib.md) «Arena».
+
+### Каскады
+
+- Nullable-поле арена-класса: `if (self->f != NULL) { X_free(self->f); }` — деструктор without tsc_free (POD-поле — строки нет вовсе).
+- Массив `Array<@arena X>`: free-макрос элемента — `X_free(elem)` для owned, POD-элемент — пустое тело цикла.
+
+### Ограничения (`E412`)
+
+- Ось аллокации одна: `@arena` + `@heap` / `@pool` / `@struct` → `mutually exclusive`
+- Наследование запрещено: `@arena class cannot have inheritance (no @arena + extends)`
+- Имя обязательно: `@arena requires a name; use @arena("frame") — the name of an 'Arena.new(N)' binding`
+- `reset()` мутирует: by-value `Arena`-параметр и `Ref<Arena>` → `E412` (см. 14-stdlib)
+
+---
+
 ## `@alloc(strategy, size?, name?)` — универсальная форма аллокации
 
 `@alloc` (#399 ст. 2, дизайн-док §3.2) — универсальная запись выбора стратегии: strategy — параметр с закрытым множеством значений. Десугарится в сахарные декораторы, C-вывод идентичен:
@@ -696,11 +760,11 @@ child.next = root;
 ```typescript
 @alloc(strategy: "heap")              // ≡ @heap
 @alloc(strategy: "pool", size: 4)     // ≡ @pool(4)
-@alloc(strategy: "arena", name: "f")  // stage 3 — arena stdlib ещё не реализован
+@alloc(strategy: "arena", name: "f")  // ≡ @arena("f")  — stage 3
 ```
 
 - Аргументы — **только именованные** (`strategy:` / `size:` / `name:`); позиционная форма — `E412`
-- Валидация (`E412`): strategy — закрытое множество (`heap` | `pool` | `arena`); `size` только с `pool` (и для него обязателен); `name` только с `arena`; `arena` без `name` — ошибка; `arena` с `name` — stage 3 not-implemented
+- Валидация (`E412`): strategy — закрытое множество (`heap` | `pool` | `arena`); `size` только с `pool` (и для него обязателен); `name` только с `arena` и для него обязателен — `@alloc(strategy: "arena") requires name: "…"; use @alloc(strategy: "arena", name: "frame")`
 - Ось аллокации одна: `@alloc` не комбинируется с `@heap`/`@pool`/`@struct` (`E412`)
 - Гейт платформ наследуется от десугара: `strategy: "heap"` на `allocator: "static"` → `E301`
 - Сахара остаются валидными навсегда (zero breaking)

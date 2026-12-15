@@ -159,7 +159,7 @@ function shift(p: Vec2, dx: i32): Vec2 { ... }  // pass by pointer (Mut<Vec2>)
 
 **Что:** Heap-аллокация через `malloc`/`free`. Класс становится pointer type.
 
-**Применяется к:** `class`. Несовместимо с `@struct`, `@pool`. Запрещён при `allocator: "static"`.
+**Применяется к:** `class`. Несовместимо с `@struct`, `@pool`, `@arena`. Запрещён при `allocator: "static"`.
 
 ```typescript
 @heap class Node { value: i32; next: Node | null; constructor(v: i32) { ... } }
@@ -185,7 +185,7 @@ let n = new Node(42);                     // → Node n = Node_new(42); (сте�
 
 **Что:** Статический пул на N экземпляров в BSS. `new` берёт слот, auto-drop при выходе из scope.
 
-**Применяется к:** `class` (N ≤ 64). Несовместимо с `@heap`, `@struct`. Работает на всех платформах.
+**Применяется к:** `class` (N ≤ 64). Несовместимо с `@heap`, `@struct`, `@arena`. Работает на всех платформах.
 
 ```typescript
 @pool(4) class Gem { value: i32; constructor(v: i32) { this.value = v; } }
@@ -281,6 +281,10 @@ class Node { value: i32; constructor(v: i32) { this.value = v; } }
 @alloc(strategy: "pool", size: 4)
 class Gem { value: i32; }
 // ≡ @pool(4) class Gem { … }
+
+@alloc(strategy: "arena", name: "frame")
+class Particle { x: i32; }
+// ≡ @arena("frame") class Particle { … }   — stage 3
 ```
 
 Named-args обязательны (позиционная форма — E412). Валидация (`E412`):
@@ -292,14 +296,48 @@ Named-args обязательны (позиционная форма — E412). 
 | `size` — только с `"pool"` | `@alloc(strategy: "heap") does not take size` |
 | `size` обязателен с `"pool"` | `@alloc(strategy: "pool") requires a numeric size` |
 | `name` — только с `"arena"` | `… does not take name (only strategy "arena" does)` |
-| `"arena"` требует `name` и приходит в stage 3 | `arrives in stage 3 — the arena stdlib is not implemented yet` |
+| `"arena"` требует `name` | `@alloc(strategy: "arena") requires name: "…"; use @alloc(strategy: "arena", name: "frame")` |
 | `@alloc` + `@heap`/`@pool`/`@struct` | `do not combine it with @heap/@pool/@struct` |
 
-**Без `@alloc`** — сахарная форма (`@heap`, `@pool(N)`) — эквивалентна и остаётся валидной навсегда (zero breaking).
+**Без `@alloc`** — сахарная форма (`@heap`, `@pool(N)`, `@arena(name)`) — эквивалентна и остаётся валидной навсегда (zero breaking).
 
 > `@alloc` — явная запись выбора стратегии для доменных моделей, где читаемость важнее краткости; C-вывод идентичен сахару.
 
 См. [07-classes-ownership.md](../07-classes/07-classes-ownership.md#allocstrategy-size-name--универсальная-форма-аллокации).
+
+---
+
+### 12. `@arena(name)` *(#399 stage 3)*
+
+**Что:** Классы в именованной арене: `new X()` двигает курсор арены `name`. Смерть = деструктор всегда (`X_free` без `tsc_free`), блок никогда — память возвращается только `name.reset()`.
+
+**Применяется к:** `class`. Несовместимо с `@heap`, `@pool`, `@struct`, `extends`. Работает на всех платформах.
+
+```typescript
+@arena("frame")
+class Particle { x: i32; constructor(v: i32) { this.x = v; } }
+
+let frame = Arena.new(4096);
+const p = new Particle(1);   // → tsc_arena_alloc(&frame, sizeof(Particle))
+```
+
+Валидация (`E412`):
+
+| Правило | Ошибка |
+|---|---|
+| имя обязательно | `@arena requires a name; use @arena("frame") — the name of an 'Arena.new(N)' binding` |
+| `@arena` + `@heap`/`@pool`/`@struct` | `@arena and @heap are mutually exclusive; use one allocation strategy` |
+| `@arena` + `extends` | `@arena class cannot have inheritance (no @arena + extends)` |
+| имя не байндит Arena в scope `new` | `@arena("nope") names no binding in this scope — declare 'const nope = Arena.new(N)' or pass it as a 'Mut<Arena>' parameter …` |
+| by-value `Arena`-параметр / `Ref<Arena>` | `… pass it as 'Mut<Arena>'` |
+
+**Без `@arena`** — value type на стеке (как обычный `class`).
+
+> Арена — профиль «много короткоживущих объектов, смерть пачкой»: игровые фреймы, парсеры.
+> POD-класс (без owned-полей) на арене имеет нулевую цену смерти — ни одной инструкции.
+> Значение `Arena` и `reset()/used()` — см. [14-stdlib.md](../14-stdlib/14-stdlib.md).
+
+См. [07-classes-ownership.md](../07-classes/07-classes-ownership.md#arena-name--арена-399-stage-3).
 
 ---
 
@@ -317,4 +355,5 @@ Named-args обязательны (позиционная форма — E412). 
 | 8 | `@pool(N)` | class | все | static pool, pointer type `T *` |
 | 9 | `@isr` | function | embedded | ISR handler |
 | 10 | `@stack` | function | все | BSS stack arrays + macros |
-| 11 | `@alloc(strategy, size?, name?)` | class | по strategy | universal allocation axis (десугар в `@heap`/`@pool`) |
+| 11 | `@alloc(strategy, size?, name?)` | class | по strategy | universal allocation axis (десугар в `@heap`/`@pool`/`@arena`) |
+| 12 | `@arena(name)` | class | все | bump-аллокация из арены, деструктор-без-free |

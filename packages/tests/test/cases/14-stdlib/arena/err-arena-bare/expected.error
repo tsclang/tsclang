@@ -1,0 +1,2 @@
+@arena requires a name; use @arena("frame") — the name of an 'Arena.new(N)' binding
+error[E412]

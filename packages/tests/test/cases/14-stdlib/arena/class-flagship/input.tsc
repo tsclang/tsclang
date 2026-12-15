@@ -1,0 +1,28 @@
+// #399 stage 3 flagship (design §6): a bump arena drives a game-style loop —
+// objects die by Arena.reset(), not per-object free. The class decorator
+// names the arena binding lexically; a Mut<Arena> parameter lets a helper
+// allocate from the caller's arena (the param carries the same name).
+@arena("frame")
+class Particle { x: i32; y: i32; }
+
+function bumpTen(frame: Mut<Arena>): i32 {
+    const p = new Particle();
+    p.x = 10;
+    return p.x;
+}
+
+function main(): void {
+    let frame = Arena.new(4096);
+    let total: i32 = 0;
+    let i: i32 = 0;
+    while (i < 3) {
+        const q = new Particle();
+        q.x = i + 1;
+        total += q.x;
+        total += bumpTen(frame);
+        frame.reset();
+        i += 1;
+    }
+    console.log(total);
+    console.log(frame.used());
+}

@@ -1,0 +1,2 @@
+@arena class cannot have inheritance (no @arena + extends)
+error[E412]

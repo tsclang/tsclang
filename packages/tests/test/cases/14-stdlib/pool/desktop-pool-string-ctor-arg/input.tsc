@@ -1,0 +1,18 @@
+// #399 stage 3 §5: same single-evaluation contract as @heap — a fresh
+// runtime string ctor arg is hoisted into an _arg_N temp (released after
+// the statement), Gem_new retains the borrow, Gem_free releases the field.
+// The pool failure arm additionally releases the temp before its jump.
+@pool(4) class Gem {
+    name: string;
+    constructor(n: string) { this.name = n; }
+}
+
+function make(): void throws Error {
+    const g = new Gem("ge" + "m");
+    console.log(g.name);
+}
+
+function main(): void {
+    try { make(); } catch (e: Error) { console.log("pool full"); }
+    native "(void)printf(\"strings=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

@@ -1,2 +1,0 @@
-@alloc(strategy: "arena") arrives in stage 3 — the arena stdlib is not implemented yet
-error[E412]

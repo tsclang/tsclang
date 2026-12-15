@@ -1,0 +1,2 @@
+@arena("nope") names no binding in this scope — declare 'const nope = Arena.new(N)' or pass it as a 'Mut<Arena>' parameter before "new Particle()"
+error[E412]

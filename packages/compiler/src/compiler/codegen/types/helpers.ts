@@ -434,11 +434,20 @@ export function _ensureArrayFreeMacro(ctx: CodeGenContext, elemIdent: string, ar
         // the element class may be on _classFreeStack right now, its _free
         // name deterministic and guaranteed (the array field is itself a
         // resource).
+        // #399 stage 3 §5: an @arena element's block belongs to the bump
+        // arena — X_free only, never tsc_free; a POD arena element has no
+        // destructor, so the element loop body vanishes entirely.
         const base = et.slice(0, -2);
-        const efree = ctx.classes.get(base)?._classFreeFn ?? (ctx._classFreeStack.includes(base) ? `${base}_free` : null);
+        const baseCls = ctx.classes.get(base);
+        const efree = baseCls?._classFreeFn ?? (ctx._classFreeStack.includes(base) ? `${base}_free` : null);
         if (efree) _fwdDeclFreeIfPending(ctx, base, efree);
-        const drop = efree ? `${efree}(_a_->data[_i_]); tsc_free(_a_->data[_i_])` : `tsc_free(_a_->data[_i_])`;
-        ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) { if (_a_->data[_i_]) { ${drop}; } } if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
+        if (baseCls?._isArena) {
+            const elemRel = efree ? `if (_a_->data[_i_]) { ${efree}(_a_->data[_i_]); } ` : '';
+            ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) { ${elemRel}} if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
+        } else {
+            const drop = efree ? `${efree}(_a_->data[_i_]); tsc_free(_a_->data[_i_])` : `tsc_free(_a_->data[_i_])`;
+            ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) { if (_a_->data[_i_]) { ${drop}; } } if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
+        }
     } else if (et.startsWith('Array_')) {
         // #394: an array-of-arrays owns every inner array — release each
         // through the inner element free helper before the outer store

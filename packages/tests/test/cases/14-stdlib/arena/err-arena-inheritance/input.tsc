@@ -1,0 +1,4 @@
+// #399 stage 3: pointer strategies never mix with inheritance (as @heap) —
+// Error is the only legal base, so it is the case that reaches the check.
+@arena("frame")
+class Oops extends Error { y: i32; }

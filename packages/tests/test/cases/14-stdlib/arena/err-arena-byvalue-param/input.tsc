@@ -1,0 +1,14 @@
+// #399 stage 3: allocating through a by-value Arena parameter would bump a
+// cursor COPY — the caller's arena never advances. Mut<Arena> only.
+@arena("frame")
+class Particle { x: i32; }
+
+function alloc(frame: Arena): void {
+    const p = new Particle();
+    p.x = 1;
+}
+
+function main(): void {
+    const frame = Arena.new(64);
+    alloc(frame);
+}

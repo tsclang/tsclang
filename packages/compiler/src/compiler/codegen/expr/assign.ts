@@ -166,7 +166,10 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
         }
         if (cls?._isHeap && leftSym?._isHeap) {
           const I = ' '.repeat(ctx.indent * depth);
-          lines.push(`${I}if (${node.left.name} != NULL) { ${ctx._heapDeathDrop(inner, node.left.name)}; }`);
+          // #399 stage 3 §5: @arena old value — destructor only; a POD arena
+          // class emits nothing (the slot still nulls).
+          const _drop = ctx._heapDeathDrop(inner, node.left.name);
+          if (_drop) lines.push(`${I}if (${node.left.name} != NULL) { ${_drop}; }`);
           return `${node.left.name} = NULL`;
         }
       }
@@ -309,7 +312,10 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
             ctx._ensurePoolDrop(rightCtype.slice(0, -2));
             lines.push(`${I}${dstCls._poolDropFn}(${node.left.name});`);
           } else if (dstCls?._isHeap && leftSym._isHeap) {
-            lines.push(`${I}if (${node.left.name} != NULL) { ${ctx._heapDeathDrop(rightCtype.slice(0, -2), node.left.name)}; }`);
+            // #399 stage 3 §5: @arena destination — destructor only (null =
+            // POD arena, nothing to emit).
+            const _drop = ctx._heapDeathDrop(rightCtype.slice(0, -2), node.left.name);
+            if (_drop) lines.push(`${I}if (${node.left.name} != NULL) { ${_drop}; }`);
           }
         }
         rightSym._moved = true;
@@ -864,7 +870,10 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
       const owCtype = owSym?.ctype ?? '';
       if (owSym?._isHeap && owCtype.endsWith(' *')) {
         const I = ' '.repeat(ctx.indent * depth);
-        lines.push(`${I}if (${node.left.name} != NULL) { ${ctx._heapDeathDrop(owCtype.slice(0, -2), node.left.name)}; }`);
+        // #399 stage 3 §5: @arena owner reassign — destructor only; a POD
+        // arena class emits nothing (block stays with the arena).
+        const _drop = ctx._heapDeathDrop(owCtype.slice(0, -2), node.left.name);
+        if (_drop) lines.push(`${I}if (${node.left.name} != NULL) { ${_drop}; }`);
       }
     }
 

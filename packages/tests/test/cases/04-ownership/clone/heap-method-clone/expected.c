@@ -21,7 +21,7 @@ int main(void) {
     TSC_INIT();
     String _arg_0 = tsc_string_concat(STR_LIT("bo"), STR_LIT("lt"));
     Point *_heap_1 = (Point *)tsc_malloc(sizeof(Point));
-    *_heap_1 = Point_new(1, tsc_string_concat(STR_LIT("bo"), STR_LIT("lt")));
+    *_heap_1 = Point_new(1, _arg_0);
     Point *a = _heap_1;
     tsc_string_release(_arg_0);
     Point *b = Point_clone(a);

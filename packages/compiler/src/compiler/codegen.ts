@@ -218,6 +218,13 @@ export interface ClassMeta {
   _isHeap?: boolean;
   _heapClassName?: string;
 
+  // #399 stage 3: arena metadata. An arena class REUSES the heap
+  // representation (_isHeap stays true: X* ctype, p->f access, move/E002),
+  // branching only at the new-site (tsc_arena_alloc bump) and at death
+  // (X_free without tsc_free; a POD class drops to zero instructions).
+  _isArena?: boolean;
+  _arenaName?: string;
+
   // Free/cleanup metadata
   _classFreeEmitted?: boolean;
   _stringFields?: string[];
@@ -1700,6 +1707,19 @@ class Context {
     return !!alloc && this._allocStrategy(alloc) === 'heap';
   }
 
+  /** #399 stage 3: True when the class allocates as a POINTER — @heap or
+   * @arena (sugar or @alloc spelling alike). Arena classes share the heap
+   * representation, so the pre-registration scan and the generic-template
+   * path must treat them identically. */
+  _isPtrAlloc(decorators?: { name: string; args?: Expression[] | null }[]): boolean {
+    if (!decorators) return false;
+    if (decorators.some((d) => d.name === 'heap' || d.name === 'arena')) return true;
+    const alloc = decorators.find((d) => d.name === 'alloc');
+    if (!alloc) return false;
+    const s = this._allocStrategy(alloc);
+    return s === 'heap' || s === 'arena';
+  }
+
   /** "a->next->next" → "a->next != NULL && a->next->next != NULL" */
   _heapFieldGuard(path: string): string {
     const parts = path.split('->');
@@ -1825,7 +1845,8 @@ class Context {
     // Drop-on-overwrite: the old field value owned here dies before replace.
     const existing = this._findHeapFieldEntry(info.path);
     if (existing && !existing.entryMoved) {
-      lines.push(`${I}if (${this._heapFieldGuard(info.path)}) { ${this._heapDeathDrop(existing.className, info.path)}; }`);
+      const _drop = this._heapDeathDrop(existing.className, info.path);
+      if (_drop) lines.push(`${I}if (${this._heapFieldGuard(info.path)}) { ${_drop}; }`);
     }
     this._removeHeapFieldEntries(info.path);
     if (register) {
@@ -1971,7 +1992,8 @@ class Context {
           if (v.ownerSym._moved || v.entryMoved) continue;
           const cls = this.classes.get(className);
           if (cls?._isHeap) {
-            lines.push(`${I}if (${this._heapFieldGuard(name)}) { ${this._heapDeathDrop(className, name)}; }`);
+            const _drop = this._heapDeathDrop(className, name);
+            if (_drop) lines.push(`${I}if (${this._heapFieldGuard(name)}) { ${_drop}; }`);
             v.entryMoved = true;
           }
           continue;
@@ -1980,7 +2002,8 @@ class Context {
         if (sym?._moved) continue;
         const cls = this.classes.get(className);
         if (cls?._isHeap) {
-          lines.push(`${I}if (${name} != NULL) { ${this._heapDeathDrop(className, name)}; }`);
+          const _drop = this._heapDeathDrop(className, name);
+          if (_drop) lines.push(`${I}if (${name} != NULL) { ${_drop}; }`);
           if (sym) sym._moved = true;
         }
       }
@@ -2139,7 +2162,8 @@ class Context {
         if (sym?._moved) continue;
         const cls = this.classes.get(className);
         if (cls?._isHeap) {
-          lines.push(`${I}if (${name} != NULL) { ${this._heapDeathDrop(className, name)}; }`);
+          const _drop = this._heapDeathDrop(className, name);
+          if (_drop) lines.push(`${I}if (${name} != NULL) { ${_drop}; }`);
           if (sym) sym._moved = true;
         }
       }
@@ -2656,6 +2680,7 @@ class Context {
   _ensurePoolAlloc(className: string) { return topLevelFns._ensurePoolAlloc(this, className); }
   _ensurePoolDrop(className: string) { return topLevelFns._ensurePoolDrop(this, className); }
   _markHeapClass(name: string, node: ClassDecl) { return topLevelFns._markHeapClass(this, name, node); }
+  _markArenaClass(name: string) { return topLevelFns._markArenaClass(this, name); }
   _heapDeathDrop(className: string, ptrExpr: string) { return topLevelFns._heapDeathDrop(this, className, ptrExpr); }
   _classHasInheritance(cBase: string | null | undefined) { return topLevelFns._classHasInheritance(this, cBase); }
   emitVtableConstant(className: string, ifaceName: string, classNode: ClassDecl | null = null) { return topLevelFns.emitVtableConstant(this, className, ifaceName, classNode); }

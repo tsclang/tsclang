@@ -1,0 +1,2 @@
+"frame" is a by-value Arena parameter — allocations must go through the caller's arena; pass it as 'Mut<Arena>'
+error[E412]

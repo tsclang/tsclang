@@ -881,8 +881,9 @@ export function _inferMemberCall(ctx: CodeGenContext, node: Call): string | null
       if (prop.startsWith('set')) return 'void';
     }
     const objSymArena = obj.kind === 'Ident' ? ctx.lookup(obj.name) : null;
-    // #399 stage 3: Arena value methods
-    if (objSymArena?.ctype === 'Arena') {
+    // #399 stage 3: Arena value methods (by-value receiver, or a
+    // Mut<Arena>/Ref<Arena> pointer receiver)
+    if (objSymArena?.ctype === 'Arena' || objSymArena?.ctype === 'Arena *' || objSymArena?.ctype === 'const Arena *') {
       if (prop === 'used') return 'size_t';
       if (prop === 'reset') return 'void';
     }

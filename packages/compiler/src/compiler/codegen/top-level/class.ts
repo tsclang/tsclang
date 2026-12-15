@@ -44,7 +44,7 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
     const _classDecoratorFields: ClassDecField[] = [];   // extra fields to add to struct
     const _classDecoratorInits: ClassDecInit[] = [];   // statements to run after new ClassName()
     for (const d of (decorators ?? [])) {
-      if (['struct', 'pool', 'heap', 'packed', 'align'].includes(d.name)) continue;
+      if (['struct', 'pool', 'heap', 'arena', 'packed', 'align'].includes(d.name)) continue;
       const decFn = ctx._decoratorFns?.get(d.name);
       if (decFn) {
         const { fields: df, inits: di } = ctx._analyzeClassDecorator(decFn as DecoratorFn);
@@ -60,8 +60,9 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
     const allocDec = decorators?.find((d: Decorator) => d.name === 'alloc');
     let desugaredHeap: Decorator | null = null;
     let desugaredPool: Decorator | null = null;
+    let desugaredArena: Decorator | null = null;
     if (allocDec) {
-      if (decorators!.some((d) => d.name === 'heap' || d.name === 'pool' || d.name === 'struct')) {
+      if (decorators!.some((d) => d.name === 'heap' || d.name === 'pool' || d.name === 'arena' || d.name === 'struct')) {
         throw ctx.errorCode('E412', node, { detail: '@alloc is the universal allocation decorator — do not combine it with @heap/@pool/@struct' });
       }
       const named = ctx._allocNamedArgs(allocDec);
@@ -86,10 +87,10 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
         if (nameArg) throw ctx.errorCode('E412', node, { detail: '@alloc(strategy: "pool") does not take name (only strategy "arena" does)' });
         desugaredPool = { name: 'pool', args: [sizeArg] };
       } else if (strategy === 'arena') {
-        if (!nameArg || nameArg.kind !== 'Literal') {
-          throw ctx.errorCode('E412', node, { detail: '@alloc(strategy: "arena") requires name: "…" (stage 3; the arena stdlib is not implemented yet)' });
+        if (!nameArg || nameArg.kind !== 'Literal' || typeof nameArg.value !== 'string' || !nameArg.value) {
+          throw ctx.errorCode('E412', node, { detail: '@alloc(strategy: "arena") requires name: "…"; use @alloc(strategy: "arena", name: "frame")' });
         }
-        throw ctx.errorCode('E412', node, { detail: '@alloc(strategy: "arena") arrives in stage 3 — the arena stdlib is not implemented yet' });
+        desugaredArena = { name: 'arena', args: [nameArg] };
       } else {
         throw ctx.errorCode('E412', node, { detail: `unknown allocation strategy "${strategy}"; expected "heap", "pool" or "arena"` });
       }
@@ -98,6 +99,17 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
     // Process @embedded.* decorators
     const inlineDec = decorators?.find((d: Decorator) => d.name === 'struct');
     const poolDec   = desugaredPool ?? decorators?.find((d: Decorator) => d.name === 'pool');
+    // #399 stage 3: @arena("name") — the bump-allocator strategy (sugar for
+    // @alloc(strategy: "arena", name)). The name is a BINDING resolved at
+    // every new-site scope (an Arena.new local or a Mut<Arena> parameter),
+    // so only its shape is validated here.
+    const arenaDec  = desugaredArena ?? decorators?.find((d: Decorator) => d.name === 'arena');
+    if (arenaDec) {
+      const nameArg = arenaDec.args?.[0];
+      if (!nameArg || nameArg.kind !== 'Literal' || typeof nameArg.value !== 'string' || !nameArg.value) {
+        throw ctx.errorCode('E412', node, { detail: '@arena requires a name; use @arena("frame") — the name of an \'Arena.new(N)\' binding' });
+      }
+    }
     // @pool: require numeric capacity arg
     if (poolDec) {
       const poolSizeArg = poolDec.args?.[0];
@@ -122,8 +134,20 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
     if (poolDec && inlineDec) {
       throw ctx.errorCode('E412', node, { detail: '@pool and @struct are mutually exclusive; use one allocation strategy' });
     }
+    if (arenaDec && heapDec) {
+      throw ctx.errorCode('E412', node, { detail: '@arena and @heap are mutually exclusive; use one allocation strategy' });
+    }
+    if (arenaDec && poolDec) {
+      throw ctx.errorCode('E412', node, { detail: '@arena and @pool are mutually exclusive; use one allocation strategy' });
+    }
+    if (arenaDec && inlineDec) {
+      throw ctx.errorCode('E412', node, { detail: '@arena and @struct are mutually exclusive; use one allocation strategy' });
+    }
     if (heapDec && ctx._classHasInheritance(superClass)) {
       throw ctx.errorCode('E412', node, { detail: '@heap class cannot have inheritance (no @heap + extends)' });
+    }
+    if (arenaDec && ctx._classHasInheritance(superClass)) {
+      throw ctx.errorCode('E412', node, { detail: '@arena class cannot have inheritance (no @arena + extends)' });
     }
     if (inlineDec) {
       const badMethods = members.filter((m): m is Method => m.kind === 'Method' && m.name !== 'constructor' && (m.body?.body?.length ?? 0) > 0);
@@ -213,7 +237,11 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
       ...(isThrowsClass ? { _isThrowsClass: true } : {}),
       ...(_classDecoratorInits.length > 0 ? { _decoratorInits: _classDecoratorInits } : {}),
       ...(_iterableElemType ? { _iterableElemType } : {}),
-      ...(heapDec ? { _isHeap: true } : {}) };
+      // #399 stage 3: an arena class reuses the heap representation
+      // (_isHeap — X* ctype, p->f access, move/E002, auto-registration)
+      // plus the arena flags the new-site and death paths branch on.
+      ...(heapDec || arenaDec ? { _isHeap: true } : {}),
+      ...(arenaDec ? { _isArena: true, _arenaName: String((arenaDec.args?.[0] as unknown as { value: string } | undefined)?.value) } : {}) };
     ctx.classes.set(cname, _classEntry);
     // Also register under original name so local TypeRef resolution works
     if (cname !== name) ctx.classes.set(name, _classEntry);
@@ -466,6 +494,12 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
     if (heapDec) {
       ctx._markHeapClass(cname, node);
     }
+    // #399 stage 3: @arena — bump allocation from the named Arena binding.
+    // No stdlib include here: tsc_arena_alloc lives in runtime.h (unlike
+    // tsc_malloc, nothing at the class level calls into libc).
+    if (arenaDec) {
+      ctx._markArenaClass(cname);
+    }
     // Mark class as inline value type
     if (inlineDec) {
       const cls = ctx.classes.get(cname);
@@ -546,9 +580,19 @@ export function _ensurePoolDrop(ctx: CodeGenContext, className: string) {
 export function _markHeapClass(ctx: CodeGenContext, name: string, node: ClassDecl) {
     const cls = ctx.classes.get(name);
     if (cls) {
-      cls._heapClassName = name;
-      // Register for runtime malloc include
-      ctx.includes.add('#include <stdlib.h>');
+        cls._heapClassName = name;
+        // Register for runtime malloc include
+        ctx.includes.add('#include <stdlib.h>');
+    }
+}
+
+// #399 stage 3: arena twin of _markHeapClass — same forward-ref authority
+// (_heapClassName), but no malloc include: allocation goes through
+// tsc_arena_alloc (runtime.h), never libc.
+export function _markArenaClass(ctx: CodeGenContext, name: string) {
+    const cls = ctx.classes.get(name);
+    if (cls) {
+        cls._heapClassName = name;
     }
 }
 
@@ -642,9 +686,15 @@ function _nullableClassFieldInner(ctx: CodeGenContext, f: { typeAnn?: TypeAnn | 
 // the owned fields (when the class has any; empty classes skip the function),
 // tsc_free releases the block. Mirrors the Arc death shape
 // (X_free(p); tsc_arc_release(p)). Call sites keep their own NULL guards.
-export function _heapDeathDrop(ctx: CodeGenContext, className: string, ptrExpr: string): string {
+// #399 stage 3 §5: an @arena slot drops the destructor ONLY — the block
+// belongs to the bump arena and returns solely via Arena.reset(). A POD
+// arena class has no _free at all: null means "emit nothing" (zero-
+// instruction scope exit), so every call site null-guards its line.
+export function _heapDeathDrop(ctx: CodeGenContext, className: string, ptrExpr: string): string | null {
     ctx._ensureClassFree(className);
-    const freeFn = ctx.classes.get(className)?._classFreeFn;
+    const cls = ctx.classes.get(className);
+    const freeFn = cls?._classFreeFn;
+    if (cls?._isArena) return freeFn ? `${freeFn}(${ptrExpr})` : null;
     return freeFn ? `${freeFn}(${ptrExpr}); tsc_free(${ptrExpr})` : `tsc_free(${ptrExpr})`;
 }
 
@@ -671,7 +721,7 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
     const classFields: { name: string; freeFn: string }[] = [];
     // #359 item 1: nullable user-class fields (X*) own their malloc block —
     // free the pointee through its class's _free, then the block itself.
-    const nullableFields: { name: string; freeFn: string | null }[] = [];
+    const nullableFields: { name: string; freeFn: string | null; arena?: boolean }[] = [];
     // #386: owned array fields (Array_T, by value) — the payload is released
     // through the element-wise free macro (class elements cascade into their
     // _free, @heap elements into X_free+tsc_free — both ensured by
@@ -747,7 +797,9 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
                     ctx.addTop(`static void ${innerName}_free(${innerName} *);`);
                 }
                 ctx._ensureClassFree(innerName);
-                nullableFields.push({ name: fname, freeFn: inner?._classFreeFn ?? (inProgress ? `${innerName}_free` : null) });
+                // #399 stage 3: an @arena inner keeps its block (bump arena
+                // owns it) — the cascade is the destructor alone.
+                nullableFields.push({ name: fname, freeFn: inner?._classFreeFn ?? (inProgress ? `${innerName}_free` : null), arena: !!inner?._isArena });
             }
         }
     }
@@ -779,7 +831,7 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
         }
         // #359 item 1: nullable user-class fields cascade per tag too — the
         // malloc block is owned only while its variant is the active one.
-        const nullableByTag = new Map<string, { name: string; freeFn: string | null }[]>();
+        const nullableByTag = new Map<string, { name: string; freeFn: string | null; arena?: boolean }[]>();
         for (const nf of nullableFields) {
             for (const [tag, fields] of Object.entries(cls.tagVariantFields)) {
                 if (!(fields as string[]).includes(nf.name)) continue;
@@ -816,10 +868,14 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
                     ...(fields as string[]).filter((fn: string) => owned.has(fn))
                         .map((fn: string) => `tsc_string_release(self->${fn});`),
                     ...(classByTag.get(tag) ?? []).map((c) => `${c.freeFn}(&self->${c.name});`),
-                    ...(nullableByTag.get(tag) ?? []).map((n) => `if (self->${n.name} != NULL) { ${n.freeFn ? `${n.freeFn}(self->${n.name}); ` : ''}tsc_free(self->${n.name}); }`),
+                    ...(nullableByTag.get(tag) ?? []).map((n) => n.arena
+                        // #399 stage 3: @arena inner — destructor only, no
+                        // tsc_free; a POD arena inner emits nothing.
+                        ? (n.freeFn ? `if (self->${n.name} != NULL) { ${n.freeFn}(self->${n.name}); }` : '')
+                        : `if (self->${n.name} != NULL) { ${n.freeFn ? `${n.freeFn}(self->${n.name}); ` : ''}tsc_free(self->${n.name}); }`),
                     ...(arrayByTag.get(tag) ?? []).map((a) => `${a.freeMacro}(&self->${a.name});`),
                     ...(arcByTag.get(tag) ?? []).map((a) => `if (self->${a.name} != NULL) { ${a.freeFn ? `${a.freeFn}(self->${a.name}); ` : ''}tsc_arc_release(self->${a.name}); }`),
-                ],
+                ].filter((p) => p !== ''),
             }))
             .filter((v) => v.parts.length > 0);
         if (releases.length > 0) {
@@ -858,6 +914,13 @@ export function _ensureClassFree(ctx: CodeGenContext, className: string) {
         ctx.addTop(`    ${cf.freeFn}(&self->${cf.name});`);
     }
     for (const nf of nullableFields) {
+        // #399 stage 3 §5: an @arena nullable field drops the pointee's
+        // destructor only — no tsc_free (the block is the arena's). A POD
+        // arena inner has no destructor: nothing to emit at all.
+        if (nf.arena) {
+            if (nf.freeFn) ctx.addTop(`    if (self->${nf.name} != NULL) { ${nf.freeFn}(self->${nf.name}); }`);
+            continue;
+        }
         const innerDrop = nf.freeFn ? `${nf.freeFn}(self->${nf.name}); ` : '';
         ctx.addTop(`    if (self->${nf.name} != NULL) { ${innerDrop}tsc_free(self->${nf.name}); }`);
     }

@@ -1,0 +1,8 @@
+// #399 stage 3: the decorator names a binding — none exists at the new-site.
+@arena("nope")
+class Particle { x: i32; }
+
+function main(): void {
+    const p = new Particle();
+    p.x = 1;
+}

@@ -70,7 +70,8 @@ export function visitBlock(ctx: CodeGenContext, block: Block, lines: string[], d
         if (ctx.classes.get(ownerBase ?? '')?._isHeap) continue;
         const cls = ctx.classes.get(className);
         if (cls?._isHeap) {
-          lines.push(`${I}if (${ctx._heapFieldGuard(name)}) { ${ctx._heapDeathDrop(className, name)}; }`);
+          const _drop = ctx._heapDeathDrop(className, name);
+          if (_drop) lines.push(`${I}if (${ctx._heapFieldGuard(name)}) { ${_drop}; }`);
           entry.entryMoved = true;
         }
         continue;
@@ -79,7 +80,8 @@ export function visitBlock(ctx: CodeGenContext, block: Block, lines: string[], d
       if (sym?._moved) continue;
       const cls = ctx.classes.get(className);
       if (cls?._isHeap) {
-        lines.push(`${I}if (${name} != NULL) { ${ctx._heapDeathDrop(className, name)}; }`);
+        const _drop = ctx._heapDeathDrop(className, name);
+        if (_drop) lines.push(`${I}if (${name} != NULL) { ${_drop}; }`);
         if (sym) sym._moved = true;
       }
     }

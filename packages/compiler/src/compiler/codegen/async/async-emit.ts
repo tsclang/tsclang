@@ -313,8 +313,12 @@ export function _buildAsyncPoll(ctx: CodeGenContext, body: Block | null) {
         lines.push('            }');
       }
       for (const { name, cname } of (sc.heapFields ?? [])) {
+        // #399 stage 3 §5: an @arena field drops its destructor only (null =
+        // POD arena — nothing at all); the guard line vanishes with it.
+        const _drop = ctx._heapDeathDrop(cname, 'self->' + name);
+        if (!_drop) continue;
         lines.push(`            if (self->${name} != NULL) {`);
-        lines.push(`                ${ctx._heapDeathDrop(cname, 'self->' + name)};`);
+        lines.push(`                ${_drop};`);
         lines.push('            }');
       }
       lines.push('            self->_done = true;');

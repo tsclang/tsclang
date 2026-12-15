@@ -1496,7 +1496,7 @@ The message provides the specific details.
     severity: 'error',
     title: 'unknown decorator (strict)',
     message: `unknown decorator '@{name}' — ignored`,
-    help: [`built-in decorators are flat names: @static, @readonly, @platform, @struct, @pool, @heap, @packed, @align, @isr, @stack`, `define a custom one with 'decorator function', or remove the strict rule no-unknown-decorator`],
+    help: [`built-in decorators are flat names: @static, @readonly, @platform, @struct, @pool, @heap, @arena, @alloc, @packed, @align, @isr, @stack`, `define a custom one with 'decorator function', or remove the strict rule no-unknown-decorator`],
     body: `
 The strict rule \`no-unknown-decorator\` escalates warning[W015] to a hard
 error: the decorator name is neither built-in nor defined by a
@@ -2023,7 +2023,7 @@ possible; false positives are not.
     severity: 'warning',
     title: 'unknown decorator',
     message: `unknown decorator '@{name}' — ignored`,
-    help: [`built-in decorators are flat names: @static, @readonly, @platform, @struct, @pool, @heap, @packed, @align, @isr, @stack`, `define a custom one with 'decorator function'`, `enable the no-unknown-decorator strict rule to make it a hard error`],
+    help: [`built-in decorators are flat names: @static, @readonly, @platform, @struct, @pool, @heap, @arena, @alloc, @packed, @align, @isr, @stack`, `define a custom one with 'decorator function'`, `enable the no-unknown-decorator strict rule to make it a hard error`],
     body: `
 The decorator name is neither a built-in nor a 'decorator function' defined
 in this file, so it has no effect — the declaration compiles without it.

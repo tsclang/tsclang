@@ -1,0 +1,9 @@
+// #399 stage 3: reset() mutates — a Ref<Arena> (const borrow) must not.
+function bad(r: Ref<Arena>): void {
+    r.reset();
+}
+
+function main(): void {
+    const frame = Arena.new(64);
+    bad(frame);
+}

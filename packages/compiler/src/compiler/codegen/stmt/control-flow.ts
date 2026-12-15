@@ -306,9 +306,12 @@ function _emitDropStatement(ctx: CodeGenContext, dropExpr: Drop, stmt: Stmt, lin
         ctx._ensurePoolDrop(inner!);
         p(`${cls._poolDropFn}(${arg.name});`);
     } else if (cls?._isHeap) {
-        p(`if (${arg.name} != NULL) { ${ctx._heapDeathDrop(inner!, arg.name)}; }`);
+        // #399 stage 3 §5: an @arena slot drops its destructor only (a POD
+        // arena class drops nothing — null — the slot still nulls/consumes).
+        const _drop = ctx._heapDeathDrop(inner!, arg.name);
+        if (_drop) p(`if (${arg.name} != NULL) { ${_drop}; }`);
     } else {
-        throw ctx.errorCode('E416', stmt, { detail: `drop() can only be used on @heap/@pool pointers — "${arg.name}" is ${t || 'unknown'}` });
+        throw ctx.errorCode('E416', stmt, { detail: `drop() can only be used on @heap/@pool/@arena pointers — "${arg.name}" is ${t || 'unknown'}` });
     }
     // Consume: null the slot right after the drop line and mark moved —
     // the auto-drop at scope exit skips it, a re-read hits E002.

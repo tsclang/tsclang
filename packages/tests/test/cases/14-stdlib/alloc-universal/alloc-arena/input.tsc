@@ -1,0 +1,12 @@
+// #399 stage 3: @alloc(strategy: "arena", name) desugars into @arena(name) —
+// the universal spelling of the bump strategy (design §3.2).
+@alloc(strategy: "arena", name: "frame")
+class Pos { x: i32; }
+
+function main(): void {
+    const frame = Arena.new(128);
+    const p = new Pos();
+    p.x = 3;
+    console.log(p.x);
+    console.log(frame.used() > 0);
+}

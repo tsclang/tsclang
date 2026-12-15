@@ -1,0 +1,19 @@
+// #399 stage 3 §5: a fresh runtime string ("bo" + "lt") handed to a @heap
+// constructor must be evaluated ONCE — argsToC hoists it into an _arg_N temp
+// released after the statement, the ctor retains the borrow into the owned
+// field, Item_free releases the field. One concat → strings back to 0.
+@heap
+class Item {
+    name: string;
+    constructor(n: string) { this.name = n; }
+}
+
+function make(): void {
+    const it = new Item("bo" + "lt");
+    console.log(it.name);
+}
+
+function main(): void {
+    make();
+    native "(void)printf(\"strings=%u\n\", (unsigned)tsc_debug_live_strings());";
+}
