@@ -1,0 +1,2 @@
+@heap and @struct are mutually exclusive; use one allocation strategy
+error[E412]

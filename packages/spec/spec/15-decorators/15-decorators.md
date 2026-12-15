@@ -681,7 +681,7 @@ TSClang имеет набор **встроенных декораторов**, �
 1. **Всегда обрабатываются в последней фазе** — после пользовательских декораторов, до type checker
 2. **Не требуют импорта** — доступны глобально, нельзя переопределить
 3. **Контекстно-зависимы** — `@static` имеет разную семантику для let, function, async function, generator. См. таблицу выше
-4. **Комбинируются** — `@static async function*`, `@struct class`, `@packed @align(N) class` (взаимоисключающие: `@packed`+`@align`, `@pool`+`@heap`+`@struct`)
+4. **Комбинируются** — `@static async function*`, `@struct @packed class`. Взаимоисключающие пары — ошибка E412: `@packed`+`@align`, `@heap`+`@pool`, `@heap`+`@struct`, `@pool`+`@struct`
 
 ### Конвенция именования
 

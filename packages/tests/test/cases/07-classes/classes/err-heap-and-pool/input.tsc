@@ -1,0 +1,5 @@
+@heap
+@pool(2)
+class A {
+    x: i32;
+}

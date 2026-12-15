@@ -1,0 +1,7 @@
+@struct
+@packed
+class Pkt {
+    type: u8;
+    length: u16;
+    checksum: u32;
+}

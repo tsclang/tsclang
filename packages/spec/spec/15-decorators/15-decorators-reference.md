@@ -132,7 +132,7 @@ function init(): void { console.log("init"); }  // есть везде
 
 **Что:** Value type на стеке, без указателей и vtable. Нельзя иметь методы с телом (только пустые/constructor).
 
-**Применяется к:** `class`
+**Применяется к:** `class`. Несовместимо с `@heap`, `@pool`.
 
 ```typescript
 @struct class Vec2 { x: i32; y: i32; }

@@ -75,6 +75,9 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
     if (heapDec && inlineDec) {
       throw ctx.errorCode('E412', node, { detail: '@heap and @struct are mutually exclusive; use one allocation strategy' });
     }
+    if (poolDec && inlineDec) {
+      throw ctx.errorCode('E412', node, { detail: '@pool and @struct are mutually exclusive; use one allocation strategy' });
+    }
     if (heapDec && ctx._classHasInheritance(superClass)) {
       throw ctx.errorCode('E412', node, { detail: '@heap class cannot have inheritance (no @heap + extends)' });
     }

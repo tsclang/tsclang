@@ -1,0 +1,5 @@
+@pool(2)
+@struct
+class P {
+    x: i32;
+}
