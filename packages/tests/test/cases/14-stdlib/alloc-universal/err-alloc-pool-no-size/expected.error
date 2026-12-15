@@ -1,0 +1,2 @@
+@alloc(strategy: "pool") requires a numeric size; use @alloc(strategy: "pool", size: N)
+error[E412]

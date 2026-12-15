@@ -1,0 +1,2 @@
+@alloc(strategy: "heap") is not supported on allocator "static"; use @alloc(strategy: "pool", size: N) for static-backing, or switch to allocator "heap"
+error[E301]

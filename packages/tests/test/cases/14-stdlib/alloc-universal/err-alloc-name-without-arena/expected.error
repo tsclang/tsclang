@@ -1,0 +1,2 @@
+@alloc(strategy: "pool") does not take name (only strategy "arena" does)
+error[E412]

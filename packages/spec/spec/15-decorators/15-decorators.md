@@ -670,6 +670,7 @@ TSClang имеет набор **встроенных декораторов**, �
 | `@struct` | `class` | Value-type class (inline, no vtable, no methods — все платформы) | [07-classes-ownership.md](../07-classes/07-classes-ownership.md#struct--value-type-class) |
 | `@pool(N)` | `class` | Статический пул из N слотов в BSS (N ≤ 64), pointer type `T *` | [07-classes-ownership.md](../07-classes/07-classes-ownership.md#pooln--статический-пул-объектов) |
 | `@heap` | `class` | Heap-аллокация через `malloc`/`free`, pointer type `Foo *` | [07-classes-ownership.md](../07-classes/07-classes-ownership.md#heap--heap-аллокация-классов) |
+| `@alloc(strategy, size?, name?)` | `class` | Универсальная форма оси аллокации: `≡ @heap` / `≡ @pool(N)` (named-args; `arena` — stage 3) | [07-classes-ownership.md](../07-classes/07-classes-ownership.md#allocstrategy-size-name--универсальная-форма-аллокации) |
 | `@packed` | `class` | Compact struct layout — `__attribute__((packed))` | [07-packed-align.md](../07-classes/07-packed-align.md) |
 | `@align(N)` | `class` | Выравнивание struct — `__attribute__((aligned(N)))`, N = степень 2 | [07-packed-align.md](../07-classes/07-packed-align.md) |
 | `@platform` | `function`, `method` | Условная компиляция по платформе | [13-build.md](../13-build/13-build.md) |
@@ -681,7 +682,7 @@ TSClang имеет набор **встроенных декораторов**, �
 1. **Всегда обрабатываются в последней фазе** — после пользовательских декораторов, до type checker
 2. **Не требуют импорта** — доступны глобально, нельзя переопределить
 3. **Контекстно-зависимы** — `@static` имеет разную семантику для let, function, async function, generator. См. таблицу выше
-4. **Комбинируются** — `@static async function*`, `@struct @packed class`. Взаимоисключающие пары — ошибка E412: `@packed`+`@align`, `@heap`+`@pool`, `@heap`+`@struct`, `@pool`+`@struct`
+4. **Комбинируются** — `@static async function*`, `@struct @packed class`. Взаимоисключающие пары — ошибка E412: `@packed`+`@align`, `@heap`+`@pool`, `@heap`+`@struct`, `@pool`+`@struct`, `@alloc`+любой сахар оси аллокации (`@alloc` сам и есть эта ось)
 
 ### Конвенция именования
 

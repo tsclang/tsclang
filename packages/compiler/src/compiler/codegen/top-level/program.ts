@@ -744,7 +744,7 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
         // declared LATER in the source (mutual recursion) before Phase A
         // registers them. Keyed by source name and cname alike.
         if (!(n.typeParams as unknown[])?.length) {
-          const info = { cname: prefix + n.name, isHeap: (n.decorators ?? []).some((d: Decorator) => d.name === 'heap') };
+          const info = { cname: prefix + n.name, isHeap: ctx._isHeapAlloc(n.decorators) };
           ctx._userClassPre.set(n.name, info);
           ctx._userClassPre.set(prefix + n.name, info);
         }

@@ -689,6 +689,26 @@ child.next = root;
 
 ---
 
+## `@alloc(strategy, size?, name?)` — универсальная форма аллокации
+
+`@alloc` (#399 ст. 2, дизайн-док §3.2) — универсальная запись выбора стратегии: strategy — параметр с закрытым множеством значений. Десугарится в сахарные декораторы, C-вывод идентичен:
+
+```typescript
+@alloc(strategy: "heap")              // ≡ @heap
+@alloc(strategy: "pool", size: 4)     // ≡ @pool(4)
+@alloc(strategy: "arena", name: "f")  // stage 3 — arena stdlib ещё не реализован
+```
+
+- Аргументы — **только именованные** (`strategy:` / `size:` / `name:`); позиционная форма — `E412`
+- Валидация (`E412`): strategy — закрытое множество (`heap` | `pool` | `arena`); `size` только с `pool` (и для него обязателен); `name` только с `arena`; `arena` без `name` — ошибка; `arena` с `name` — stage 3 not-implemented
+- Ось аллокации одна: `@alloc` не комбинируется с `@heap`/`@pool`/`@struct` (`E412`)
+- Гейт платформ наследуется от десугара: `strategy: "heap"` на `allocator: "static"` → `E301`
+- Сахара остаются валидными навсегда (zero breaking)
+
+Матрица точек смерти (§5.2) — early drop / auto-drop / drop-on-overwrite / E002-after-drop — работает на универсальной форме так же, как на сахарной.
+
+---
+
 ## `@heap` — heap-аллокация классов
 
 Декоратор `@heap` создаёт класс с **heap-аллокацией через `malloc`/`free`**. Используется для сложных динамических структур (деревья, графы, циклические ссылки) на desktop.

@@ -221,7 +221,7 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
       // zero/field-default literal over the registered mono layout.
       const tmpl = ctx._genericClasses.get(name) as ClassDecl;
       const hasCtor = (tmpl.members ?? []).some((m) => m.kind === 'Method' && m.name === 'constructor');
-      const isHeapTmpl = (tmpl.decorators ?? []).some((d) => d.name === 'heap');
+      const isHeapTmpl = ctx._isHeapAlloc(tmpl.decorators);
       if (!hasCtor && !isHeapTmpl) {
         if ((node.args?.length ?? 0) > 0) {
           throw ctx.errorCode('E415', node, { detail: `TypeError: class '${name}' has no constructor: 'new ${name}<...>(...)' with arguments has nowhere to go — declare a constructor (Expected 0 arguments, but got ${node.args!.length})` });

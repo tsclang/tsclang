@@ -1,0 +1,2 @@
+unknown allocation strategy "stack"; expected "heap", "pool" or "arena"
+error[E412]

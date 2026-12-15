@@ -1,0 +1,3 @@
+// #399 stage 2: pool strategy requires an explicit size.
+@alloc(strategy: "pool")
+class Bad { x: i32; }

@@ -1,0 +1,2 @@
+@alloc is the universal allocation decorator — do not combine it with @heap/@pool/@struct
+error[E412]

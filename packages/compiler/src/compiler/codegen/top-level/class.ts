@@ -53,9 +53,51 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
       }
     }
 
+    // #399 stage 2: @alloc(strategy, size?, name?) — universal allocation
+    // decorator (design §3.2). Validated here, then desugared into the sugar
+    // decorators so every downstream check (E301 static gate, mutual
+    // exclusivity, inheritance, _emitPoolClass) works unchanged.
+    const allocDec = decorators?.find((d: Decorator) => d.name === 'alloc');
+    let desugaredHeap: Decorator | null = null;
+    let desugaredPool: Decorator | null = null;
+    if (allocDec) {
+      if (decorators!.some((d) => d.name === 'heap' || d.name === 'pool' || d.name === 'struct')) {
+        throw ctx.errorCode('E412', node, { detail: '@alloc is the universal allocation decorator — do not combine it with @heap/@pool/@struct' });
+      }
+      const named = ctx._allocNamedArgs(allocDec);
+      const pick = (key: string) => named.find((p) => p.key === key)?.value;
+      const strategy = ctx._allocStrategy(allocDec);
+      const sizeArg = pick('size');
+      const nameArg = pick('name');
+      if (named.length === 0) {
+        throw ctx.errorCode('E412', node, { detail: '@alloc requires named arguments; use @alloc(strategy: "heap" | "pool" | "arena", size?, name?)' });
+      }
+      if (!strategy) {
+        throw ctx.errorCode('E412', node, { detail: '@alloc requires strategy: "heap" | "pool" | "arena"' });
+      }
+      if (strategy === 'heap') {
+        if (sizeArg) throw ctx.errorCode('E412', node, { detail: '@alloc(strategy: "heap") does not take size (only strategy "pool" does)' });
+        if (nameArg) throw ctx.errorCode('E412', node, { detail: '@alloc(strategy: "heap") does not take name (only strategy "arena" does)' });
+        desugaredHeap = { name: 'heap' };
+      } else if (strategy === 'pool') {
+        if (!sizeArg || sizeArg.kind !== 'Literal') {
+          throw ctx.errorCode('E412', node, { detail: '@alloc(strategy: "pool") requires a numeric size; use @alloc(strategy: "pool", size: N)' });
+        }
+        if (nameArg) throw ctx.errorCode('E412', node, { detail: '@alloc(strategy: "pool") does not take name (only strategy "arena" does)' });
+        desugaredPool = { name: 'pool', args: [sizeArg] };
+      } else if (strategy === 'arena') {
+        if (!nameArg || nameArg.kind !== 'Literal') {
+          throw ctx.errorCode('E412', node, { detail: '@alloc(strategy: "arena") requires name: "…" (stage 3; the arena stdlib is not implemented yet)' });
+        }
+        throw ctx.errorCode('E412', node, { detail: '@alloc(strategy: "arena") arrives in stage 3 — the arena stdlib is not implemented yet' });
+      } else {
+        throw ctx.errorCode('E412', node, { detail: `unknown allocation strategy "${strategy}"; expected "heap", "pool" or "arena"` });
+      }
+    }
+
     // Process @embedded.* decorators
     const inlineDec = decorators?.find((d: Decorator) => d.name === 'struct');
-    const poolDec   = decorators?.find((d: Decorator) => d.name === 'pool');
+    const poolDec   = desugaredPool ?? decorators?.find((d: Decorator) => d.name === 'pool');
     // @pool: require numeric capacity arg
     if (poolDec) {
       const poolSizeArg = poolDec.args?.[0];
@@ -65,9 +107,11 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
     }
 
     // @heap: only valid on allocator: "heap"
-    const heapDec = decorators?.find((d: Decorator) => d.name === 'heap');
+    const heapDec = desugaredHeap ?? decorators?.find((d: Decorator) => d.name === 'heap');
     if (heapDec && ctx._allocatorName === 'static') {
-      throw ctx.errorCode('E301', node, { detail: '@heap class is not supported on allocator "static"; use @pool(N) for static-backing, or switch to allocator "heap"' });
+      throw ctx.errorCode('E301', node, { detail: allocDec
+        ? '@alloc(strategy: "heap") is not supported on allocator "static"; use @alloc(strategy: "pool", size: N) for static-backing, or switch to allocator "heap"'
+        : '@heap class is not supported on allocator "static"; use @pool(N) for static-backing, or switch to allocator "heap"' });
     }
     if (heapDec && poolDec) {
       throw ctx.errorCode('E412', node, { detail: '@heap and @pool are mutually exclusive; use one allocation strategy' });

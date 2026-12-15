@@ -1,0 +1,2 @@
+@alloc(strategy: "heap") does not take size (only strategy "pool" does)
+error[E412]

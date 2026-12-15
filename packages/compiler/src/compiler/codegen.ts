@@ -1667,6 +1667,39 @@ class Context {
     return null;
   }
 
+  // ------------------------------------------------------------------
+  // #399 stage 2: @alloc(strategy, size?, name?) — universal allocation
+  // decorator. The parser packs named args into ONE synthetic ObjLit arg.
+  // ------------------------------------------------------------------
+
+  /** Named-arg pairs of a decorator with the named form; [] when the
+   * decorator used positional args (or none). */
+  _allocNamedArgs(dec: { name: string; args?: Expression[] | null }): { key: string; value?: Expression }[] {
+    const arg = dec.args?.[0] as Expression | undefined;
+    if (dec.args?.length !== 1 || arg?.kind !== 'ObjLit') return [];
+    return ((arg as { props?: { key?: unknown; value?: Expression }[] }).props ?? [])
+      .map((p) => ({ key: String(p.key), value: p.value }));
+  }
+
+  /** Allocation strategy string of @alloc's named args, null when absent. */
+  _allocStrategy(dec: { name: string; args?: Expression[] | null }): string | null {
+    const strat = this._allocNamedArgs(dec).find((p) => p.key === 'strategy')?.value;
+    if (strat?.kind === 'Literal' && (strat as { litType?: string }).litType === 'string') {
+      return String((strat as { value?: unknown }).value);
+    }
+    return null;
+  }
+
+  /** True when the class's allocation strategy resolves to @heap — either
+   * the @heap sugar or @alloc(strategy: "heap"). Single source of truth for
+   * pre-registration (program scan) and generic-template paths. */
+  _isHeapAlloc(decorators?: { name: string; args?: Expression[] | null }[]): boolean {
+    if (!decorators) return false;
+    if (decorators.some((d) => d.name === 'heap')) return true;
+    const alloc = decorators.find((d) => d.name === 'alloc');
+    return !!alloc && this._allocStrategy(alloc) === 'heap';
+  }
+
   /** "a->next->next" → "a->next != NULL && a->next->next != NULL" */
   _heapFieldGuard(path: string): string {
     const parts = path.split('->');

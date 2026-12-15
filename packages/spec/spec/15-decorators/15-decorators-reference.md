@@ -267,6 +267,42 @@ function process(): void {
 
 ---
 
+### 11. `@alloc(strategy: …, size?, name?)` *(#399 stage 2)*
+
+**Что:** Универсальная форма оси аллокации — strategy параметром (closed set), десугарится в сахарные декораторы.
+
+**Применяется к:** `class`. Несовместимо с `@heap`, `@pool`, `@struct` (сам занимает ось аллокации).
+
+```typescript
+@alloc(strategy: "heap")
+class Node { value: i32; constructor(v: i32) { this.value = v; } }
+// ≡ @heap class Node { … }
+
+@alloc(strategy: "pool", size: 4)
+class Gem { value: i32; }
+// ≡ @pool(4) class Gem { … }
+```
+
+Named-args обязательны (позиционная форма — E412). Валидация (`E412`):
+
+| Правило | Ошибка |
+|---|---|
+| strategy — закрытое множество | `unknown allocation strategy "stack"` |
+| strategy обязателен | `@alloc requires strategy: …` |
+| `size` — только с `"pool"` | `@alloc(strategy: "heap") does not take size` |
+| `size` обязателен с `"pool"` | `@alloc(strategy: "pool") requires a numeric size` |
+| `name` — только с `"arena"` | `… does not take name (only strategy "arena" does)` |
+| `"arena"` требует `name` и приходит в stage 3 | `arrives in stage 3 — the arena stdlib is not implemented yet` |
+| `@alloc` + `@heap`/`@pool`/`@struct` | `do not combine it with @heap/@pool/@struct` |
+
+**Без `@alloc`** — сахарная форма (`@heap`, `@pool(N)`) — эквивалентна и остаётся валидной навсегда (zero breaking).
+
+> `@alloc` — явная запись выбора стратегии для доменных моделей, где читаемость важнее краткости; C-вывод идентичен сахару.
+
+См. [07-classes-ownership.md](../07-classes/07-classes-ownership.md#allocstrategy-size-name--универсальная-форма-аллокации).
+
+---
+
 ### Сводная таблица
 
 | # | Декоратор | К чему | Платформа | Эффект |
@@ -281,3 +317,4 @@ function process(): void {
 | 8 | `@pool(N)` | class | все | static pool, pointer type `T *` |
 | 9 | `@isr` | function | embedded | ISR handler |
 | 10 | `@stack` | function | все | BSS stack arrays + macros |
+| 11 | `@alloc(strategy, size?, name?)` | class | по strategy | universal allocation axis (десугар в `@heap`/`@pool`) |

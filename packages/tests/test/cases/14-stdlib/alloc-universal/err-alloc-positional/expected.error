@@ -1,0 +1,2 @@
+@alloc requires named arguments; use @alloc(strategy: "heap" | "pool" | "arena", size?, name?)
+error[E412]

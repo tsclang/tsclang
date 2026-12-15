@@ -1,0 +1,2 @@
+@alloc requires strategy: "heap" | "pool" | "arena"
+error[E412]

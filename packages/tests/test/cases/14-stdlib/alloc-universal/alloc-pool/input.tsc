@@ -1,0 +1,14 @@
+// #399 stage 2: @alloc(strategy: "pool", size: 2) ≡ @pool(2) — the drop
+// matrix works on the universal form too (drop-on-overwrite frees the old
+// slot before the RHS alloc).
+@alloc(strategy: "pool", size: 2)
+class Slot { n: i32; }
+
+try {
+    let p = new Slot();
+    p.n = 7;
+    p = new Slot();   // drop-old frees the old slot first
+    console.log(p.n); // 0 — fresh slot
+} catch (e: Error) {
+    console.log("pool full");
+}

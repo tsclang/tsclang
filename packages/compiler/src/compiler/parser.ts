@@ -339,6 +339,21 @@ export function parse(tokens: Token[], filename: string = '<input>', src: string
       let args: Expression[] | null = null;
       if (cur().type === TK.LPAREN) {
         eat(TK.LPAREN);
+        // #399 stage 2: named decorator args (`@alloc(strategy: "heap")`) —
+        // IDENT + COLON lookahead packs them into ONE synthetic ObjLit arg;
+        // consumers read it via ctx._allocNamedArgs().
+        if (cur().type === TK.IDENT && peek().type === TK.COLON) {
+          const props: ObjLitProp[] = [];
+          while (cur().type !== TK.RPAREN) {
+            const key = eat(TK.IDENT).value;
+            eat(TK.COLON);
+            props.push({ key, value: parseExpr() });
+            tryEat(TK.COMMA);
+          }
+          eat(TK.RPAREN);
+          decorators.push({ name, args: [{ kind: 'ObjLit', props } as unknown as Expression] } as unknown as Decorator);
+          continue;
+        }
         args = [];
         while (cur().type !== TK.RPAREN) {
           args.push(parseExpr());
