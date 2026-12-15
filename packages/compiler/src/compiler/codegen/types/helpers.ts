@@ -145,6 +145,17 @@ export function _isSafeWidening(ctx: CodeGenContext, src: string, dst: string) {
     return false;
 }
 
+  // #397: order-independent heapiness of a class name. The Phase A registry
+  // fills in declaration order, so a class declared LATER is absent while an
+  // earlier class's fields/methods resolve against it — the #359 pre-scan
+  // (_userClassPre, keyed by source name and cname alike) already knows every
+  // top-level class's @heap status. Registered entries stay authoritative.
+export function _isHeapClassName(ctx: CodeGenContext, name: string): boolean {
+    const reg = ctx.classes.get(name);
+    if (reg) return !!reg._isHeap;
+    return !!ctx._userClassPre?.get(name)?.isHeap;
+}
+
   // Map array element identifier back to C type (reverse of cTypeToIdent)
 export function _arrIdentToCType(ctx: CodeGenContext, ident: string) {
     const m: Record<string, string> = { 'i8':'int8_t','i16':'int16_t','i32':'int32_t','i64':'int64_t',
@@ -156,7 +167,9 @@ export function _arrIdentToCType(ctx: CodeGenContext, ident: string) {
     // #361: @heap class elements are pointers — `Array_Node`'s element C
     // type is `Node *`, not `Node`. Without the upgrade the ident → C-type
     // round-trip loses pointerhood and push/free macros mismatch the struct.
-    if (ctx.classes.get(base)?._isHeap) return `${base} *`;
+    // #397: _isHeapClassName also answers for classes not registered yet
+    // (declared later in the source), keeping the round-trip order-safe.
+    if (_isHeapClassName(ctx, base)) return `${base} *`;
     return base;
 }
 
@@ -167,7 +180,7 @@ export function _arrIdentToCType(ctx: CodeGenContext, ident: string) {
 export function _arrayElemIdent(ctx: CodeGenContext, et: string) {
     if (et.endsWith(' *')) {
         const base = et.slice(0, -2);
-        if (ctx.classes.get(base)?._isHeap) return base;
+        if (_isHeapClassName(ctx, base)) return base;
     }
     return ctx.cTypeToIdent(et);
 }

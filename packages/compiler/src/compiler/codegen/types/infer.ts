@@ -1,7 +1,7 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { Expression, Call, TypeAnn, Arrow, Member, TypeRef, Ident, MethodSig, Param, Argument, New } from '@tsclang/ast';
 import { inferLiteralCType, PRIMITIVE_MAP } from '../../types.js';
-import { _guardResultValue, RUNTIME_CHANNEL_IDENTS } from './helpers.js';
+import { _guardResultValue, RUNTIME_CHANNEL_IDENTS, _isHeapClassName } from './helpers.js';
 
 interface RtField { name?: string; label?: string; typeAnn?: TypeAnn; ctype?: string; _ctype?: string; }
 interface RtMethod { name: string; returnType?: TypeAnn | null; }
@@ -369,7 +369,9 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
           if (prim) return prim;
           // #361: @heap class elements are pointers — indexing hands back
           // `X *`, so member access on it emits `arr.data[i]->field`.
-          if (ctx.classes.get(etIdent)?._isHeap) return `${etIdent} *`;
+          // #397: _isHeapClassName answers for classes declared later too
+          // (pre-scan), keeping indexing order-safe inside early methods.
+          if (_isHeapClassName(ctx, etIdent)) return `${etIdent} *`;
           return etIdent;
         }
         // T * → T  (pointer element type)

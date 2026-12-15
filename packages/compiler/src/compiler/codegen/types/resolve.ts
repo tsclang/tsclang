@@ -188,6 +188,15 @@ export function resolveType(ctx: CodeGenContext, typeNode: TypeAnn | string | nu
       if (_cls?._isHeap) {
         return `${_cls?._cname ?? name} *`;
       }
+      if (!_cls) {
+        // #397: class declared LATER in the source — the Phase A registry has
+        // not reached it yet, but the #359 pre-scan knows its @heap status
+        // and cname. Without this an array field (kids: Item[]) resolves its
+        // element to the value form and the Array_Item typedef bakes `Item
+        // *data` while every later macro/read assumes the #361 pointer pair.
+        const _pre = ctx._userClassPre?.get(name);
+        if (_pre?.isHeap) return `${_pre.cname} *`;
+      }
       return _cls?._cname ?? name;
     }
 
