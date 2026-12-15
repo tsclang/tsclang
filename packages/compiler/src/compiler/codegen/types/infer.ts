@@ -726,6 +726,8 @@ export function _inferMemberCall(ctx: CodeGenContext, node: Call): string | null
       return 'double';
     }
     if (obj.kind === 'Ident' && obj.name === 'Date' && prop === 'now') return 'int64_t';
+    // #399 stage 3: Arena.new(cap): Arena → Arena value
+    if (obj.kind === 'Ident' && obj.name === 'Arena' && prop === 'new') return 'Arena';
     if (obj.kind === 'Ident' && obj.name === 'String' && prop === 'fromCharCode') return 'String';
     if (obj.kind === 'Ident' && obj.name === 'JSON') {
       if (prop === 'stringify') return 'String';
@@ -877,6 +879,12 @@ export function _inferMemberCall(ctx: CodeGenContext, node: Call): string | null
           prop === 'toLocaleTimeString' || prop === 'toLocaleString') return 'String';
       if (prop.startsWith('get')) return 'int32_t';
       if (prop.startsWith('set')) return 'void';
+    }
+    const objSymArena = obj.kind === 'Ident' ? ctx.lookup(obj.name) : null;
+    // #399 stage 3: Arena value methods
+    if (objSymArena?.ctype === 'Arena') {
+      if (prop === 'used') return 'size_t';
+      if (prop === 'reset') return 'void';
     }
     const objSymA = obj.kind === 'Ident' ? ctx.lookup(obj.name) : null;
     if (objSymA?._isAtomic) {

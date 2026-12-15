@@ -111,6 +111,50 @@ export function _dispatchBuiltin(ctx: CodeGenContext, node: Call, lines: string[
       return `tsc_date_now()`;
     }
 
+    // #399 stage 3: Arena.new(cap) — the bump-allocator stdlib value.
+    // Desktop/heap: tsc_malloc backing. allocator "static": a literal cap
+    // sizes a function-local BSS buffer (same rule as new Map<K,V>(N) —
+    // a runtime-computed capacity cannot size a static array).
+    if (callee.kind === 'Member' &&
+        callee.object.kind === 'Ident' && callee.object.name === 'Arena' &&
+        callee.prop === 'new') {
+      ctx._lastSuppressConst = true;
+      const capArg = args[0]?.expr;
+      if (ctx._allocatorName === 'static') {
+        const capLit = capArg?.kind === 'Literal' ? Number(capArg.value) : 0;
+        if (!capLit || capLit <= 0) {
+          throw ctx.errorCode('E301', node, { detail: `'Arena.new()' requires a compile-time capacity when allocator is "static"; use 'Arena.new(N)' with a literal N (BSS-backed)` });
+        }
+        const buf = `_arena_${ctx.tempCount++}_buf`;
+        const I = ' '.repeat(ctx.indent * depth);
+        lines.push(`${I}static uint8_t ${buf}[${capLit}];`);
+        return `tsc_arena_at(${buf}, ${capLit})`;
+      }
+      const capC = capArg ? ctx.exprToC(capArg, lines, depth) : '0';
+      return `tsc_arena_new(${capC})`;
+    }
+
+    // #399 stage 3: Arena value methods — reset()/used() mutate or read the
+    // cursor, so the receiver goes by pointer (reset mutates through &frame;
+    // used takes & for uniformity with the C API).
+    if (callee.kind === 'Member' && callee.object.kind === 'Ident') {
+      const arenaSym = ctx.lookup(callee.object.name);
+      if (arenaSym?.ctype === 'Arena') {
+        const objC = callee.object.name;
+        if (callee.prop === 'reset') {
+          // #399 stage 3: a by-value Arena parameter holds a COPY of the
+          // cursor — resetting it would silently strand the caller's view.
+          // Mutation crosses function boundaries as Mut<Arena> only.
+          if (arenaSym._isFnParam) {
+            throw ctx.errorCode('E412', node, { detail: `'${objC}' is a by-value Arena parameter — reset() must mutate the caller's arena; pass it as 'Mut<Arena>'` });
+          }
+          ctx._lastSuppressConst = true;
+          return `tsc_arena_reset(&${objC})`;
+        }
+        if (callee.prop === 'used') return `tsc_arena_used(&${objC})`;
+      }
+    }
+
     // Date instance method calls: d.getFullYear(), d.setMonth(2), etc.
     if (callee.kind === 'Member') {
       const dateObjName = callee.object?.kind === 'Ident' ? callee.object.name : null;

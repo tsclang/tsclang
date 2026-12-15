@@ -35,7 +35,7 @@ const MAX_ERRORS = 10;
 const BUILTIN_TYPE_NAMES = new Set([
   'null', 'undefined', 'number', 'bool', 'String', 'this',
   'Arc', 'Weak', 'Ref', 'Mut', 'Array', 'ReadonlyArray', 'Map',
-  'Scalar', 'Date', 'AbortController', 'AbortSignal', 'AsyncMutex',
+  'Scalar', 'Date', 'Arena', 'AbortController', 'AbortSignal', 'AsyncMutex',
   'Generator', 'Readonly', 'Atomic', 'Channel', 'Signal', 'Promise',
   'volatile', 'Volatile', 'Slice', 'MutSlice', 'Partial', 'Pick', 'Omit',
   // TS utility types resolved by the compiler (types/ utilities).

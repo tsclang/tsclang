@@ -1401,6 +1401,38 @@ const rng = new Random(seed)        // использовать как seed дл
 // на desktop/server — ошибка компилятора
 ```
 
+## Arena
+
+Bump-аллокатор (#399 stage 3) — аренная стратегия памяти: объекты выдаются
+указателем курсора, отдельный `free` невозможен by design, всё сразу
+освобождается `reset()`. Профили: игровые фреймы/уровни, видео-буферы,
+компиляторы (design-документ `allocator-attribution.md` §4).
+
+```typescript
+const frame = Arena.new(1024)  // арена ёмкостью 1024 байта
+frame.used()                   // usize — сколько выдано курсором
+frame.reset()                  // void — курсор в 0, все блоки с этого момента брошены
+```
+
+Семантика:
+
+- `Arena.new(cap: usize): Arena` — значение-структура (`tsc_arena_*` в runtime);
+  desktop/backing через `tsc_malloc` (виден в `tsc_debug_live_heap`).
+- `arena.alloc` происходит на `new X()` класса с `@arena(name)` — см. 07-classes.
+- `reset()` — единственный способ вернуть память; частичный free отсутствует.
+  Ручной reset ONLY: арена не привязана к скоупу и не «владееет» объектами.
+- OOM арены — `panic[E403]` (fail-fast, как все runtime-аллокации), не throws-путь.
+- Мутации курсора пересекают границы функций только как `Mut<Arena>`:
+  `reset()` на by-value `Arena`-параметре — `E412` (копия курсора молча
+  развела бы аллокации вызываемого и вызывающего); чтение `used()` — можно.
+
+Платформы:
+
+| allocator | `Arena.new(cap)` |
+|-----------|------------------|
+| heap/default | `tsc_malloc`-бэкграунд, `cap` любое `usize`-выражение |
+| static | BSS-бэкграунд: требуется литеральный `N`; `Arena.new(N)` → `static uint8_t _arena_*_buf[N]` + `tsc_arena_at`. Нелитеральный размер — `E301` (ёмкость статического буфера должна быть известна на компиляции, как `new Map<K,V>(N)` на static) |
+
 ## Legacy Date (desktop only)
 
 Для совместимости с TypeScript. Рекомендуется использовать `std/temporal` для новых проектов.

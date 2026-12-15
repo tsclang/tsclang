@@ -1,0 +1,2 @@
+'Arena.new()' requires a compile-time capacity when allocator is "static"; use 'Arena.new(N)' with a literal N (BSS-backed)
+error[E301]

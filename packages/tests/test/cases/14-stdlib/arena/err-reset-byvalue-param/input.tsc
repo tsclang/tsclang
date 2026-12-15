@@ -1,0 +1,7 @@
+// #399 stage 3: reset() mutates the bump cursor — on a by-value Arena
+// parameter it would silently strand the caller's cursor copy. E412.
+function leak(f: Arena): void {
+  f.reset();
+}
+const frame = Arena.new(64);
+leak(frame);

@@ -1,0 +1,5 @@
+// #399 stage 3: on allocator "static" Arena.new takes a compile-time
+// capacity and is backed by a static buffer (BSS) — no malloc anywhere.
+const frame = Arena.new(64);
+frame.reset();
+console.log(frame.used());

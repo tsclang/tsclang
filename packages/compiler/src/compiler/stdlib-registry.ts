@@ -19,7 +19,7 @@ interface StdlibModule {
 export const LANGUAGE_BUILTINS = new Set([
   'true', 'false', 'null', 'undefined',
   'console', 'Math', 'performance', 'Date', 'JSON', 'process', 'Object',
-  'Error', 'Map', 'Set', 'Array', 'Promise', 'Atomic',
+  'Error', 'Map', 'Set', 'Array', 'Promise', 'Atomic', 'Arena',
   'parseInt', 'parseFloat', 'tryParseInt', 'tryParseFloat',
   'Number', 'String', 'Boolean',
   'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval',

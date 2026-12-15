@@ -1100,7 +1100,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
         // #391: an inferred Arc binding must drop the C const qualifier too —
         // tsc_arc_release decrements the pointee refcount, which a const
         // pointer makes read-only (same reason Arc paths emit no const).
-        const suppressConst = !init || (enumDef2?.isEnum && !enumDef2?.isConst && !enumDef2?.isStringLiteralUnion) || enumDef2?.isKeyOf || enumDef2?.isMutable || enumDef2?.isStruct || (ctype.startsWith('opt_') && !typeAnn) || ctype.startsWith('_anon_') || ctype === 'Slice_u8' || (enumDef2 && !enumDef2.isEnum && !enumDef2.isStruct && !enumDef2.isScalarAlias && !enumDef2.isTuple) || isGenericClassInst || ctype.startsWith('volatile ') || ctype === 'Date' || _isInteriorMutableCollection(ctype) || _isInferredArc;
+        const suppressConst = !init || (enumDef2?.isEnum && !enumDef2?.isConst && !enumDef2?.isStringLiteralUnion) || enumDef2?.isKeyOf || enumDef2?.isMutable || enumDef2?.isStruct || (ctype.startsWith('opt_') && !typeAnn) || ctype.startsWith('_anon_') || ctype === 'Slice_u8' || (enumDef2 && !enumDef2.isEnum && !enumDef2.isStruct && !enumDef2.isScalarAlias && !enumDef2.isTuple) || isGenericClassInst || ctype.startsWith('volatile ') || ctype === 'Date' || ctype === 'Arena' || _isInteriorMutableCollection(ctype) || _isInferredArc;
         const qualifier = (varKind === 'const' && !suppressConst) ? 'const ' : '';
 
         // #394: EVERY non-empty literal declaration heap-copies its elements.

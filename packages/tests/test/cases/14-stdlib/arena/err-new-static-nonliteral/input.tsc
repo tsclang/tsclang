@@ -1,0 +1,4 @@
+// #399 stage 3: a runtime-computed capacity cannot size a static backing
+// buffer — same rule as new Map<K,V>(N) on allocator "static".
+function capacity(): usize { return 1024; }
+const frame = Arena.new(capacity());

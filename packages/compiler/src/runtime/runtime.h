@@ -307,6 +307,41 @@ static inline void *_tsc_arr_data_realloc(void *ptr, size_t sz) {
 #endif
 
 /* -------------------------------------------------------------------------
+ * #399 stage 3: Arena — bump allocator (Arena.new / reset / used).
+ * Individual blocks are never freed: reset() rewinds the cursor and
+ * abandons everything allocated since the last reset (design §4).
+ * Desktop counts the malloc backing in tsc_debug_live_heap; embedded uses
+ * the same fail-fast macros as every other allocation helper.
+ * ----------------------------------------------------------------------- */
+typedef struct {
+    uint8_t *_start;
+    size_t   _cursor;
+    size_t   _cap;
+} Arena;
+static inline Arena tsc_arena_new(size_t cap) {
+    Arena a = { (uint8_t *)tsc_malloc(cap), 0, cap };
+    return a;
+}
+/* Static backing (allocator "static"): wrap a BSS buffer, no malloc. */
+static inline Arena tsc_arena_at(void *buf, size_t cap) {
+    Arena a = { (uint8_t *)buf, 0, cap };
+    return a;
+}
+/* Bump with pointer-pair rounding — objects of any alignment may land here. */
+static inline void *tsc_arena_alloc(Arena *a, size_t sz) {
+    size_t align = 2 * sizeof(void *);
+    size_t cursor = (a->_cursor + align - 1) & ~(align - 1);
+    if (cursor + sz > a->_cap) {
+        fprintf(stderr, "panic[E403]: arena out of memory\n");
+        abort();
+    }
+    a->_cursor = cursor + sz;
+    return a->_start + cursor;
+}
+static inline void tsc_arena_reset(Arena *a) { a->_cursor = 0; }
+static inline size_t tsc_arena_used(const Arena *a) { return a->_cursor; }
+
+/* -------------------------------------------------------------------------
  * String РІР‚вЂќ immutable, ARC on desktop, rodata-only on embedded
  * ------------------------------------------------------------------------- */
 #ifdef TSC_EMBEDDED

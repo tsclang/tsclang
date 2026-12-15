@@ -1,0 +1,7 @@
+// #399 stage 3: Arena value API — new/used/reset round-trip.
+// The bump allocator hands out memory in stage 3 step 2 (@arena classes);
+// here the stdlib surface itself is under test.
+const frame = Arena.new(1024);
+console.log(frame.used());
+frame.reset();
+console.log(frame.used());
