@@ -22,6 +22,7 @@ Result_Slot___TscError create_i32(int32_t i) {
     if (_pool_0 == NULL) {
         return (Result_Slot___TscError){.ok = false, .error = (TscError){ .message = STR_LIT("pool exhausted: Slot") }};
     }
+    *_pool_0 = (Slot){0};
     Slot *s = _pool_0;
     s->id = i;
     return (Result_Slot___TscError){.ok = true, .value = s};

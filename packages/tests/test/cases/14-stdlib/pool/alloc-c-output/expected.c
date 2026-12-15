@@ -21,6 +21,7 @@ Result_Token___TscError make(void) {
     if (_pool_0 == NULL) {
         return (Result_Token___TscError){.ok = false, .error = (TscError){ .message = STR_LIT("pool exhausted: Token") }};
     }
+    *_pool_0 = (Token){0};
     Token *t = _pool_0;
     return (Result_Token___TscError){.ok = true, .value = t};
 }

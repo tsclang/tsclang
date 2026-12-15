@@ -23,6 +23,7 @@ int main(void) {
         _catch_err_0 = (TscError){ .message = STR_LIT("pool exhausted: Gem") };
         goto _catch_0;
     }
+    *_pool_1 = (Gem){0};
     Gem *g = _pool_1;
     g->value = 42;
     tsc_out_i32((int32_t)(g->value));

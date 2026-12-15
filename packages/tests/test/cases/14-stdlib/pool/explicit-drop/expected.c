@@ -25,6 +25,7 @@ Result_void_TscError test(void) {
     if (_pool_0 == NULL) {
         return (Result_void_TscError){.ok = false, .error = (TscError){ .message = STR_LIT("pool exhausted: Gem") }};
     }
+    *_pool_0 = (Gem){0};
     Gem *g = _pool_0;
     g->value = 99;
     Gem_drop(g);

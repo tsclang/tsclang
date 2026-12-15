@@ -28,6 +28,7 @@ int32_t _tsc_main(void) {
         _catch_err_0 = (TscError){ .message = STR_LIT("pool exhausted: Slot") };
         goto _catch_0;
     }
+    *_pool_1 = (Slot){0};
         Slot *s = _pool_1;
         s->id = i;
         count = (int32_t)((uint32_t)count + (uint32_t)s->id);

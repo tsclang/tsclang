@@ -1,0 +1,16 @@
+// #399 stage 2 §4: pool new mirrors heap new — the constructor runs on every
+// allocation, zero-arg included (TS semantics: new = fresh instance).
+@pool(2) class Boxed { v: i32; constructor() { this.v = 5; } }
+
+try {
+    let a = new Boxed();   // zero-arg ctor must run
+    console.log(a.v);      // 5
+    drop(a);
+    let b = new Boxed();   // slot reuse — ctor re-runs over the stale 7
+    b.v = 7;
+    drop(b);
+    let c = new Boxed();
+    console.log(c.v);      // 5 again, not stale 7
+} catch (e: Error) {
+    console.log("pool full");
+}

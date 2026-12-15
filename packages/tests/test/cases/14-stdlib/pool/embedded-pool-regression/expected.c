@@ -21,6 +21,7 @@ Result_Particle___TscError make(void) {
     if (_pool_0 == NULL) {
         return (Result_Particle___TscError){.ok = false, .error = (TscError){ .message = STR_LIT("pool exhausted: Particle") }};
     }
+    *_pool_0 = (Particle){0};
     Particle *p = _pool_0;
     p->x = 10;
     return (Result_Particle___TscError){.ok = true, .value = p};

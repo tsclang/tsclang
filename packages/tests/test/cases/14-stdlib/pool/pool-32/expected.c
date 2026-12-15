@@ -25,6 +25,7 @@ Result_i32_TscError _tsc_main(void) {
     if (_pool_0 == NULL) {
         return (Result_i32_TscError){.ok = false, .error = (TscError){ .message = STR_LIT("pool exhausted: Item") }};
     }
+    *_pool_0 = (Item){0};
     Item *a = _pool_0;
     a->id = 1;
     return (Result_i32_TscError){.ok = true, .value = a->id};

@@ -21,6 +21,7 @@ Result_Node___TscError make(void) {
     if (_pool_0 == NULL) {
         return (Result_Node___TscError){.ok = false, .error = (TscError){ .message = STR_LIT("pool exhausted: Node") }};
     }
+    *_pool_0 = (Node){0};
     Node *n = _pool_0;
     n->id = 1;
     return (Result_Node___TscError){.ok = true, .value = n};

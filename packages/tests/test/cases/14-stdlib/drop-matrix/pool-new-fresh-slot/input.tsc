@@ -1,0 +1,14 @@
+// #399 stage 2 §4: a reused pool slot starts fresh — ctor-less new writes the
+// zero/field-default literal over whatever the previous owner left (П2: TS new
+// is always a fresh object).
+@pool(1) class Cell { n: i32; }
+
+try {
+    let a = new Cell();
+    a.n = 9;
+    drop(a);
+    let b = new Cell();   // same slot — zeroed, not carrying 9
+    console.log(b.n);     // 0
+} catch (e: Error) {
+    console.log("pool full");
+}

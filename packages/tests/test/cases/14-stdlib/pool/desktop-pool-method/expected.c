@@ -39,6 +39,7 @@ Result_i32_TscError _tsc_main(void) {
     if (_pool_0 == NULL) {
         return (Result_i32_TscError){.ok = false, .error = (TscError){ .message = STR_LIT("pool exhausted: Counter") }};
     }
+    *_pool_0 = Counter_new();
     Counter *c = _pool_0;
     Counter_increment(c);
     Counter_increment(c);

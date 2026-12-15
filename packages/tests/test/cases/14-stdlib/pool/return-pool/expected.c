@@ -21,6 +21,7 @@ Result_Spark___TscError create(void) {
     if (_pool_0 == NULL) {
         return (Result_Spark___TscError){.ok = false, .error = (TscError){ .message = STR_LIT("pool exhausted: Spark") }};
     }
+    *_pool_0 = (Spark){0};
     Spark *s = _pool_0;
     s->active = true;
     return (Result_Spark___TscError){.ok = true, .value = s};

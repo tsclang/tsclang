@@ -282,10 +282,16 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
           lines.push(`    abort();`);
         }
         lines.push(`}`);
+        // #399 stage 2 §4: pool new mirrors heap new — the constructor runs on
+        // every allocation (zero-arg included); a ctor-less new writes the
+        // zero/field-default literal so a reused slot starts fresh (П2: TS
+        // new is a fresh instance, never the previous owner's bytes).
         const hasCtor = cls.methods?.some((m) => m.name === 'constructor');
-        if (hasCtor && node.args?.length > 0) {
+        if (hasCtor) {
           const argsC = node.args.map((a: Argument) => ctx.exprToC(a.expr ?? a, lines, depth)).join(', ');
           lines.push(`*${tmpName} = ${cname}_new(${argsC});`);
+        } else {
+          lines.push(`*${tmpName} = (${cname})${classInitLiteral(ctx, cls, lines, depth)};`);
         }
         return tmpName;
       }

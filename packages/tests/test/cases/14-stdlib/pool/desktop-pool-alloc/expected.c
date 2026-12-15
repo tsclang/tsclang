@@ -25,12 +25,14 @@ Result_i32_TscError makeSum(void) {
     if (_pool_0 == NULL) {
         return (Result_i32_TscError){.ok = false, .error = (TscError){ .message = STR_LIT("pool exhausted: Item") }};
     }
+    *_pool_0 = (Item){0};
     Item *a = _pool_0;
     a->id = 1;
     Item *_pool_1 = Item_alloc();
     if (_pool_1 == NULL) {
         return (Result_i32_TscError){.ok = false, .error = (TscError){ .message = STR_LIT("pool exhausted: Item") }};
     }
+    *_pool_1 = (Item){0};
     Item *b = _pool_1;
     b->id = 2;
     return (Result_i32_TscError){.ok = true, .value = (int32_t)((uint32_t)a->id + (uint32_t)b->id)};

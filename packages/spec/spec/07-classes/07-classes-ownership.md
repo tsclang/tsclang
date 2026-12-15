@@ -468,7 +468,7 @@ const { name, email } = user;
 |------------|-----------|---------|------------|-------------|------|------|
 | `class` (default) | `new Point(10, 20)` | `Point p = Point_new(10, 20)` | Стек (на всех платформах) | `opt_Point` inline | memset src=0 | `_free()` release string-полей |
 | `@struct` | `new Point()` + присваивание полей | `Point p = {0}` | Стек/inline | Запрещён | copy | no-op |
-| `@pool(N)` | `new Gem(42)` | alloc from pool + constructor | BSS static pool | `Gem *` (NULL = нет слота) | pointer copy + `a = NULL` | `drop()` или auto-drop |
+| `@pool(N)` | `new Gem(42)` | alloc from pool + constructor (fresh slot: zero-arg ctor тоже вызывается, ctor-less `new` пишет zero/field-default литерал — повторно занятый слот начинается с чистого состояния) | BSS static pool | `Gem *` (NULL = нет слота) | pointer copy + `a = NULL` | `drop()` или auto-drop |
 | `@heap` | `new Node(42)` | `malloc + constructor` | Heap | `Node*` (NULL) | pointer copy + `a = NULL` | auto-free при scope exit |
 
 #### Принципы
@@ -572,6 +572,10 @@ static void Gem_drop(Gem *self) {
 // Класс с owned-полями (string, value-класс, массив): деструктор всегда,
 // память по стратегии — `if (self) { Gem_free(self); <сброс бита>; }`
 // (правило «пустое тело → нет функции»: класс без owned-полей не получает X_free)
+
+// new зеркалит @heap (#399 ст. 2): после NULL-чека слот инициализируется
+// всегда — `*_pool_0 = Gem_new(...)` при конструкторе (zero-arg включительно)
+// или `*_pool_0 = (Gem){0}` без него: повторно занятый слот свежий
 ```
 
 ### Move semantics

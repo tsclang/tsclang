@@ -25,6 +25,7 @@ Result_void_TscError test(void) {
     if (_pool_0 == NULL) {
         return (Result_void_TscError){.ok = false, .error = (TscError){ .message = STR_LIT("pool exhausted: Spark") }};
     }
+    *_pool_0 = (Spark){0};
     Spark *s = _pool_0;
     Spark_drop(s);
     return (Result_void_TscError){.ok = true};
