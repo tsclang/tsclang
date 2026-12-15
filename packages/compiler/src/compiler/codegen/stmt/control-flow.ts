@@ -1,5 +1,5 @@
 import type { CodeGenContext } from '../../codegen.js';
-import type { Assign, Expression, SymbolInfo, Stmt, Switch, Block, New, TypeAnn } from '@tsclang/ast';
+import type { Assign, Drop, Expression, SymbolInfo, Stmt, Switch, Block, New, TypeAnn } from '@tsclang/ast';
 import type { ThrowsCtx } from '../top-level/decorators.js';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { _CELLABLE, _collectArrowCaptures } from '../misc/nested-fns.js';
@@ -288,6 +288,39 @@ export function _emitSyncTryThrow(
     p(`goto ${arm.label};`);
 }
 
+// #399 stage 2 §5: the drop(x) statement — every death point runs the
+// destructor, frees per the class strategy, then nulls the slot so the
+// scope-exit auto-drop no-ops on it. The variable is consumed (moved):
+// any later read is E002, exactly like a move-assign.
+function _emitDropStatement(ctx: CodeGenContext, dropExpr: Drop, stmt: Stmt, lines: string[], p: (s: string) => void, I: string): void {
+    ctx._checkNoBareThrows(dropExpr.expr);
+    const arg = dropExpr.expr;
+    if (arg?.kind !== 'Ident') {
+        throw ctx.errorCode('E416', stmt, { detail: 'drop() expects a local variable name' });
+    }
+    const sym = ctx.lookup(arg.name);
+    const t = sym?.ctype ?? '';
+    const inner = t.endsWith(' *') ? t.slice(0, -2) : null;
+    const cls = inner ? ctx.classes.get(inner) : null;
+    if (cls?._isPool) {
+        ctx._ensurePoolDrop(inner!);
+        p(`${cls._poolDropFn}(${arg.name});`);
+    } else if (cls?._isHeap) {
+        p(`if (${arg.name} != NULL) { ${ctx._heapDeathDrop(inner!, arg.name)}; }`);
+    } else {
+        throw ctx.errorCode('E416', stmt, { detail: `drop() can only be used on @heap/@pool pointers — "${arg.name}" is ${t || 'unknown'}` });
+    }
+    // Consume: null the slot right after the drop line and mark moved —
+    // the auto-drop at scope exit skips it, a re-read hits E002.
+    ctx._pushPostStmtCleanup(`${I}${arg.name} = NULL;`);
+    ctx._flushPostStmtCleanups(lines);
+    if (sym) {
+        sym._moved = true;
+        sym._movedLine = stmt.line;
+        sym._movedSourceNode = arg;
+    }
+}
+
 export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string[], depth: number) {
     ctx._currentNode = node;
     const I = ' '.repeat(ctx.indent * depth);
@@ -295,6 +328,13 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
     switch (node.kind) {
       case 'ExprStmt': {
         const expr = node.expr;
+        // #399 stage 2 §5: drop(x) — the universal ownership statement.
+        // Emits the death drop + nullout and consumes the variable (moved →
+        // E002 on re-read; the scope-exit auto-drop sees moved — no double free).
+        if (expr?.kind === 'Drop') {
+          _emitDropStatement(ctx, expr, node, lines, p, I);
+          break;
+        }
         // Bare async call discards the promise and swallows errors (#362
         // p.2): the async fn has no C symbol, so the call would not link.
         if (expr?.kind === 'Call' && expr.callee?.kind === 'Ident' && ctx._asyncFuncs?.has(expr.callee.name)) {

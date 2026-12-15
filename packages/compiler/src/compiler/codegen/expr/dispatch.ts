@@ -1054,19 +1054,11 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
       }
       case 'Yield':    { if (node.value) ctx._checkNoBareThrows(node.value); return node.value ? ctx.exprToC(node.value, lines, depth) : '0'; }
       case 'Drop': {
+        // #399 stage 2 §5.1: drop() is a statement-only builtin — the
+        // statement form (death drop + nullout + move marking) lives in the
+        // ExprStmt path. Reaching here means its void result is being used.
         ctx._checkNoBareThrows(node.expr);
-        // drop(x) for pool P* → P_drop(x)
-        const dropExpr = node.expr;
-        const dropSym = dropExpr?.kind === 'Ident' ? ctx.lookup(dropExpr.name) : null;
-        const dropType = dropSym?.ctype ?? ctx.inferType(dropExpr);
-        const _dpcn = dropType?.endsWith(' *') ? dropType.slice(0, -2) : null;
-        if (_dpcn && ctx.classes.get(_dpcn)?._isPool) {
-          ctx._ensurePoolDrop(_dpcn);
-          const _dc = ctx.classes.get(_dpcn);
-          const _dropArg = dropExpr?.kind === 'Ident' ? dropExpr.name : ctx.exprToC(dropExpr, lines, depth);
-          return `${_dc?._poolDropFn}(${_dropArg})`;
-        }
-        throw ctx.errorCode('E416', node, { detail: 'drop() can only be used on pool-allocated types' });
+        throw ctx.errorCode('E416', node, { detail: 'drop() returns void — use it as a statement: drop(x);' });
       }
       case 'NonNull': {
         const innerExpr: Expression = node.expr;

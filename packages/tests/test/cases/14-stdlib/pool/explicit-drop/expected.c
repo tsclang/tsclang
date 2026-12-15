@@ -28,7 +28,7 @@ Result_void_TscError test(void) {
     Gem *g = _pool_0;
     g->value = 99;
     Gem_drop(g);
-    Gem_drop(g);
+    g = NULL;
     return (Result_void_TscError){.ok = true};
 }
 

@@ -246,20 +246,9 @@ export function _dispatchConversion(ctx: CodeGenContext, node: Call, lines: stri
       }
     }
 
-    // drop(x) в†’ T_drop(x) for pool types
-    if (callee.kind === 'Ident' && callee.name === 'drop') {
-      const argNode = args[0]?.expr;
-      if (argNode) {
-        const argSym = argNode.kind === 'Ident' ? ctx.lookup(argNode.name) : null;
-        const argType = argSym?.ctype ?? ctx.inferType(argNode);
-        // #399 stage 1: pool refs are P* — detect via the class registry
-        const _pcn = argType?.endsWith(' *') ? argType.slice(0, -2) : null;
-        if (_pcn && ctx.classes.get(_pcn)?._isPool) {
-          ctx._ensurePoolDrop(_pcn);
-          return `${ctx.classes.get(_pcn)?._poolDropFn}(${ctx.exprToC(argNode, lines, depth)})`;
-        }
-      }
-    }
+    // NOTE: drop(x) never arrives as a Call — the parser intercepts the
+    // `drop` ident into a Drop node (statement handling in control-flow,
+    // expression position → E416 in dispatch). #399 stage 2.
     if (callee.kind === 'Ident' && callee.name === 'parseFloat') {
       // With explicit f64 type annotation, use panic version returning double
       if (ctx._expectedType === 'double') {

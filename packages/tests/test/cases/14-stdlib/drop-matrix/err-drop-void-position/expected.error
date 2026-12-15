@@ -1,0 +1,2 @@
+drop() returns void — use it as a statement: drop(x);
+error[E416]

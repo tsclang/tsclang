@@ -543,7 +543,8 @@ class Gem { value: i32; }
 // Используется через new (как обычный класс)
 let g = new Gem(42);
 g.value = 99;
-drop(g); // или auto-drop при выходе из scope
+drop(g); // явное освобождение слота — g = NULL, повторное чтение → E002
+         // (или auto-drop при выходе из scope)
 ```
 
 ### C-вывод
@@ -588,6 +589,33 @@ Gem *b = a;  // pointer copy
 a = NULL;    // zero-out source
 ```
 
+### `drop()` — явное освобождение (универсальный statement)
+
+`drop(x)` — statement-builtin (#399 ст. 2, дизайн-док §5): работает одинаково для `@heap` и `@pool` — «деструктор всегда, память по стратегии», затем переменная **потребляется** (consume, как move):
+
+```typescript
+let g = new Gem(42);
+drop(g);
+// g == null; чтение g.value — ❌ E002: use of moved value: "g"
+```
+
+C-вывод — точка смерти + nullout; авто-дроп на выходе из scope видит consumed и не делает ничего (двойного освобождения нет):
+
+```c
+Gem_drop(g);      // @pool: сброс бита маски (внутри guard if (self))
+g = NULL;
+
+if (it != NULL) { Item_free(it); tsc_free(it); }  // @heap: деструктор + free
+it = NULL;
+```
+
+Формы, которые не компилируются (`E416`):
+
+- `let b = drop(a);` — drop возвращает void, только statement-позиция
+- `a.drop()` / `Spark.drop(a)` — drop это свободная builtin-функция, не метод и не статик
+- `drop(this.field)`, `drop(arr[0])` — аргумент должен быть именем локальной переменной
+- `drop(v)` для не-ownership типов (стек-значение, `Arc`, `Ref`) — drop освобождает владение
+
 ### Pool-full → exception (не panic)
 
 ```typescript
@@ -619,7 +647,7 @@ child.next = root;
 - **N ≤ 64** — компилятор выдаёт ошибку для N > 64
 - **Работает на всех платформах** — desktop (детерминированный пул) и embedded (BSS)
 - **Pool-full** — обрабатывается через try/catch или throws-функции (Result-based error)
-- **Drop** — explicit `drop(g)` или auto-drop при выходе из scope (с проверкой `_moved`)
+- **Drop** — explicit `drop(g)` (консюмит: `g = NULL`, re-read → `E002`, см. выше) или auto-drop при выходе из scope (с проверкой `_moved`)
 
 ### Когда использовать
 
@@ -638,7 +666,7 @@ child.next = root;
 **Реализовано** (Шаг 2, коммит `cc97b2e`). Компилятор автоматически:
 - Генерирует единственную drop-функцию `X_free()` (#394 Ф3: `X_destructor` ликвидирован) — release string-полей + каскад по nullable-полям @heap-классов (#392). Правило «пустое тело → нет функции и нет вызова»: класс без owned-полей не получает `X_free`, точка смерти эмитит только `tsc_free(block)`
 - Emit `*_constructor()` wrapper поверх `*_new()`
-- Auto-malloc на `new X()`, auto-free на scope exit
+- Auto-malloc на `new X()`, auto-free на scope exit + явный `drop(x)` statement (#399 ст. 2, общий с `@pool`)
 - Move semantics с `a = NULL` zero-out
 - Use-after-move detection (E002)
 - Владение значением в указательном поле: drop переносится на владельца-поля (#359 п.2, см. ниже)

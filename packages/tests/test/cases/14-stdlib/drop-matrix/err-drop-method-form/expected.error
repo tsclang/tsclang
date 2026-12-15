@@ -1,0 +1,2 @@
+use the builtin form: drop(a);
+error[E416]

@@ -89,6 +89,16 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
     }
     const prop  = callee.prop;
     const sym: SymbolInfo | null = baseObject.kind === 'Ident' ? ctx.lookup(baseObject.name) : null;
+    // #399 stage 2 §5.1: drop is a free-function builtin — both method forms
+    // (a.drop(), Class.drop(a)) would bypass the consume rule, so reject them.
+    if (prop === 'drop') {
+      const _dropArg = args[0]?.expr?.kind === 'Ident'
+        ? args[0].expr.name
+        : (baseObject.kind === 'Ident' ? baseObject.name : 'x');
+      throw ctx.errorCode('E416', baseObject, {
+        detail: `use the builtin form: drop(${_dropArg});`,
+      });
+    }
     if (prop === 'upgrade' && sym?.isWeak) ctx._inWeakUpgrade = true;
     const objC = ctx.exprToC(baseObject, lines, depth);
     if (prop === 'upgrade' && sym?.isWeak) ctx._inWeakUpgrade = false;
@@ -885,10 +895,6 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
       const poolDef = ctx.classes.get(baseObject.name);
       if (poolDef?._isPool && prop === 'alloc') {
         throw ctx.errorCode('E416', baseObject, { detail: `PoolClass.alloc() is removed; use "new ${baseObject.name}()" instead` });
-      }
-      if (poolDef?._isPool && prop === 'drop') {
-        ctx._ensurePoolDrop(baseObject.name);
-        return `${poolDef._poolDropFn}(${argsC})`;
       }
     }
 

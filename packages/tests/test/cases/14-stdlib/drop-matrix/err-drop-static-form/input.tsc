@@ -1,0 +1,9 @@
+// #399 stage 2 §5.1: drop is a free-function builtin, not a class static —
+// Spark.drop(a) does not consume, so it must not compile.
+@pool(2) class Spark { energy: i32; }
+
+function main(): void throws Error {
+    let a = new Spark();
+    Spark.drop(a);
+    console.log(a.energy);
+}

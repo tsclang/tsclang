@@ -1,0 +1,9 @@
+// #399 stage 2 §5.2: drop() consumes the value — any read after is E002.
+@pool(2) class Spark { energy: i32; }
+
+function main(): void throws Error {
+    let a = new Spark();
+    a.energy = 42;
+    drop(a);
+    console.log(a.energy);
+}
