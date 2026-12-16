@@ -560,6 +560,11 @@ class Context {
   // Stored promises (#362 p.2): `const p = a()` in an async function defers
   // the call until the first `await p` — var name → the deferred call.
   _deferredPromises!: Map<string, { callName: string; args: Argument[] }>;
+  // Eager promises (#398 Ф3): `const p = Promise.resolve(v)` / `Promise.reject(e)`
+  // in an async function — a resolved struct VALUE, not a deferred call. The
+  // registry is the only way to tell them apart: the `Promise_i32` ctype is
+  // shared with new-Promise snapshots, params and aliases. Var name → types.
+  _eagerPromises!: Map<string, { promiseType: string; inner: string; rejected?: boolean }>;
   _generatorFuncs!: Map<string, GenFuncInfo>;
   _capturedSignalMap!: Map<string, string>;
   _persistentCaptureRefs!: Map<string, string>;
@@ -961,6 +966,7 @@ class Context {
     this._asyncFuncs = new Map();
     this._asyncFuncNames = new Set();
     this._deferredPromises = new Map();
+    this._eagerPromises = new Map();
     this._generatorFuncs = new Map();
     this._capturedSignalMap = new Map();
     this._persistentCaptureRefs = new Map();
@@ -2552,7 +2558,7 @@ class Context {
   // (TSC_EMBEDDED runtime branch), fail-fast heap wrappers elsewhere.
   _envAlloc(): string { return this._optsAllocator === 'static' ? 'tsc_env_alloc' : 'tsc_malloc'; }
   _emitIterableImpl(className: string, iterMethod: IterMethod, elemCType: string) { return miscFns._emitIterableImpl(this, className, iterMethod, elemCType); }
-  _emitPromiseTypedef(promiseType: string, innerType: string) { return miscFns._emitPromiseTypedef(this, promiseType, innerType); }
+  _emitPromiseTypedef(promiseType: string, innerType: string, errType?: string) { return miscFns._emitPromiseTypedef(this, promiseType, innerType, errType); }
   _emitSpawnBlock(varName: string | null, body: Stmt | Expression, throwsTypes: TypeAnn[] | null, lines: string[], depth: number) { return miscFns._emitSpawnBlock(this, varName, body, throwsTypes, lines, depth); }
   _collectFreeVars(lambda: { params: Param[]; body: Block | Expression | null }) { return miscFns._collectFreeVars(this, lambda); }
   _avrSleepModeToC(node: Expression) { return miscFns._avrSleepModeToC(this, node); }

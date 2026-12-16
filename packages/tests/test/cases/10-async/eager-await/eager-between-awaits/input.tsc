@@ -1,0 +1,10 @@
+// An eager promise stored between two real suspends lives in the state
+// frame; its await takes no state slot, so slot indices stay in sync.
+async function work(): i32 { return 21 as i32; }
+async function main(): void {
+    const a = await work();
+    const p = Promise.resolve(a + 1);
+    const e = await p;
+    const b = await work();
+    console.log(a + e + b);
+}

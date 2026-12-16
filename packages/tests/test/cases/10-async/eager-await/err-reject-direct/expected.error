@@ -1,0 +1,2 @@
+error[E415]
+TypeError: await on a rejected eager promise is not supported yet — error propagation for eager promises lands with the error-model work; use 'Promise.resolve' for ready values

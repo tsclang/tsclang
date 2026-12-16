@@ -438,11 +438,17 @@ heap, никакого ручного планировщика.
   функции), `await f()` (вызов через alias `const f = work`), `await
   square()` (sync-функция). Ранее такой await молча отбрасывал всё poll-тело
   (пустая программа без диагностики)
-- `await` на eager-значении `Promise<T>` (`Promise.resolve(...)` или
-  `new Promise<T>(...)`) — E415: eager-зона ещё не легализована; await'ить
-  async-функцию по имени или stored-вызов. `new Promise<T>()` с явным
-  type-аргументом тоже E415 (executor-модель не поддержана), без type-аргумента —
-  E120, как в TS
+- `await` на stored-значении `Promise.resolve(v)` — **легально** (#398 Ф3):
+  eager-промис — это готовое значение, await извлекает его на месте без
+  state-слота и без приостановки (no-op переход, канон Ф1). Повторный await
+  того же значения легален и идемпотентен — в отличие от lazy stored-промиса,
+  правило per-invocation на значения не распространяется. Подробности —
+  раздел «Eager promises» ниже
+- `await` на остальных eager-значениях `Promise<T>` — E415: `Promise.reject`
+  (нет распространения ошибок до error-модели), `new Promise<T>(...)`
+  (executor-модель; с явным type-аргументом — E415 на конструкции, без
+  type-аргумента — E120, как в TS), Promise из параметров/aliases/sync-функций
+  (нет записи в реестре — легальна только декларация `const p = Promise.resolve(v)`)
 
 ```typescript
 // ✅ ok
@@ -507,6 +513,47 @@ const vals = await Promise.all([x, y]);   // оба резолвятся чер�
   eager-значение `Promise<T>`; await'ь промис первым.
 - Stored-декларация вне async-функции (в sync-функции или на top-level) —
   реестр deferred существует только внутри async-кадра.
+
+### Eager promises (`const p = Promise.resolve(v)`)
+
+`Promise.resolve(v)` создаёт **уже resolved** значение — не задачу (#398 Ф3).
+В async-функции оно живёт полем state-кадра (`Promise_T p`), а `await p`
+извлекает значение на месте: `v = self->p._result`. Это не приостановка —
+готовый промис никогда не отдаёт управление планировщику, поэтому eager-await
+не занимает state-слот (`_await_N`) и не порождает переход `case N` (канон Ф1:
+await на ready-промисе — no-op переход).
+
+```typescript
+async function main(): void {
+    const p = Promise.resolve(42 as i32);   // кадр: Promise_i32 p
+    const v = await p;                      // v = p._result, без слота
+    console.log(v);                         // 42
+}
+```
+
+**Правила:**
+
+- Аннотация `const p: Promise<i32> = Promise.resolve(7)` контекстуально
+  типизирует литерал — annotation выигрывает у вывода (голый `7` иначе
+  взял бы defaultNumber, f64)
+- Повторный `await p` легален и идемпотентен: значение, а не consumable —
+  правило per-invocation (#362 п.2) касается только lazy stored-вызовов
+- Прямая форма `const v = await Promise.resolve(x)` эквивалентна `const v = x`
+- `await p;` как ExprStmt — no-op (проверка легальности выполняется, значения
+  нет)
+- Деструктуризация `const [x] = await p` — E415: eager-промис сходится одним
+  значением; await'ь его в переменную (`const v = await p`)
+
+**Ограничения (E415):**
+
+- `await` на `Promise.reject` (stored или прямой) — распространения ошибок
+  для eager-значений нет до error-модели; используй `Promise.resolve`
+- `await` на `new Promise<T>(executor)` — executor-модель синхронного
+  снапшота остаётся sync-only; внутри async-функции конструкция сама
+  отвергается на месте (`'new Promise<T>(...)' is not supported yet`)
+- `await` на Promise-значении без реестра (параметр, alias, возврат sync-функции) —
+  легальна только декларация `const p = Promise.resolve(v); await p` или
+  вызов async-функции
 
 ### Позиции await и передача аргументов
 

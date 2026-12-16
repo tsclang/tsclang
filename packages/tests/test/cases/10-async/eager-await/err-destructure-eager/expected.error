@@ -1,0 +1,2 @@
+error[E415]
+TypeError: cannot destructure an eager promise — await it into a variable ('const v = await p')

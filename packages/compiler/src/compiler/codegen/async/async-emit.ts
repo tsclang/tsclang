@@ -99,6 +99,8 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
     // Stored-promise registry is per-function (#362 p.2): names must not
     // leak into the next async body.
     ctx._deferredPromises.clear();
+    // Eager-promise registry is per-function too (#398 Ф3) — same leak rule.
+    ctx._eagerPromises.clear();
 
     // Register BEFORE scanning the body: a self-recursive `await name(...)`
     // (or a forward reference to a not-yet-emitted async fn) must resolve to
@@ -156,6 +158,19 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
         const elemIdent = f.ctype.slice(6);
         const etC = ctx._arrIdentToCType(elemIdent);
         ctx._ensureArrayStruct(f.ctype, etC);
+      }
+      if (f.ctype.startsWith('Promise_')) {
+        // #398 Ф3: the typedef must precede the state struct that uses it —
+        // the poll body would otherwise push it after (invalid C: unknown
+        // type in the field list). Exact parts come from the scan registry
+        // (reject shapes carry an err arm); the ident-parse fallback covers
+        // registry-less fields (new-Promise snapshots, annotations).
+        const eager = ctx._eagerPromises.get(f.name);
+        const innerIdent = f.ctype.slice('Promise_'.length).split('_')[0];
+        const inner = eager?.inner ?? ctx._arrIdentToCType(innerIdent);
+        const err = eager?.rejected
+          ? f.ctype.slice(`Promise_${innerIdent}_`.length) : undefined;
+        ctx._emitPromiseTypedef(f.ctype, inner, err);
       }
     }
     for (const af of awaitStates) {
@@ -675,16 +690,39 @@ export function _checkAwaitTarget(ctx: CodeGenContext, awaitNode: { expr?: Expre
       }
       const sym = ctx.lookup(expr.name);
       if (sym && !sym._isAsync && sym.varKind) {
-        // #398 Ф2: an eager Promise value IS a Promise — the generic E112
-        // text read as nonsense ("got Promise_f64"). Name the real gap: the
-        // eager zone is not legalized yet (Ф3); lazy awaits are the way.
+        // #398 Ф3: stored eager promise — legal iff it came from
+        // Promise.resolve (the scan registry). A rejected value has no error
+        // propagation yet; registry-less Promise ctypes (new-Promise
+        // executor snapshots, params, aliases) stay E415 until their models
+        // land.
+        const eagerEntry = ctx._eagerPromises?.get(expr.name);
+        if (eagerEntry) {
+          if (eagerEntry.rejected) {
+            throw ctx.errorCode('E415', awaitNode, {
+              detail: `TypeError: await on a rejected eager promise is not supported yet — error propagation for eager promises lands with the error-model work; use 'Promise.resolve' for ready values`,
+            });
+          }
+          return;
+        }
+        // #398 Ф3: an eager Promise value IS a Promise — the generic E112
+        // text read as nonsense ("got Promise_f64"). Name the real gap: only
+        // registry-tracked resolve values and async calls are awaitable.
         if (sym.ctype?.startsWith('Promise_')) {
           throw ctx.errorCode('E415', awaitNode, {
-            detail: `TypeError: await on an eager Promise value is not supported yet — await an async function call ('await fn()') or a stored call ('const p = fn(); await p') instead`,
+            detail: `TypeError: await on this eager Promise value is not supported yet — only a stored 'Promise.resolve' value ('const p = Promise.resolve(v); await p') or an async function call can be awaited`,
           });
         }
         throw ctx.errorCode('E112', awaitNode, { detail: `"await" can only be applied to Promise<T>, got ${sym.ctype ?? 'unknown'}` });
       }
+    }
+    // #398 Ф3: direct await on Promise.reject — no error propagation for
+    // eager values yet; give the precise text before the generic one below.
+    if (expr.kind === 'Call' && expr.callee?.kind === 'Member' &&
+        expr.callee.object?.kind === 'Ident' && expr.callee.object.name === 'Promise' &&
+        expr.callee.prop === 'reject') {
+      throw ctx.errorCode('E415', awaitNode, {
+        detail: `TypeError: await on a rejected eager promise is not supported yet — error propagation for eager promises lands with the error-model work; use 'Promise.resolve' for ready values`,
+      });
     }
     // Method call that no known awaitable route claims (#362 p.1): without
     // per-method state machines there is nothing to poll — the await used to

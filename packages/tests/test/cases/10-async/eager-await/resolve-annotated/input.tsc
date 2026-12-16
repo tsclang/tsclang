@@ -1,0 +1,7 @@
+// Annotated eager promise: the frame field is assigned the compound literal
+// (the raw `self->p = Promise.resolve(7)` leak is the bug this locks out).
+async function main(): void {
+    const p: Promise<i32> = Promise.resolve(7);
+    const v = await p;
+    console.log(v);
+}

@@ -1,0 +1,6 @@
+// await on a .then chain: method-call awaits stay E415 (no per-method
+// state machines) — this must not silently vanish.
+async function main(): void {
+    const v = await Promise.resolve(5 as i32).then((n: i32): i32 => n + 1);
+    console.log(v);
+}

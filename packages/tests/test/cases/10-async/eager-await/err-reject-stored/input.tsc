@@ -1,0 +1,7 @@
+// A rejected eager promise has no error propagation yet — awaiting it must
+// be a compile error, not a silent garbage-value extraction.
+async function main(): void {
+    const p = Promise.reject<i32>();
+    const v = await p;
+    console.log(v);
+}

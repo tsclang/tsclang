@@ -4,7 +4,7 @@ import type { SymbolInfo } from '@tsclang/ast';
 import { resolveDecimalBase } from '../types/decimal.js';
 import { RUNTIME_CHANNEL_IDENTS, _arcValueSlotInner } from '../types/helpers.js';
 import { ensureAtomicCType, ensureChannelCType, ensureSignalCType } from '../types/infer.js';
-import { _isInteriorMutableCollection } from '../misc/emit-helpers.js';
+import { _isInteriorMutableCollection, _promiseCtorInfo } from '../misc/emit-helpers.js';
 import { heapArrayLitStore, closureArrayLitElems, borrowedElemRetains } from '../misc/arrays.js';
 import { _emitArcFieldInits, _arcHandleDropC } from '../misc/arc-helpers.js';
 export const PRIMITIVE_IDENTS = new Set(['i8','i16','i32','i64','u8','u16','u32','u64','f32','f64','d8','d16','d32','d64','boolean','usize']);
@@ -899,41 +899,31 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           }
         }
 
-        // Promise.resolve(expr) С‚Р–Рў Promise_T typedef + struct init
+        // Promise.resolve(expr) → Promise_T typedef + struct init
         if (init?.kind === 'Call' &&
             init.callee?.kind === 'Member' &&
             init.callee.object?.kind === 'Ident' && init.callee.object.name === 'Promise' &&
             init.callee.prop === 'resolve') {
-          const arg = init.args?.[0]?.expr;
-          const innerType = arg ? ctx.inferType(arg) : 'int32_t';
-          const typeIdent = ctx.cTypeToIdent(innerType);
-          const promiseType = `Promise_${typeIdent}`;
-          ctx._emitPromiseTypedef(promiseType, innerType);
-          const argC = arg ? ctx.exprToC(arg, lines, depth) : '0';
-          p(`${promiseType} ${name} = { ._done = true, ._result = ${argC}, ._ok = true };`);
-          ctx.define(name, { ctype: promiseType, varKind });
+          // #398 Ф3: types computed by the shared ctor helper — the scan and
+          // the expression route (callToC) must agree with this initializer.
+          const info = _promiseCtorInfo(ctx, init);
+          ctx._emitPromiseTypedef(info.promiseType, info.innerCType);
+          const argC = init.args?.[0]?.expr ? ctx.exprToC(init.args[0].expr, lines, depth) : '0';
+          p(`${info.promiseType} ${name} = { ._done = true, ._result = ${argC}, ._ok = true };`);
+          ctx.define(name, { ctype: info.promiseType, varKind });
           return;
         }
 
-        // Promise.reject<T>(error) С‚Р–Рў Promise_T_E typedef + rejected struct
+        // Promise.reject<T>(error) → Promise_T_E typedef + rejected struct
         if (init?.kind === 'Call' &&
             init.callee?.kind === 'Member' &&
             init.callee.object?.kind === 'Ident' && init.callee.object.name === 'Promise' &&
             init.callee.prop === 'reject') {
-          const tArg = init.typeArgs?.[0];
-          const innerType = tArg ? ctx.resolveType(tArg) : 'int32_t';
-          const typeIdent = ctx.cTypeToIdent(innerType);
-          const errArg = init.args?.[0]?.expr;
-          const errType = errArg ? ctx.inferType(errArg) : 'TscError';
-          const promiseType = `Promise_${typeIdent}_${errType}`;
-          if (!ctx._emittedPromiseTypes.has(promiseType)) {
-            ctx._emittedPromiseTypes.add(promiseType);
-            ctx._topBlank();
-            ctx.topLevel.push(`typedef struct { bool _done; ${innerType} _result; bool _ok; ${errType} _error; } ${promiseType};`);
-          }
-          const errC = errArg ? ctx.exprToC(errArg, lines, depth) : '0';
-          p(`${promiseType} ${name} = { ._done = true, ._ok = false, ._error = ${errC} };`);
-          ctx.define(name, { ctype: promiseType, varKind });
+          const info = _promiseCtorInfo(ctx, init);
+          ctx._emitPromiseTypedef(info.promiseType, info.innerCType, info.errCType);
+          const errC = init.args?.[0]?.expr ? ctx.exprToC(init.args[0].expr, lines, depth) : '0';
+          p(`${info.promiseType} ${name} = { ._done = true, ._ok = false, ._error = ${errC} };`);
+          ctx.define(name, { ctype: info.promiseType, varKind });
           return;
         }
 

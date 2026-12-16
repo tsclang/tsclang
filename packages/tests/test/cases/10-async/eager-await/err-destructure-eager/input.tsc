@@ -1,0 +1,7 @@
+// An eager promise holds one value, not a group — destructuring makes no
+// sense and must not fall into the array-destructure path.
+async function main(): void {
+    const p = Promise.resolve(5 as i32);
+    const [x] = await p;
+    console.log(x);
+}

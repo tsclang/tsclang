@@ -1,5 +1,5 @@
 import type { CodeGenContext } from '../../codegen.js';
-import type { Stmt, Expression, Param, Block, FuncDecl, TypeAnn, Arrow, Throw } from '@tsclang/ast';
+import type { Stmt, Expression, Param, Block, FuncDecl, TypeAnn, Arrow, Throw, Member, Call } from '@tsclang/ast';
 import { emitThrowsResultTypedef } from '../types/result.js';
 
 export interface IterMethod { body?: { body?: Stmt[]; stmts?: Stmt[] } | null; }
@@ -114,12 +114,38 @@ export function _emitIterableImpl(ctx: CodeGenContext, className: string, iterMe
 }
 
   // Emit `typedef struct {...} Promise_T;` once per type
-export function _emitPromiseTypedef(ctx: CodeGenContext, promiseType: string, innerType: string) {
+export function _emitPromiseTypedef(ctx: CodeGenContext, promiseType: string, innerType: string, errType?: string) {
 
     if (ctx._emittedPromiseTypes.has(promiseType)) return;
     ctx._emittedPromiseTypes.add(promiseType);
     ctx._topBlank();
-    ctx.topLevel.push(`typedef struct { bool _done; ${innerType} _result; bool _ok; ${innerType} _error; } ${promiseType};`);
+    // #398 Ф3: errType — reject variants carry a dedicated error arm
+    // (`Promise_i32_AppError`); resolve keeps the inner-typed `_error`.
+    ctx.topLevel.push(`typedef struct { bool _done; ${innerType} _result; bool _ok; ${errType ?? innerType} _error; } ${promiseType};`);
+}
+
+  // #398 Ф3: shared type computation for the eager promise constructors —
+  // one source of truth for the scan (frame field typing + registry), the
+  // expression emitter (compound literal) and the sync VarDecl path.
+  // resolve infers the value type from the argument; reject takes an explicit
+  // <T> and infers the error arm from its argument. Ident arguments consult
+  // _preScanTypes first: the scan runs before the symbols exist.
+export interface PromiseCtorInfo { kind: 'resolve' | 'reject'; promiseType: string; innerCType: string; errCType: string; }
+export function _promiseCtorInfo(ctx: CodeGenContext, call: Call): PromiseCtorInfo {
+    const callee = call.callee as Member;
+    const arg = call.args?.[0]?.expr ?? null;
+    const argType = arg?.kind === 'Ident'
+      ? (ctx._preScanTypes?.get(arg.name) ?? ctx.lookup(arg.name)?.ctype ?? ctx.inferType(arg))
+      : (arg ? ctx.inferType(arg) : null);
+    if (callee.prop === 'resolve') {
+      const innerType = argType || 'int32_t';
+      return { kind: 'resolve', promiseType: `Promise_${ctx.cTypeToIdent(innerType)}`, innerCType: innerType, errCType: innerType };
+    }
+    // reject: <T> from the call's typeArgs, the error arm from the argument
+    const tArg = call.typeArgs?.[0];
+    const innerType = tArg ? ctx.resolveType(tArg) : 'int32_t';
+    const errType = argType || 'TscError';
+    return { kind: 'reject', promiseType: `Promise_${ctx.cTypeToIdent(innerType)}_${errType}`, innerCType: innerType, errCType: errType };
 }
 
   // Emit a spawn block: generate env struct, fn, and call site code

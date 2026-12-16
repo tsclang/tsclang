@@ -4,6 +4,7 @@ import type { Expression, Call, Argument, SymbolInfo, Param, TypeRef } from '@ts
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { escapeCString } from '../expr/literals.js';
 import { _moveZeroableC } from '../stmt/vardecl.js';
+import { _promiseCtorInfo } from '../misc/emit-helpers.js';
 import { heapArrayLitStore } from '../misc/arrays.js';
 
 // True when the expression contains a Call anywhere — such a callee has side
@@ -46,6 +47,29 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
       throw ctx.errorCode('E415', node, {
         detail: `TypeError: .${callee.prop} on a stored (lazy) promise is not supported — await it first ('const v = await ${callee.object.name}') or use an eager Promise`,
       });
+    }
+
+    // #398 Ф3: eager promise constructors in expression position —
+    // `Promise.resolve(v)` / `Promise.reject<T>(e)` are plain struct values.
+    // The VarDecl emitter builds the initializer directly (vardecl.ts); this
+    // is the expression twin, without which a promoted frame-field assignment
+    // emitted the raw text `self->q = Promise.resolve(7)` — invalid C.
+    // ctx._expectedType: the assignment target (frame field / annotated decl)
+    // wins over re-inference — the scan typed the field before symbols
+    // existed and the two must agree.
+    if (callee.kind === 'Member' && callee.object?.kind === 'Ident' &&
+        callee.object.name === 'Promise' &&
+        (callee.prop === 'resolve' || callee.prop === 'reject')) {
+      const info = _promiseCtorInfo(ctx, node);
+      const target = ctx._expectedType?.startsWith('Promise_') && ctx._expectedType !== info.promiseType
+        ? ctx._expectedType : info.promiseType;
+      const innerType = ctx._arrIdentToCType(target.slice('Promise_'.length).split('_')[0]);
+      ctx._emitPromiseTypedef(target, innerType, info.kind === 'reject' ? info.errCType : undefined);
+      const argC = node.args?.[0]?.expr ? ctx.exprToC(node.args[0].expr, lines, depth) : '0';
+      if (info.kind === 'resolve') {
+        return `(${target}){ ._done = true, ._result = ${argC}, ._ok = true }`;
+      }
+      return `(${target}){ ._done = true, ._ok = false, ._error = ${argC} }`;
     }
 
     // Namespace import: Lib.someFunc(...) в†’ desugar to Ident call

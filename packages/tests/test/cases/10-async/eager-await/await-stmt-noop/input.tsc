@@ -1,0 +1,6 @@
+// Statement-position eager await: nothing to wait for, value discarded.
+async function main(): void {
+    const p = Promise.resolve(1 as i32);
+    await p;
+    console.log(2 as i32);
+}

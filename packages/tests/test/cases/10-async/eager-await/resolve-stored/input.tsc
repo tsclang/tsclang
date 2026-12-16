@@ -1,0 +1,7 @@
+// An eager Promise.resolve value is a resolved struct — await extracts the
+// value in place: no state slot, no suspension (#398 F3).
+async function main(): void {
+    const p = Promise.resolve(42 as i32);
+    const v = await p;
+    console.log(v);
+}

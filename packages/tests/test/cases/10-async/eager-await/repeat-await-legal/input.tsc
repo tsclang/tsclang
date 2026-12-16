@@ -1,0 +1,8 @@
+// An eager promise is a value: repeated awaits extract the same result —
+// no per-invocation consumable, unlike a stored lazy call (#398 F1).
+async function main(): void {
+    const p = Promise.resolve(5 as i32);
+    const a = await p;
+    const b = await p;
+    console.log(a + b);
+}

@@ -425,6 +425,24 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       const ai = ctx._awaitInfoOf(s.init);
       if (!ai) return;
 
+      // #398 Ф3: eager await — the promise is already resolved; extract the
+      // value in place. No state slot (the scan skips it), no case
+      // transition: this await cannot yield, so nothing here resumes twice.
+      if (ai.kind === 'eager' || ai.kind === 'eager-direct') {
+        const rhs = ai.kind === 'eager'
+          ? `${ctx._selfCtx!.promoted.has(ai.name!) ? `self->${ai.name}` : ai.name}._result`
+          : (ai.args?.[0]?.expr ? ctx._selfE(ai.args[0].expr) : '0');
+        if (ai.resultCType) {
+          if (ctx._selfCtx!.promoted.has(s.name)) {
+            lines.push(`${I}self->${s.name} = ${rhs};`);
+          } else {
+            lines.push(`${I}${ai.resultCType} ${s.name} = ${rhs};`);
+          }
+          ctx.define(s.name, { ctype: ai.resultCType, varKind: s.varKind, isPointer: ai.resultCType.endsWith(' *') });
+        }
+        return;
+      }
+
       // Promise.all bound to a single variable (#362 p.3): homogeneous items
       // bind to an Array_T view over the <name>_data[N] frame field scanned
       // above — a non-owning view (capacity = 0, tsc_array_free skips it).
@@ -620,8 +638,15 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
 
     // ── await in VarDestructArr (const [x,y] = await Promise.all([...])) ──
     if (s.kind === 'VarDestructArr' && s.init?.kind === 'Await') {
+      ctx._checkAwaitTarget(s.init);
       ctx._checkBorrowsAcrossAwait(s.init);
       const ai = ctx._awaitInfoOf(s.init);
+      // #398 Ф3: an eager promise settles with a single value — there is no
+      // tuple to destructure. Without this the promise-* filter below fell
+      // through silently and the pattern elements never got declared.
+      if (ai && (ai.kind === 'eager' || ai.kind === 'eager-direct')) {
+        throw ctx.errorCode('E415', s, { detail: `TypeError: cannot destructure an eager promise — await it into a variable ('const v = await p')` });
+      }
       if (!ai || !ai.kind.startsWith('promise-')) return;
       _validatePromiseGroupItems(ctx, ai, s);
       const patElems = s.pattern as unknown as (ArrayPatternElement | null)[];
@@ -875,6 +900,9 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       ctx._checkBorrowsAcrossAwait(s.expr);
       const ai = ctx._awaitInfoOf(s.expr);
       if (!ai) return;
+      // #398 Ф3: eager await as a statement — nothing to wait for and the
+      // value is discarded; the legality check already ran above.
+      if (ai.kind === 'eager' || ai.kind === 'eager-direct') return;
       _validatePromiseGroupItems(ctx, ai, s);
 
       // Promise.all / allSettled / race / any as statement (no result capture)
@@ -1658,10 +1686,20 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
               return;
             }
           }
-          const ct = stmt.typeAnn ? ctx.resolveType(stmt.typeAnn)
+          let ct = stmt.typeAnn ? ctx.resolveType(stmt.typeAnn)
                    : (init ? (ctx.inferType(init) || null) : null);
+          // #398 Ф3: eager promise decls are typed by the scan registry
+          // (inferType does not model the constructors) — keeps ctx.define
+          // honest for later lookups, e.g. _checkAwaitTarget's sym.ctype.
+          if (!ct) {
+            const eagerEntry = ctx._eagerPromises?.get(name);
+            if (eagerEntry) ct = eagerEntry.promiseType;
+          }
           const prevExpected = ctx._expectedType;
-          if (ct?.startsWith('Array_')) ctx._expectedType = ct;
+          // Promise_: like Array_, the assignment target (frame field /
+          // annotation) wins over re-inference in the constructor branch of
+          // callToC — the scan typed the field before symbols existed.
+          if (ct?.startsWith('Array_') || ct?.startsWith('Promise_')) ctx._expectedType = ct;
           let initC = ctx._selfE(init);
           ctx._expectedType = prevExpected;
           if (initC === '{0}' && ct) initC = `(${ct}){0}`;

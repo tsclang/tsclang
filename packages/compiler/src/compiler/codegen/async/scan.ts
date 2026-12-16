@@ -1,6 +1,7 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { Stmt, Expression, Param, Block, Ident, ArrayPatternElement, Call, TypeRef, Await, Yield, Spawn } from '@tsclang/ast';
 import { _awaitItemCallNameResolved } from './helpers.js';
+import { _promiseCtorInfo } from '../misc/emit-helpers.js';
 
 export interface FieldInfo { name: string; ctype: string; }
 export interface SpawnInfo { userVar: string; threadVar: string; envType: string; fnName: string; envVar: string; freeVars: { name: string; ctype: string; selfField?: boolean }[]; throwsTypeName: string | null; }
@@ -104,6 +105,35 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
                   ct = `Array_${elemIdent}`;
                 }
               }
+            } else if (init?.kind === 'Call' && init.callee?.kind === 'Member' &&
+                       init.callee.object?.kind === 'Ident' && init.callee.object.name === 'Promise' &&
+                       (init.callee.prop === 'resolve' || init.callee.prop === 'reject')) {
+              // #398 Ф3: eager promise — typed from the constructor (the
+              // emitter builds the struct from the init, so it wins over a
+              // typeAnn — reject shapes carry an extra error segment).
+              // Registered for the await check: only Promise.resolve values
+              // are awaitable in this step (reject has no error propagation,
+              // new Promise(executor) snapshots are a separate model).
+              // A `Promise<i32>` annotation contextually types the resolve
+              // literal (TS semantics) and wins over ctor inference — a bare
+              // `7` would otherwise default to f64 and split scan/emission.
+              const info = _promiseCtorInfo(ctx, init);
+              const annCt = typeAnn ? ctx.resolveType(typeAnn) : null;
+              let promiseType = info.promiseType;
+              let inner = info.innerCType;
+              if (info.kind === 'resolve' && annCt?.startsWith('Promise_') && annCt !== info.promiseType) {
+                promiseType = annCt;
+                inner = ctx._arrIdentToCType(annCt.slice('Promise_'.length).split('_')[0]);
+              }
+              if (info.kind === 'resolve') ctx._eagerPromises.set(name, { promiseType, inner });
+              else ctx._eagerPromises.set(name, { promiseType: info.promiseType, inner: info.innerCType, rejected: true });
+              ct = info.kind === 'resolve' ? promiseType : info.promiseType;
+            } else if (init?.kind === 'New' && init.name === 'Promise' && (init.typeArgs?.length ?? 0) > 0) {
+              // new Promise<T>(executor): the sync snapshot model — typed so
+              // the frame field matches the emitter, but NOT registered:
+              // awaiting it stays E415 until the executor model lands
+              // (#398 Ф3 later step).
+              ct = `Promise_${ctx.cTypeToIdent(ctx.resolveType(init.typeArgs![0]))}`;
             } else if (typeAnn) {
               ct = ctx.resolveType(typeAnn);
             } else if (init?.kind === 'Call' && init.callee?.kind === 'Ident') {
@@ -563,6 +593,10 @@ export function _collectAwaitStates(ctx: CodeGenContext, body: Block | null) {
                             stateType: sub?.stateType ?? `${callName}_state` });
             }
           } else if (ai) {
+            // #398 Ф3: eager awaits (a stored Promise.resolve value / a direct
+            // resolve) never suspend — no state field, and the emitter must
+            // not advance actx.awaitIdx for them (slot indices stay in sync).
+            if (ai.kind === 'eager' || ai.kind === 'eager-direct') continue;
             result.push({ fieldName: `_await_${awaitIdx++}`, stateType: ai.stateType ?? 'tsc_unknown',
                           isUnknown: ai.kind === 'unknown', awaitNode: ae });
           }

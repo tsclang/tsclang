@@ -1,5 +1,6 @@
 import type { TypeAnn, TypeRef, Await, Argument, Expression } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
+import { _promiseCtorInfo } from '../misc/emit-helpers.js';
 
 export interface AwaitInfo {
   kind: string;
@@ -114,9 +115,25 @@ export function _awaitInfoOf(ctx: CodeGenContext, awaitNode: Await): AwaitInfo |
       return { kind: 'async', name: deferred.callName, stateType: info.stateType,
                pollFn: info.pollFn, resultCType: valueCType, isResult, args: deferred.args };
     }
+    // #398 Ф3: eager stored promise — `const p = Promise.resolve(v)` is a
+    // resolved struct in the state frame. Await extracts the value in place:
+    // no state slot, no suspension (a ready promise never yields). Rejected
+    // entries never get here — _checkAwaitTarget E415s them first.
+    const eager = ctx._eagerPromises?.get(expr.name);
+    if (eager && !eager.rejected) {
+      return { kind: 'eager', name: expr.name, resultCType: eager.inner };
+    }
   }
 
   if (expr.kind === 'Call') {
+      // #398 Ф3: direct eager await — `await Promise.resolve(v)`: the value
+      // materializes at the await point, nothing to poll. Reject stays E415
+      // in _checkAwaitTarget (no error propagation for eager values yet).
+      if (expr.callee?.kind === 'Member' && expr.callee.object?.kind === 'Ident' &&
+          expr.callee.object.name === 'Promise' && expr.callee.prop === 'resolve') {
+        const info = _promiseCtorInfo(ctx, expr);
+        return { kind: 'eager-direct', resultCType: info.innerCType, args: expr.args };
+      }
       const callee = expr.callee?.kind === 'Ident' ? expr.callee.name : null;
 
       if (callee === 'sleep') {

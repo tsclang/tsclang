@@ -1,0 +1,5 @@
+// Direct await on a rejected eager promise — same gap as the stored form.
+async function main(): void {
+    const v = await Promise.reject<i32>();
+    console.log(v);
+}

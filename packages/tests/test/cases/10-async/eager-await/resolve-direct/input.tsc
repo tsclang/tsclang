@@ -1,0 +1,5 @@
+// Direct eager await: the value materializes at the await point.
+async function main(): void {
+    const v = await Promise.resolve(9 as i32);
+    console.log(v);
+}
