@@ -1,0 +1,8 @@
+// A stored rejected promise as a Promise.all item — same gap as a direct
+// reject: eager values have no error propagation yet (#398 F3/4).
+async function a(): i32 { return 1; }
+async function main(): void {
+    const p = Promise.reject<i32>();
+    const [x, y] = await Promise.all([p, a()]);
+    console.log(x + y);
+}

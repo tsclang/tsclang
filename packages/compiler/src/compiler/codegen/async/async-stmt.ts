@@ -2,7 +2,7 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { AsyncEmitCtx } from './async-emit.js';
 import type { SpawnInfo } from './scan.js';
-import { _awaitItemCallNameResolved, _validatePromiseGroupItems } from './helpers.js';
+import { _awaitItemCallNameResolved, _eagerItemInfo, _eagerItemValueC, _validatePromiseGroupItems } from './helpers.js';
 import { ensureResultFree, emitThrowsResultTypedef } from '../types/result.js';
 import { droppedValueRelease } from '../stmt/match.js';
 import { _captureOwnershipLines, _promiseExecutorInfo, _emitPromiseTypedef } from '../misc/emit-helpers.js';
@@ -455,8 +455,13 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         const valTypes: (string | null)[] = (ai.items ?? []).map((item: { expr?: Expression }) => {
           const callName = _awaitItemCallNameResolved(ctx, item?.expr);
           const sub = callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) : null;
-          if (!sub) return null;
-          return sub.resultCType?.startsWith('Result_') ? (sub.innerResultCType ?? null) : (sub.resultCType ?? null);
+          if (sub) {
+            return sub.resultCType?.startsWith('Result_') ? (sub.innerResultCType ?? null) : (sub.resultCType ?? null);
+          }
+          // #398 F3/4: an eager item's inner type joins the homogeneity
+          // check — its extracted value lands in the same _data frame field.
+          const eager = _eagerItemInfo(ctx, item?.expr);
+          return eager && !eager.rejected ? eager.inner : null;
         });
         const first = valTypes[0] ?? null;
         if (!ai.items?.length || !first || valTypes.some((t) => t !== first)) {
@@ -467,24 +472,30 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           const callName = _awaitItemCallNameResolved(ctx, ai!.items![j]?.expr);
           return callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) ?? null : null;
         };
-        const baseIdx = actx.awaitIdx;
+        // #398 F3/4: eager items take no state slot (the slot-sync invariant)
+        // — decouple the slot index from the positional j with a map.
+        const slotOf: number[] = [];
         for (let j = 0; j < ai.items.length; j++) {
           const sub = subOf(j);
           if (sub) {
             const idx = actx.awaitIdx++;
+            slotOf.push(idx);
             lines.push(`${I}self->_await_${idx} = (${sub.stateType}){0};`);
             copyAwaitItemArgs(ctx, ai.items[j]?.expr, lines, I, idx);
+          } else {
+            slotOf.push(-1);
           }
         }
-        ctx._emitAsyncTransition(lines, actx, I);
+        // An all-eager group cannot yield — no transition, no poll step.
+        if (slotOf.some((v) => v >= 0)) ctx._emitAsyncTransition(lines, actx, I);
         const notDone: string[] = [];
         for (let j = 0; j < ai.items.length; j++) {
           const callName = _awaitItemCallNameResolved(ctx, ai.items[j]?.expr);
           const sub = subOf(j);
           if (sub) {
-            lines.push(`${I}${sub.pollFn}(&self->_await_${baseIdx + j});`);
-            notDone.push(`!self->_await_${baseIdx + j}._done`);
-            actx.awaitMeta.push({ idx: baseIdx + j, name: callName });
+            lines.push(`${I}${sub.pollFn}(&self->_await_${slotOf[j]});`);
+            notDone.push(`!self->_await_${slotOf[j]}._done`);
+            actx.awaitMeta.push({ idx: slotOf[j], name: callName });
           }
         }
         if (notDone.length) lines.push(`${I}if (${notDone.join(' || ')}) return;`);
@@ -494,20 +505,24 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           const sub = callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) : null;
           if (!sub?.throwsKey) continue;
           if (!ctx._inAsyncTryCatch) {
-            _emitAsyncAutoprop(ctx, baseIdx + j, lines, I, callName, s);
+            _emitAsyncAutoprop(ctx, slotOf[j], lines, I, callName, s);
           } else if (ctx._asyncTryCatchDivert) {
-            lines.push(`${I}if (!self->_await_${baseIdx + j}._result.ok) ${ctx._asyncTryCatchDivert};`);
-            _recordDivertSite(ctx, lines, I, baseIdx + j, callName, s);
+            lines.push(`${I}if (!self->_await_${slotOf[j]}._result.ok) ${ctx._asyncTryCatchDivert};`);
+            _recordDivertSite(ctx, lines, I, slotOf[j], callName, s);
           }
         }
         for (let j = 0; j < ai.items.length; j++) {
           const sub = subOf(j);
-          if (!sub) continue;
-          const needsUnwrap = sub.resultCType?.startsWith('Result_');
-          const rhs = needsUnwrap
-            ? `self->_await_${baseIdx + j}._result.value`
-            : `self->_await_${baseIdx + j}._result`;
-          lines.push(`${I}self->${s.name}_data[${j}] = ${rhs};`);
+          if (sub) {
+            const needsUnwrap = sub.resultCType?.startsWith('Result_');
+            const rhs = needsUnwrap
+              ? `self->_await_${slotOf[j]}._result.value`
+              : `self->_await_${slotOf[j]}._result`;
+            lines.push(`${I}self->${s.name}_data[${j}] = ${rhs};`);
+          } else {
+            // #398 F3/4: eager item — extract the resolved value in place.
+            lines.push(`${I}self->${s.name}_data[${j}] = ${_eagerItemValueC(ctx, ai.items[j]?.expr)};`);
+          }
         }
         const elemIdent = ctx.cTypeToIdent(first);
         lines.push(`${I}self->${s.name} = (Array_${elemIdent}){.data = self->${s.name}_data, .length = ${ai.items.length}, .capacity = 0};`);
@@ -743,7 +758,9 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         return;
       }
 
-      const baseIdx = actx.awaitIdx;
+      // #398 F3/4: eager promise-all items take no state slot — decouple the
+      // slot index from the positional j with a map (-1 = eager hole).
+      const slotOf: number[] = [];
       // Init all sub-states
       for (let j = 0; j < ai!.items!.length; j++) {
         const callName = _awaitItemCallNameResolved(ctx, ai!.items![j]?.expr);
@@ -751,11 +768,15 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           ? ctx._asyncFuncs.get(callName) : null;
         if (sub) {
           const idx = actx.awaitIdx++;
+          slotOf.push(idx);
           lines.push(`${I}self->_await_${idx} = (${sub.stateType}){0};`);
           copyAwaitItemArgs(ctx, ai!.items![j]?.expr, lines, I, idx);
+        } else {
+          slotOf.push(-1);
         }
       }
-      ctx._emitAsyncTransition(lines, actx, I);
+      // An all-eager group cannot yield — no transition, no poll step.
+      if (slotOf.some((v) => v >= 0)) ctx._emitAsyncTransition(lines, actx, I);
 
       // Poll all + combined done check
       const notDone: string[] = [];
@@ -764,11 +785,11 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         const sub = callName && ctx._asyncFuncs?.has(callName)
           ? ctx._asyncFuncs.get(callName) : null;
         if (sub) {
-          lines.push(`${I}${sub.pollFn}(&self->_await_${baseIdx + j});`);
-          notDone.push(`!self->_await_${baseIdx + j}._done`);
+          lines.push(`${I}${sub.pollFn}(&self->_await_${slotOf[j]});`);
+          notDone.push(`!self->_await_${slotOf[j]}._done`);
           // Record the item like any other await: the try's catch computes
           // its bind slot / free fn and its tryCanFail from awaitMeta (#354)
-          actx.awaitMeta.push({ idx: baseIdx + j, name: callName });
+          actx.awaitMeta.push({ idx: slotOf[j], name: callName });
         }
       }
       if (notDone.length) lines.push(`${I}if (${notDone.join(' || ')}) return;`);
@@ -785,10 +806,10 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           ? ctx._asyncFuncs.get(callName) : null;
         if (!sub?.throwsKey) continue;
         if (!ctx._inAsyncTryCatch) {
-          _emitAsyncAutoprop(ctx, baseIdx + j, lines, I, callName, s);
+          _emitAsyncAutoprop(ctx, slotOf[j], lines, I, callName, s);
         } else if (ctx._asyncTryCatchDivert) {
-          lines.push(`${I}if (!self->_await_${baseIdx + j}._result.ok) ${ctx._asyncTryCatchDivert};`);
-          _recordDivertSite(ctx, lines, I, baseIdx + j, callName, s);
+          lines.push(`${I}if (!self->_await_${slotOf[j]}._result.ok) ${ctx._asyncTryCatchDivert};`);
+          _recordDivertSite(ctx, lines, I, slotOf[j], callName, s);
         }
       }
 
@@ -803,8 +824,8 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         if (sub) {
           const needsUnwrap = sub.resultCType?.startsWith('Result_');
           const rhs = needsUnwrap
-            ? `self->_await_${baseIdx + j}._result.value`
-            : `self->_await_${baseIdx + j}._result`;
+            ? `self->_await_${slotOf[j]}._result.value`
+            : `self->_await_${slotOf[j]}._result`;
           if (ctx._selfCtx!.promoted.has(elem.name!)) {
             lines.push(`${I}self->${elem.name} = ${rhs};`);
           } else {
@@ -821,6 +842,18 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
               et = sub.resultCType || 'int32_t';
             }
             lines.push(`${I}${et} ${elem.name} = ${rhs};`);
+          }
+        } else {
+          // #398 F3/4: eager item — bind the extracted value in place.
+          const eager = _eagerItemInfo(ctx, ai!.items![j]?.expr);
+          if (eager) {
+            const rhs = _eagerItemValueC(ctx, ai!.items![j]?.expr)!;
+            if (ctx._selfCtx!.promoted.has(elem.name!)) {
+              lines.push(`${I}self->${elem.name} = ${rhs};`);
+            } else {
+              lines.push(`${I}${eager.inner} ${elem.name} = ${rhs};`);
+            }
+            ctx.define(elem.name!, { ctype: eager.inner, varKind: s.varKind, isPointer: eager.inner.endsWith(' *') });
           }
         }
       }
@@ -910,19 +943,25 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
 
       // Promise.all / allSettled / race / any as statement (no result capture)
       if (ai.kind === 'promise-all' || ai.kind === 'promise-allSettled' || ai.kind === 'promise-race' || ai.kind === 'promise-any') {
-        const baseIdx = actx.awaitIdx;
+        // #398 F3/4: eager promise-all items take no state slot — the slot
+        // index decouples from the positional j (slot map, -1 = eager hole).
+        const slotOf: number[] = [];
         const subItems: { idx: number; sub: AsyncSub }[] = [];
         for (const item of ai!.items!) {
           const callName = _awaitItemCallNameResolved(ctx, item?.expr);
           const sub = callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) : null;
           if (sub) {
             const idx = actx.awaitIdx++;
+            slotOf.push(idx);
             lines.push(`${I}self->_await_${idx} = (${sub.stateType}){0};`);
             copyAwaitItemArgs(ctx, item?.expr, lines, I, idx);
-            subItems.push({ idx: baseIdx + subItems.length, sub });
+            subItems.push({ idx, sub });
+          } else {
+            slotOf.push(-1);
           }
         }
-        ctx._emitAsyncTransition(lines, actx, I);
+        // An all-eager group cannot yield — no transition, no poll step.
+        if (subItems.length) ctx._emitAsyncTransition(lines, actx, I);
         const notDone: string[] = [];
         for (const { idx, sub } of subItems) {
           lines.push(`${I}${sub.pollFn}(&self->_await_${idx});`);
@@ -942,7 +981,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
             const sub = callName && ctx._asyncFuncs?.has(callName)
               ? ctx._asyncFuncs.get(callName) : null;
             if (!sub?.throwsKey) continue;
-            const idx = baseIdx + j;
+            const idx = slotOf[j];
             // Record the item like any other await: the try's catch computes
             // its bind slot / free fn and its tryCanFail from awaitMeta (#354)
             actx.awaitMeta.push({ idx, name: callName });

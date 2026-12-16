@@ -1,0 +1,14 @@
+// Eager item between two throws-items (#398 F3/4): the slot map must keep
+// the fail-fast and divert addressing right when an eager item punches a
+// hole in the positional indices — inside try, the throws items divert.
+class Err { message: string; }
+async function boom(): i32 throws Err { return 1; }
+async function b(): i32 throws Err { return 2; }
+async function main(): void {
+    try {
+        const [x, y, z] = await Promise.all([boom(), Promise.resolve(5 as i32), b()]);
+        console.log(x + y + z);
+    } catch (e: Err) {
+        console.log(e.message);
+    }
+}

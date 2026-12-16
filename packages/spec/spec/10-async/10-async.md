@@ -318,6 +318,30 @@ console.log(vals.length);                              // 2
 фрит (guard `capacity > 0`). Гетерогенные value-типы (`i32` и `string` вместе)
 или пустой список — E415: деструктурируй группу.
 
+**Eager-items (#398 Ф3/4):** вперемешку с async-вызовами `Promise.all` принимает
+eager-промисы — значение `Promise.resolve` (прямое или stored, включая
+алиасы) и синхронно завершающийся `new Promise<T>(executor)`:
+
+```typescript
+const p = Promise.resolve(7 as i32);
+const [x, y, z] = await Promise.all([p, Promise.resolve(5 as i32), work()]);
+// x: 7, y: 5 — извлечены в точке; z — из state-слота work()
+```
+
+- Eager item **не занимает state-слот** (слот-sync-инвариант eager-модели):
+  значение извлекается при unwrap (`p._result` / аргумент `resolve` inline),
+  слоты адресуются картой слотов, а не позицией item
+- Группа из одних eager-items не делает transition и не поллится — такой
+  `await` не может приостановиться
+- Гомогенность бинд-формы проверяется по inner-типам всех items: eager item
+  участвует наравне с async-вызовом (гетерогенный микс — E415, деструктурируй)
+- Rejected eager-промис (прямой или stored) — E415: error-propagation для
+  eager-значений появится с error-моделью
+- `race` / `any` / `allSettled` eager-items **не принимают** — только прямые
+  async-вызовы (E415)
+- Голые не-промис значения (TS auto-wrap `Promise.all([1, x])`) не
+  поддерживаются — оберни в `Promise.resolve`
+
 **Throws-union:** если промисы бросают разные типы ошибок — компилятор выводит их union. Throws-union допустим только в позиции `throws` (не как тип значения), все члены обязаны наследовать `Error`:
 
 ```typescript

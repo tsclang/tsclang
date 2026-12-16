@@ -1,0 +1,7 @@
+// Eager items are a Promise.all-only feature (#398 F3/4): race keeps
+// requiring direct async function calls — an eager item stays E415.
+async function a(): i32 { return 1; }
+async function main(): void {
+    const x = await Promise.race([Promise.resolve(1 as i32), a()]);
+    console.log(x);
+}

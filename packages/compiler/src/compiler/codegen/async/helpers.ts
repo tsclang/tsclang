@@ -31,6 +31,39 @@ export function _awaitItemCallNameResolved(ctx: CodeGenContext, expr: Expression
   return _awaitItemCallName(expr) ?? _deferredCallName(ctx, expr);
 }
 
+// #398 F3/4: an eager Promise.all item — a stored eager promise (a resolve
+// value, a settling executor, an alias — the scan registry) or a direct
+// Promise.resolve/reject call. Returns its inner value type and whether it
+// is a rejected value, or null when the expression is not an eager promise.
+export function _eagerItemInfo(ctx: CodeGenContext, expr: Expression | undefined): { rejected: boolean; inner: string } | null {
+  if (expr?.kind === 'Ident') {
+    const entry = ctx._eagerPromises?.get(expr.name);
+    if (!entry) return null;
+    return { rejected: !!entry.rejected, inner: entry.inner };
+  }
+  if (expr?.kind === 'Call' && expr.callee?.kind === 'Member' &&
+      expr.callee.object?.kind === 'Ident' && expr.callee.object.name === 'Promise' &&
+      (expr.callee.prop === 'resolve' || expr.callee.prop === 'reject')) {
+    const info = _promiseCtorInfo(ctx, expr);
+    return { rejected: info.kind === 'reject', inner: info.innerCType };
+  }
+  return null;
+}
+
+// The in-place value extraction for a non-rejected eager item (#398 F3/4):
+// the stored promise's ._result field, or the resolve argument inline —
+// the same shapes the eager await branch uses.
+export function _eagerItemValueC(ctx: CodeGenContext, expr: Expression | undefined): string | null {
+  if (expr?.kind === 'Ident') {
+    const ref = ctx._selfCtx!.promoted.has(expr.name) ? `self->${expr.name}` : expr.name;
+    return `${ref}._result`;
+  }
+  if (expr?.kind === 'Call') {
+    return (expr.args?.[0]?.expr as Expression | undefined) ? ctx._selfE(expr.args[0].expr) : '0';
+  }
+  return null;
+}
+
 // Promise group items must be direct async function calls by name (#355 p.12).
 // The group emitters silently skip anything _awaitItemCallName can't name —
 // a method call, a promise stored in a variable, any other expression never
@@ -39,11 +72,25 @@ export function _awaitItemCallNameResolved(ctx: CodeGenContext, expr: Expression
 // awaitables) lands.
 // Stored promises (`const p = a()`, #362 p.2) resolve through the deferred
 // call registry and are accepted as items.
+// #398 F3/4: Promise.all also accepts eager items — resolved values extract
+// in place with no state slot; rejected ones stay E415 (no error propagation
+// for eager values yet). The other combinators keep the direct-call rule.
 export function _validatePromiseGroupItems(ctx: CodeGenContext, ai: AwaitInfo, node: unknown) {
   if (!ai.kind.startsWith('promise-') || !ai.items) return;
   for (let i = 0; i < ai.items.length; i++) {
     const callName = _awaitItemCallName(ai.items[i]?.expr) ?? _deferredCallName(ctx, ai.items[i]?.expr);
     if (callName && ctx._asyncFuncs?.has(callName)) continue;
+    if (ai.kind === 'promise-all') {
+      const eager = _eagerItemInfo(ctx, ai.items[i]?.expr);
+      if (eager) {
+        if (eager.rejected) {
+          throw ctx.errorCode('E415', node, {
+            detail: `TypeError: Promise.all() items cannot be rejected eager promises — error propagation for eager promises lands with the error-model work; use 'Promise.resolve' for ready values (item ${i})`,
+          });
+        }
+        continue;
+      }
+    }
     const comb = ai.kind.slice('promise-'.length);
     throw ctx.errorCode('E415', node, {
       detail: `TypeError: Promise.${comb}() items must be direct async function calls by name — method calls, promise values and other expressions are not supported yet (item ${i})`,

@@ -1,0 +1,9 @@
+// Stored eager promises and their aliases are Promise.all items (#398
+// F3/4): both extract through the registry — no state slots for them.
+async function b(): i32 { return 2; }
+async function main(): void {
+    const p = Promise.resolve(7 as i32);
+    const q = p;
+    const [x, y, z] = await Promise.all([p, q, b()]);
+    console.log(x + y + z);
+}

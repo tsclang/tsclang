@@ -1,0 +1,7 @@
+// Statement-position Promise.all with an eager item (#398 F3/4): the
+// eager value needs no polling — the group only waits for the async call.
+async function b(): i32 { return 2; }
+async function main(): void {
+    await Promise.all([Promise.resolve(1 as i32), b()]);
+    console.log("ok");
+}

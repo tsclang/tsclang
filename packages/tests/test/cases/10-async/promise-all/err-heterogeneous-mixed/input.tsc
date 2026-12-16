@@ -1,0 +1,8 @@
+// Heterogeneous eager-mixed group bound to one array variable (#398
+// F3/4): the eager item joins the homogeneity check by its inner type —
+// int32_t vs string still requires the destructured form.
+async function a(): i32 { return 1; }
+async function main(): void {
+    const vals = await Promise.all([a(), Promise.resolve("str")]);
+    console.log(vals[0]);
+}

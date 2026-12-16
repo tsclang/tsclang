@@ -1,0 +1,6 @@
+// An all-eager Promise.all group (#398 F3/4): nothing suspends — no state
+// slots, no transition, the values extract right away.
+async function main(): void {
+    const [x, y] = await Promise.all([Promise.resolve(1 as i32), Promise.resolve(2 as i32)]);
+    console.log(x + y);
+}

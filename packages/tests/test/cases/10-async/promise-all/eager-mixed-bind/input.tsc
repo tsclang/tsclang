@@ -1,0 +1,7 @@
+// Tuple binding over an eager-mixed group (#398 F3/4): the Array_i32 view
+// still forms — the eager item writes its extracted value into _data[j].
+async function a(): i32 { return 1; }
+async function main(): void {
+    const vals = await Promise.all([a(), Promise.resolve(2 as i32)]);
+    console.log(vals[0] + vals[1]);
+}

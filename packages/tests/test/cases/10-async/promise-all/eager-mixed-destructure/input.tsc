@@ -1,0 +1,8 @@
+// Promise.all mixing an eager Promise.resolve value with an async call
+// (#398 F3/4): the eager item extracts in place — only the async call
+// takes a state slot.
+async function b(): i32 { return 2; }
+async function main(): void {
+    const [x, y] = await Promise.all([Promise.resolve(1 as i32), b()]);
+    console.log(x + y);
+}

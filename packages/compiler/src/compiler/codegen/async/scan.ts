@@ -1,6 +1,6 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { Stmt, Expression, Param, Block, Ident, ArrayPatternElement, Call, TypeRef, Await, Yield, Spawn } from '@tsclang/ast';
-import { _awaitItemCallNameResolved } from './helpers.js';
+import { _awaitItemCallNameResolved, _eagerItemInfo } from './helpers.js';
 import { _promiseCtorInfo, _promiseExecutorInfo } from '../misc/emit-helpers.js';
 
 export interface FieldInfo { name: string; ctype: string; }
@@ -121,8 +121,14 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
                 const valTypes: (string | null)[] = ai.items.map((item: { expr?: Expression }) => {
                   const callName = _awaitItemCallNameResolved(ctx, item?.expr);
                   const sub = callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) : null;
-                  if (!sub) return null;
-                  return sub.resultCType?.startsWith('Result_') ? (sub.innerResultCType ?? null) : (sub.resultCType ?? null);
+                  if (sub) {
+                    return sub.resultCType?.startsWith('Result_') ? (sub.innerResultCType ?? null) : (sub.resultCType ?? null);
+                  }
+                  // #398 F3/4: an eager item joins the homogeneity check by
+                  // its inner type — the _data frame field carries extracted
+                  // values for both kinds of items alike.
+                  const eager = _eagerItemInfo(ctx, item?.expr);
+                  return eager && !eager.rejected ? eager.inner : null;
                 });
                 const first = valTypes[0];
                 if (first && valTypes.every((t) => t === first)) {
@@ -669,6 +675,10 @@ export function _collectAwaitStates(ctx: CodeGenContext, body: Block | null) {
                                   ai?.kind === 'promise-any' || ai?.kind === 'promise-allSettled';
           if (_isMultiPromise) {
             for (const item of ai!.items ?? []) {
+              // #398 F3/4: eager promise-all items never suspend — no state
+              // field, and awaitIdx must not advance for them so the field
+              // indices stay in sync with the emitters' eager-hole slot map.
+              if (ai!.kind === 'promise-all' && _eagerItemInfo(ctx, item?.expr)) continue;
               const callName = _awaitItemCallNameResolved(ctx, item?.expr);
               const sub = callName && ctx._asyncFuncs?.has(callName)
                 ? ctx._asyncFuncs.get(callName) : null;

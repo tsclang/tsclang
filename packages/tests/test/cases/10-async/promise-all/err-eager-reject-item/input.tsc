@@ -1,0 +1,8 @@
+// A direct Promise.reject item is a rejected eager value — no error
+// propagation model for eager promises yet, must be a compile error (#398
+// F3/4).
+async function a(): i32 { return 1; }
+async function main(): void {
+    const [x, y] = await Promise.all([Promise.reject<i32>(), a()]);
+    console.log(x + y);
+}
