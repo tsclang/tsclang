@@ -1,0 +1,12 @@
+// #383 TS-parity / #398 Ш3 edge: repeat-await with a String result — the
+// re-poll of the settled sub-machine re-runs its final case, so retain/release
+// on args must stay balanced and no double-release may hit the result.
+async function greet(name: string): Promise<string> {
+    return "hi " + name;
+}
+async function main(): Promise<void> {
+    const p = greet("bob");
+    const v1: string = await p;
+    const v2: string = await p;
+    console.log(v1 + v2);
+}

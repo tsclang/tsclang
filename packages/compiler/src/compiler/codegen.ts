@@ -563,6 +563,13 @@ class Context {
   // Stored promises (#362 p.2): `const p = a()` in an async function defers
   // the call until the first `await p` — var name → the deferred call.
   _deferredPromises!: Map<string, { callName: string; args: Argument[]; aliasOf?: string }>;
+  // Repeat-await slot sharing (#398 Ш3): canonical stored-call name → the
+  // state slot that runs it. A repeated `await p` reuses the slot (the call
+  // settles once); populated identically by the scanner and the emitter.
+  _storedSlotOf!: Map<string, number>;
+  // Canons with ≥2 direct await sites (#398 Ш3): only these need the
+  // _aw_started_N flag + guard — a single site initializes unconditionally.
+  _storedRepeat!: Set<string>;
   // Eager promises (#398 Ф3): `const p = Promise.resolve(v)` / `Promise.reject(e)`
   // in an async function — a resolved struct VALUE, not a deferred call. The
   // registry is the only way to tell them apart: the `Promise_i32` ctype is
@@ -973,6 +980,8 @@ class Context {
     this._asyncFuncs = new Map();
     this._asyncFuncNames = new Set();
     this._deferredPromises = new Map();
+    this._storedSlotOf = new Map();
+    this._storedRepeat = new Set();
     this._eagerPromises = new Map();
     this._executorTarget = null;
     this._generatorFuncs = new Map();

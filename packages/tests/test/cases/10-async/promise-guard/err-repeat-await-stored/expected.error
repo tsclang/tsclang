@@ -1,2 +1,0 @@
-error[E415]
-TypeError: promise 'p' already awaited — each stored call runs once; store a new call ('const p2 = a()') to run it again

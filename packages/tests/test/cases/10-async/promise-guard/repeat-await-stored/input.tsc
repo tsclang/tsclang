@@ -1,0 +1,12 @@
+// #383 TS-parity / #398 Ш3: a repeated `await p` on the same stored call is
+// idempotent — the promise settles once, both awaits read the same result
+// (slot sharing + a started flag; the call never re-runs).
+async function a(): Promise<i32> {
+    return 1;
+}
+async function main(): Promise<void> {
+    const p = a();
+    const v1 = await p;
+    const v2 = await p;
+    console.log(v1 + v2);
+}

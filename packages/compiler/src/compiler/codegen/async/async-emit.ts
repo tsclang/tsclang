@@ -102,6 +102,9 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl, opts?: { this
     // Stored-promise registry is per-function (#362 p.2): names must not
     // leak into the next async body.
     ctx._deferredPromises.clear();
+    // Repeat-await slot map is per-function too (#398 Ш3).
+    ctx._storedSlotOf.clear();
+    ctx._storedRepeat.clear();
     // Eager-promise registry is per-function too (#398 Ф3) — same leak rule.
     ctx._eagerPromises.clear();
 
@@ -194,6 +197,9 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl, opts?: { this
     for (const af of awaitStates) {
       if (!af.isUnknown) {
         sFields.push(`${af.stateType} ${af.fieldName}`);
+        // #398 Ш3: a shared stored-call slot starts under a flag — only the
+        // first site to reach it initializes the sub-state and copies args
+        if (af.startFlag) sFields.push(`bool _aw_started_${af.fieldName.slice('_await_'.length)}`);
         // #398 Ш2: an extern-poll slot holds the by-value Promise struct —
         // ensure its typedef precedes the state struct even when the declare
         // sits below the async fn in source order (idempotent guard inside)

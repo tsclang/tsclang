@@ -1,6 +1,5 @@
-// #398 F3/3: single-use canonicalization — `q` is an alias of the stored
-// call `p`, so awaiting both names must hit the already-awaited guard on
-// the ROOT (no double run of the deferred call).
+// #383 TS-parity / #398 Ш3: awaiting both an alias and the root of the same
+// stored call is idempotent — canonical slot sharing, one run, same value.
 async function work(): Promise<i32> {
     return 5;
 }

@@ -586,7 +586,20 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         return;
       }
 
-      const awaitIdx = actx.awaitIdx++;
+      // #398 Ш3: slot allocation — repeat-await sites of one stored canon
+      // share the slot that runs the deferred call (idempotent re-await)
+      let awaitIdx: number;
+      let isStoredSite = false;
+      if (ai.storedCanon !== undefined) {
+        isStoredSite = true;
+        const existing = ctx._storedSlotOf.get(ai.storedCanon);
+        if (existing !== undefined) awaitIdx = existing;
+        else { awaitIdx = actx.awaitIdx++; ctx._storedSlotOf.set(ai.storedCanon, awaitIdx); }
+      } else {
+        awaitIdx = actx.awaitIdx++;
+      }
+      // Only canons with ≥2 sites need the guard; a single site inits plainly
+      const isRepeatSite = isStoredSite && ctx._storedRepeat.has(ai.storedCanon!);
 
       if (ai.kind === 'sleep') {
         const argC = ctx._selfE(ai.args?.[0]?.expr);
@@ -632,6 +645,15 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       } else if (ai.kind === 'extern') {
         // #398 Ш2: no slot init — the extern call in the poll case assigns
         // the by-value Promise struct itself (poll = re-invoke until _done)
+        ctx._emitAsyncTransition(lines, actx, I);
+      } else if (isRepeatSite) {
+        // #398 Ш3: the first site to reach the shared slot starts the call;
+        // a repeat await finds it settled and just re-reads the result
+        lines.push(`${I}if (!self->_aw_started_${awaitIdx}) {`);
+        lines.push(`${I}    self->_await_${awaitIdx} = (${ai.stateType}){0};`);
+        copyAwaitArgs(ctx, ai, lines, `${I}    `, awaitIdx);
+        lines.push(`${I}    self->_aw_started_${awaitIdx} = true;`);
+        lines.push(`${I}}`);
         ctx._emitAsyncTransition(lines, actx, I);
       } else {
         lines.push(`${I}self->_await_${awaitIdx} = (${ai.stateType}){0};`);
@@ -1019,7 +1041,20 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         return;
       }
 
-      const awaitIdx = actx.awaitIdx++;
+      // #398 Ш3: slot allocation — repeat-await sites of one stored canon
+      // share the slot that runs the deferred call (idempotent re-await)
+      let awaitIdx: number;
+      let isStoredSite = false;
+      if (ai.storedCanon !== undefined) {
+        isStoredSite = true;
+        const existing = ctx._storedSlotOf.get(ai.storedCanon);
+        if (existing !== undefined) awaitIdx = existing;
+        else { awaitIdx = actx.awaitIdx++; ctx._storedSlotOf.set(ai.storedCanon, awaitIdx); }
+      } else {
+        awaitIdx = actx.awaitIdx++;
+      }
+      // Only canons with ≥2 sites need the guard; a single site inits plainly
+      const isRepeatSite = isStoredSite && ctx._storedRepeat.has(ai.storedCanon!);
 
       if (ai.kind === 'sleep') {
         const argC = ctx._selfE(ai.args?.[0]?.expr);
@@ -1041,6 +1076,14 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       } else if (ai.kind === 'extern') {
         // #398 Ш2: no slot init — the extern call in the poll case assigns
         // the by-value Promise struct itself (poll = re-invoke until _done)
+      } else if (isRepeatSite) {
+        // #398 Ш3: the first site to reach the shared slot starts the call;
+        // a repeat await finds it settled and just re-reads the result
+        lines.push(`${I}if (!self->_aw_started_${awaitIdx}) {`);
+        lines.push(`${I}    self->_await_${awaitIdx} = (${ai.stateType}){0};`);
+        copyAwaitArgs(ctx, ai, lines, `${I}    `, awaitIdx);
+        lines.push(`${I}    self->_aw_started_${awaitIdx} = true;`);
+        lines.push(`${I}}`);
       } else {
         lines.push(`${I}self->_await_${awaitIdx} = (${ai.stateType}){0};`);
         copyAwaitArgs(ctx, ai, lines, I, awaitIdx);

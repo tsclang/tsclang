@@ -1,11 +1,14 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { Stmt, Expression, Param, Block, Ident, ArrayPatternElement, Call, TypeRef, Await, Yield, Spawn } from '@tsclang/ast';
-import { _awaitItemCallNameResolved, _eagerItemInfo } from './helpers.js';
+import { _awaitItemCallNameResolved, _eagerItemInfo, _storedCanonOf } from './helpers.js';
 import { _promiseCtorInfo, _promiseExecutorInfo } from '../misc/emit-helpers.js';
 
 export interface FieldInfo { name: string; ctype: string; }
 export interface SpawnInfo { userVar: string; threadVar: string; envType: string; fnName: string; envVar: string; freeVars: { name: string; ctype: string; selfField?: boolean }[]; throwsTypeName: string | null; }
-export interface AwaitStateField { fieldName: string; stateType: string; isUnknown?: boolean; isGen?: boolean; awaitNode?: Await; }
+export interface AwaitStateField { fieldName: string; stateType: string; isUnknown?: boolean; isGen?: boolean; awaitNode?: Await;
+  // #398 Ш3: the slot runs a stored call whose start must be guarded —
+  // repeat-await sites of the same canon share it (bool _aw_started_N).
+  startFlag?: boolean; }
 
 // scan.ts
   // ─── Body scan: fields to promote and inlinable consts ────────────────────
@@ -584,32 +587,26 @@ export function _genLivenessScan(ctx: CodeGenContext, body: Block | null, localV
 
   // #398 Ф1 per-invocation rule: each stored call (`const p = a()`) is one
   // registry entry consumable exactly once — a direct `await p` or a single
-  // combinator item. A second use used to silently restart the call (double
-  // run); reject at the second occurrence instead. Runs after the body scan
-  // (the registry is populated) and before any poll emission.
+  // combinator item. #398 Ш3 relaxes it to TS parity for DIRECT awaits:
+  // a repeated `await p` is idempotent (slot sharing — the call runs once,
+  // every await reads the settled result). Combinator items still consume
+  // the entry: an item use before or after any other use stays E415.
+  // Runs after the body scan (the registry is populated) and before any
+  // poll emission.
 export function _checkDeferredPromiseSingleUse(ctx: CodeGenContext, body: Block | null) {
-    const firstUse = new Map<string, Await>();
-    // #398 Ф3/3: an alias resolves to its root — `await q; await p` on
-    // `const q = p` is a double await of the SAME stored call (the alias
-    // never ran a second call), so bookkeeping keys and the error text use
-    // the root name.
-    const canonOf = (name: string): string => {
-      let n = name;
-      for (;;) {
-        const e = ctx._deferredPromises.get(n);
-        if (e?.aliasOf && ctx._deferredPromises.has(e.aliasOf)) n = e.aliasOf;
-        else return n;
-      }
-    };
-    const record = (name: string, node: Await) => {
-      const canon = canonOf(name);
-      if (firstUse.has(canon)) {
+    const firstUse = new Map<string, { node: Await; kind: 'direct' | 'item' }>();
+    const record = (name: string, node: Await, kind: 'direct' | 'item') => {
+      const canon = _storedCanonOf(ctx, name);
+      const prior = firstUse.get(canon);
+      if (prior) {
+        // direct + direct: idempotent repeat-await (#398 Ш3) — legal
+        if (prior.kind === 'direct' && kind === 'direct') return;
         const entry = ctx._deferredPromises.get(canon)!;
         throw ctx.errorCode('E415', node, {
           detail: `TypeError: promise '${canon}' already awaited — each stored call runs once; store a new call ('const ${canon}2 = ${entry.callName}()') to run it again`,
         });
       }
-      firstUse.set(canon, node);
+      firstUse.set(canon, { node, kind });
     };
     const walk = (stmts: Stmt[]) => {
       for (const s of stmts || []) {
@@ -621,14 +618,14 @@ export function _checkDeferredPromiseSingleUse(ctx: CodeGenContext, body: Block 
         if (ae) {
           const e = ae.expr!;
           if (e.kind === 'Ident' && ctx._deferredPromises.has(e.name)) {
-            record(e.name, ae);
+            record(e.name, ae, 'direct');
           } else {
             // Combinator items count as uses too: `await Promise.all([p, b()])`
             const ai = ctx._awaitInfoOf(ae);
             if (ai && ai.kind.startsWith('promise-')) {
               for (const item of ai.items ?? []) {
                 const ie = item?.expr;
-                if (ie?.kind === 'Ident' && ctx._deferredPromises.has(ie.name)) record(ie.name, ae);
+                if (ie?.kind === 'Ident' && ctx._deferredPromises.has(ie.name)) record(ie.name, ae, 'item');
               }
             }
           }
@@ -661,6 +658,13 @@ export function _collectAwaitStates(ctx: CodeGenContext, body: Block | null) {
     const result: AwaitStateField[] = [];
     let awaitIdx = 0;
     let genIdx = 0;
+    // #398 Ш3: rebuild the canon→slot map from scratch — the scan may run
+    // more than once per function (count pass + field pass); the emitter
+    // then sees the same map the last pass built.
+    ctx._storedSlotOf.clear();
+    ctx._storedRepeat.clear();
+    const storedFieldOfCanon = new Map<string, AwaitStateField>();
+    const canonSites = new Map<string, number>();
 
     const walk = (stmts: Stmt[]) => {
       for (const s of stmts || []) {
@@ -690,6 +694,20 @@ export function _collectAwaitStates(ctx: CodeGenContext, body: Block | null) {
             // resolve) never suspend — no state field, and the emitter must
             // not advance actx.awaitIdx for them (slot indices stay in sync).
             if (ai.kind === 'eager' || ai.kind === 'eager-direct') continue;
+            // #398 Ш3: repeat-await idempotence — sites of one stored canon
+            // (alias root) share a single slot; repeats take no field and no
+            // slot index, keeping emitter indices in sync.
+            if (ai.storedCanon !== undefined) {
+              canonSites.set(ai.storedCanon, (canonSites.get(ai.storedCanon) ?? 0) + 1);
+              if (ctx._storedSlotOf.has(ai.storedCanon)) continue;
+              ctx._storedSlotOf.set(ai.storedCanon, awaitIdx);
+              const field: AwaitStateField = { fieldName: `_await_${awaitIdx++}`,
+                            stateType: ai.stateType ?? 'tsc_unknown',
+                            isUnknown: ai.kind === 'unknown', awaitNode: ae, startFlag: true };
+              storedFieldOfCanon.set(ai.storedCanon, field);
+              result.push(field);
+              continue;
+            }
             result.push({ fieldName: `_await_${awaitIdx++}`, stateType: ai.stateType ?? 'tsc_unknown',
                           isUnknown: ai.kind === 'unknown', awaitNode: ae });
           }
@@ -728,6 +746,12 @@ export function _collectAwaitStates(ctx: CodeGenContext, body: Block | null) {
     };
 
     walk(body?.kind === 'Block' ? body.body : []);
+    // #398 Ш3: only canons awaited ≥2 times keep the started flag — a single
+    // site initializes its slot unconditionally (no dead flags in the frame)
+    for (const [canon, sites] of canonSites) {
+      if (sites < 2) storedFieldOfCanon.get(canon)!.startFlag = false;
+      else ctx._storedRepeat.add(canon);
+    }
     return result;
 }
 

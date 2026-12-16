@@ -21,6 +21,10 @@ export interface AwaitInfo {
   // object pointer written into the callee frame's _this field before the
   // args (a method may have no args, the receiver is always copied).
   thisC?: string;
+  // #398 Ш3: for an await of a stored promise (`await p` / `await q` where
+  // q aliases p) — the canonical root name. Sites sharing a canon share one
+  // state slot: the call settles once, repeat awaits read the same result.
+  storedCanon?: string;
 }
 
 export function _awaitItemCallName(expr: Expression | undefined): string | null {
@@ -152,6 +156,18 @@ export function _deferredCallName(ctx: CodeGenContext, expr: Expression | undefi
   return ctx._deferredPromises?.get(expr.name)?.callName ?? null;
 }
 
+// #398 Ш3: canonical root of a stored-promise name — `const q = p` aliases
+// the entry, so `await q; await p` is a double await of the SAME stored
+// call. The canonical name keys slot sharing and the single-use guard.
+export function _storedCanonOf(ctx: CodeGenContext, name: string): string {
+  let n = name;
+  for (;;) {
+    const e = ctx._deferredPromises.get(n);
+    if (e?.aliasOf && ctx._deferredPromises.has(e.aliasOf)) n = e.aliasOf;
+    else return n;
+  }
+}
+
 export function _initAsync(ctx: CodeGenContext) {
 
 
@@ -206,8 +222,11 @@ export function _awaitInfoOf(ctx: CodeGenContext, awaitNode: Await): AwaitInfo |
       const info = ctx._asyncFuncs.get(deferred.callName)!;
       const isResult = info.resultCType?.startsWith('Result_');
       const valueCType = isResult ? info.innerResultCType : info.resultCType;
+      // #398 Ш3: repeat-await idempotence — the canon (alias root) keys the
+      // shared slot; sites of one canon never re-run the deferred call
       return { kind: 'async', name: deferred.callName, stateType: info.stateType,
-               pollFn: info.pollFn, resultCType: valueCType, isResult, args: deferred.args };
+               pollFn: info.pollFn, resultCType: valueCType, isResult, args: deferred.args,
+               storedCanon: _storedCanonOf(ctx, expr.name) };
     }
     // #398 Ф3: eager stored promise — `const p = Promise.resolve(v)` is a
     // resolved struct in the state frame. Await extracts the value in place:
