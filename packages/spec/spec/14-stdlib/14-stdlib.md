@@ -118,14 +118,27 @@ console.error("error")
 console.warn("warning")
 console.debug("debug")
 
-// таймеры — все платформы
+// таймеры — все платформы (callback-API, НЕ promise-модель)
 const id = setTimeout(() => console.log("hello"), 1000)  // number — id таймера
 clearTimeout(id)
 const tick = setInterval(() => update(), 100)             // number — id интервала
 clearInterval(tick)
+// Текущая семантика (#398 Ш1, задокументированная граница): после main нет
+// событийного цикла, поэтому на desktop колбэк вызывается синхронно в момент
+// регистрации (интервал — один раз). Реальное планирование таймеров —
+// отложенная модель (см. 10-async «Отложенная модель»). Для ожидания
+// используйте `await sleep`.
 
-// sleep — все платформы (только внутри async)
-await sleep(500)   // пауза 500мс
+// sleep — все платформы (только внутри async) — реальное ожидание
+await sleep(500)   // пауза 500мс: wall-clock, см. контракты ниже
+// Контракт poll по планировщику (#398 Ш1):
+//   cooperative (desktop default) — poll блокирующе дорабатывает остаток
+//     задержки (Sleep/nanosleep), затем помечает _done;
+//   TSC_SCHEDULER_LIBUV — неблокирующая проверка elapsed: uv-idle
+//     перезапускает poll, между проверками крутится другой work цикла;
+//   embedded — платформенный таймер (например AVR WDT: tsc_sleep_register /
+//     tsc_sleep_ready, см. 10-async «@static async function*»);
+//   TSC_NO_POSIX без _WIN32 (нет часов) — деградация: немедленный done.
 
 // высокоточный таймер — все платформы
 performance.now()  // number — миллисекунды с момента старта программы

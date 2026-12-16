@@ -1,0 +1,9 @@
+// #398 Ш1: desktop sleep awaits for real — tsc_sleep_poll blocks out the
+// remaining delay, so wall-clock time across `await sleep(30)` is >= 20ms
+// (threshold below the requested delay to absorb CI timer slack).
+async function main(): Promise<void> {
+    const t0: f64 = performance.now();
+    await sleep(30);
+    const dt: f64 = performance.now() - t0;
+    console.log(dt >= 20.0);
+}

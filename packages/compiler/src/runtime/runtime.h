@@ -4192,19 +4192,48 @@ static inline _TscTimerId tsc_set_interval(void (*fn)(void), int32_t ms) {
 static inline void tsc_clear_timeout(_TscTimerId id) { (void)id; }
 static inline void tsc_clear_interval(_TscTimerId id) { (void)id; }
 
-/* Sleep awaitable РІР‚вЂќ synchronous stub: marks done immediately */
+/* Sleep awaitable РІР‚вЂќ real wall-clock timing (#398 Ш1). The awaitable
+ * records its start time; the poll contract depends on the scheduler:
+ *   cooperative (default): block out the remaining delay, then mark done РІР‚вЂќ
+ *     the single driving loop has nothing else to do while waiting;
+ *   TSC_SCHEDULER_LIBUV: non-blocking elapsed check РІР‚вЂќ the uv idle handle
+ *     re-polls, so other loop work keeps running between checks.
+ * Platforms with no clock (TSC_NO_POSIX and not _WIN32) keep the historical
+ * immediate-done stub: tsc_performance_now() is a constant 0.0 there. */
 typedef struct {
     bool _done;
     int32_t _ms;
+    double _t0;
 } TscSleepAwaitable;
 
 static inline TscSleepAwaitable tsc_sleep_awaitable(int32_t ms) {
-    return (TscSleepAwaitable){ ._done = false, ._ms = ms };
+    return (TscSleepAwaitable){ ._done = false, ._ms = ms, ._t0 = tsc_performance_now() };
 }
 
+#ifdef TSC_SCHEDULER_LIBUV
+static inline void tsc_sleep_poll(TscSleepAwaitable *self) {
+    if (tsc_performance_now() - self->_t0 >= (double)self->_ms) self->_done = true;
+}
+#elif defined(_WIN32) || !defined(TSC_NO_POSIX)
+static inline void _tsc_sleep_block(double ms) {
+    if (ms <= 0.0) return;
+#ifdef _WIN32
+    Sleep((DWORD)(ms + 0.999)); /* round up: never under-sleep */
+#else
+    const double s = ms / 1000.0;
+    struct timespec ts = { (time_t)s, (long)((s - (double)(time_t)s) * 1.0e6) };
+    nanosleep(&ts, NULL);
+#endif
+}
+static inline void tsc_sleep_poll(TscSleepAwaitable *self) {
+    _tsc_sleep_block((double)self->_ms - (tsc_performance_now() - self->_t0));
+    self->_done = true;
+}
+#else /* no clock available: immediate-done stub (documented degradation) */
 static inline void tsc_sleep_poll(TscSleepAwaitable *self) {
     self->_done = true;
 }
+#endif
 
 #endif /* TSC_EMBEDDED */
 
