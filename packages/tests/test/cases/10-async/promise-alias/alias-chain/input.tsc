@@ -1,0 +1,9 @@
+// #398 F3/3: alias chains resolve to the root's registry entry — each hop
+// is just another struct copy of the same settled value.
+async function main(): Promise<void> {
+    const p = Promise.resolve(7);
+    const a = p;
+    const b = a;
+    const v = await b;
+    console.log(v);
+}

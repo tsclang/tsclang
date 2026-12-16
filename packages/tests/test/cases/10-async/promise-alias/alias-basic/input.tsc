@@ -1,0 +1,9 @@
+// #398 F3/3: a stored alias is an honest struct copy of a registered eager
+// promise; the await extracts the value through the copy — the registry
+// entry makes every existing gate treat it as the same settled value.
+async function main(): Promise<void> {
+    const p = Promise.resolve(42);
+    const a = p;
+    const v = await a;
+    console.log(v);
+}

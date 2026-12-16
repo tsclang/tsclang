@@ -22,6 +22,28 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
     const preScanTypes = new Map();
     ctx._preScanTypes = preScanTypes;
 
+    // #398 Ф3/3: every name reassigned anywhere in the body (`x = ...` in any
+    // expression pose). A promise alias that moves later must not stay in the
+    // registries — the struct copy could point at something else entirely, and
+    // an unregistered name yields the honest registry-less E415 on await.
+    const reassigned = new Set<string>();
+    const collectAssigns = (node: unknown): void => {
+      if (!node || typeof node !== 'object') return;
+      if ((node as { kind?: string }).kind === 'Assign') {
+        const lhs = (node as { left?: { kind?: string; name?: string } }).left;
+        if (lhs?.kind === 'Ident' && lhs.name) reassigned.add(lhs.name);
+      }
+      for (const val of Object.values(node as Record<string, unknown>)) {
+        if (Array.isArray(val)) { for (const it of val) if (it && typeof it === 'object') collectAssigns(it); }
+        else if (val && typeof val === 'object') collectAssigns(val);
+      }
+    };
+    collectAssigns(body);
+    // Eager-alias candidates: alias name → source name; registered post-walk
+    // (only then is `reassigned` complete). Deferred aliases register in the
+    // walk itself — `_awaitInfoOf` must already see them for later awaits.
+    const eagerAliasCandidates = new Map<string, string>();
+
     for (const p of (params || [])) {
       if (p.rest || p.destructArr) continue;
       const ct = p.typeAnn ? ctx.resolveType(p.typeAnn) : 'int32_t';
@@ -76,6 +98,14 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
             // state slot when it resolves the deferred name.
             if (init?.kind === 'Call' && init.callee?.kind === 'Ident' && ctx._asyncFuncs?.has(init.callee.name)) {
               ctx._deferredPromises.set(name, { callName: init.callee.name, args: init.args ?? [] });
+              continue;
+            }
+            if (init?.kind === 'Ident' && ctx._deferredPromises.has(init.name)) {
+              // #398 Ф3/3: deferred alias — another name for the same stored
+              // call. No field, no emission (same skip as the stored call
+              // itself); `aliasOf` keeps the chain so single-use bookkeeping
+              // canonicalizes to the root name.
+              ctx._deferredPromises.set(name, { ...ctx._deferredPromises.get(init.name)!, aliasOf: init.name });
               continue;
             }
             let ct;
@@ -146,6 +176,18 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
               else if (info.settle === 'reject-always') ctx._eagerPromises.set(name, { promiseType: info.promiseType, inner: info.innerCType, rejected: true });
             } else if (typeAnn) {
               ct = ctx.resolveType(typeAnn);
+            } else if (init?.kind === 'Ident' && preScanTypes.has(init.name)) {
+              // #398 Ф3/3: Ident-init decls (`const a = p`). The scan runs
+              // before any symbol exists, so inferType(Ident) would fall back
+              // to int32_t — invalid C for a struct copy (promises, classes,
+              // strings). The pre-scan map is the truth; a typeAnn still wins
+              // (branch above). An eager-promise source also registers an
+              // alias candidate — the copy shares the settled value.
+              ct = preScanTypes.get(init.name)!;
+              // The source counts if it is a registered root OR itself a
+              // pending candidate (chain hop) — roots enter the registry
+              // during the walk, aliases only after it.
+              if (ctx._eagerPromises.has(init.name) || eagerAliasCandidates.has(init.name)) eagerAliasCandidates.set(name, init.name);
             } else if (init?.kind === 'Call' && init.callee?.kind === 'Ident') {
               // Sync throws-call init (#374c): the frame field must hold the
               // VALUE arm — inferType would type it as the whole Result
@@ -262,6 +304,24 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
     };
 
     walk(body?.kind === 'Block' ? body.body : []);
+
+    // #398 Ф3/3: register eager aliases now that `reassigned` is complete.
+    // A struct copy shares the root's settled value, so the root's entry is
+    // reused verbatim (inner type included); chains (`c = b; b = a`) resolve
+    // to the root candidate. A reassigned alias stays unregistered — its
+    // await then gives the honest registry-less E415. Root reassignment
+    // (`let p = ...; p = ...`) keeps its pre-existing semantics: only the
+    // ALIAS entries are dropped here.
+    for (const [aliasName, srcName] of eagerAliasCandidates) {
+      if (reassigned.has(aliasName)) continue;
+      let root = srcName;
+      while (eagerAliasCandidates.has(root)) root = eagerAliasCandidates.get(root)!;
+      const entry = ctx._eagerPromises.get(root);
+      if (entry) ctx._eagerPromises.set(aliasName, { ...entry });
+    }
+    for (const [name, entry] of [...ctx._deferredPromises]) {
+      if (entry.aliasOf && reassigned.has(name)) ctx._deferredPromises.delete(name);
+    }
 
     if (bodyFields.length > 0) {
       const localVarNames = new Set(bodyFields.map((f) => f.name));
@@ -523,14 +583,27 @@ export function _genLivenessScan(ctx: CodeGenContext, body: Block | null, localV
   // (the registry is populated) and before any poll emission.
 export function _checkDeferredPromiseSingleUse(ctx: CodeGenContext, body: Block | null) {
     const firstUse = new Map<string, Await>();
+    // #398 Ф3/3: an alias resolves to its root — `await q; await p` on
+    // `const q = p` is a double await of the SAME stored call (the alias
+    // never ran a second call), so bookkeeping keys and the error text use
+    // the root name.
+    const canonOf = (name: string): string => {
+      let n = name;
+      for (;;) {
+        const e = ctx._deferredPromises.get(n);
+        if (e?.aliasOf && ctx._deferredPromises.has(e.aliasOf)) n = e.aliasOf;
+        else return n;
+      }
+    };
     const record = (name: string, node: Await) => {
-      if (firstUse.has(name)) {
-        const entry = ctx._deferredPromises.get(name)!;
+      const canon = canonOf(name);
+      if (firstUse.has(canon)) {
+        const entry = ctx._deferredPromises.get(canon)!;
         throw ctx.errorCode('E415', node, {
-          detail: `TypeError: promise '${name}' already awaited — each stored call runs once; store a new call ('const ${name}2 = ${entry.callName}()') to run it again`,
+          detail: `TypeError: promise '${canon}' already awaited — each stored call runs once; store a new call ('const ${canon}2 = ${entry.callName}()') to run it again`,
         });
       }
-      firstUse.set(name, node);
+      firstUse.set(canon, node);
     };
     const walk = (stmts: Stmt[]) => {
       for (const s of stmts || []) {

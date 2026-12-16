@@ -1,0 +1,13 @@
+// #398 F3/3: single-use canonicalization — `q` is an alias of the stored
+// call `p`, so awaiting both names must hit the already-awaited guard on
+// the ROOT (no double run of the deferred call).
+async function work(): Promise<i32> {
+    return 5;
+}
+async function main(): Promise<void> {
+    const p = work();
+    const q = p;
+    const v = await q;
+    const w = await p;
+    console.log(v + w);
+}

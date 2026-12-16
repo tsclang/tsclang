@@ -1,0 +1,10 @@
+// #398 F3/3: a reassigned alias leaves the registry — the assignment path
+// constructs a fresh promise value with no registered model. Await stays
+// E415 until assignment-site registration lands (future work).
+async function main(): Promise<void> {
+    const p = Promise.resolve(1);
+    let a = p;
+    a = Promise.resolve(7);
+    const v = await a;
+    console.log(v);
+}

@@ -412,8 +412,11 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
 
     // ── stored promise VarDecl (#362 p.2): `const p = a()` defers the call —
     // nothing to emit here; `await p` resolves the deferred name, reserves a
-    // state slot and starts the call ──
-    if (s.kind === 'VarDecl' && s.init?.kind === 'Call' && s.init.callee?.kind === 'Ident' &&
+    // state slot and starts the call. #398 Ф3/3: a deferred alias
+    // (`const q = p`) is the same stored call under another name — same skip.
+    // ──
+    if (s.kind === 'VarDecl' &&
+        ((s.init?.kind === 'Call' && s.init.callee?.kind === 'Ident') || s.init?.kind === 'Ident') &&
         ctx._deferredPromises.has(s.name)) {
       return;
     }
@@ -1711,12 +1714,14 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
           let ct = stmt.typeAnn ? ctx.resolveType(stmt.typeAnn)
                    : (init ? (ctx.inferType(init) || null) : null);
           // #398 Ф3: eager promise decls are typed by the scan registry
-          // (inferType does not model the constructors) — keeps ctx.define
+          // (inferType does not model the constructors — it falls back to
+          // the ARG type for Promise.resolve/reject) — keeps ctx.define
           // honest for later lookups, e.g. _checkAwaitTarget's sym.ctype.
-          if (!ct) {
-            const eagerEntry = ctx._eagerPromises?.get(name);
-            if (eagerEntry) ct = eagerEntry.promiseType;
-          }
+          // A typeAnn still wins: TS contextual typing (same rule as the
+          // scan). #398 Ф3/3: this also types promise ALIASES (`const a = p`)
+          // — inferType(Ident) then resolves through the root's honest ctype.
+          const eagerEntry = ctx._eagerPromises?.get(name);
+          if (eagerEntry && !stmt.typeAnn) ct = eagerEntry.promiseType;
           const prevExpected = ctx._expectedType;
           // Promise_: like Array_, the assignment target (frame field /
           // annotation) wins over re-inference in the constructor branch of

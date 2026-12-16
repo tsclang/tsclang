@@ -559,7 +559,7 @@ class Context {
   _asyncFuncNames!: Set<string>;
   // Stored promises (#362 p.2): `const p = a()` in an async function defers
   // the call until the first `await p` — var name → the deferred call.
-  _deferredPromises!: Map<string, { callName: string; args: Argument[] }>;
+  _deferredPromises!: Map<string, { callName: string; args: Argument[]; aliasOf?: string }>;
   // Eager promises (#398 Ф3): `const p = Promise.resolve(v)` / `Promise.reject(e)`
   // in an async function — a resolved struct VALUE, not a deferred call. The
   // registry is the only way to tell them apart: the `Promise_i32` ctype is

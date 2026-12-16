@@ -1,0 +1,8 @@
+// #398 F3/3: `let` bindings that are never reassigned stay aliases — the
+// reassignment collector only drops names that actually move.
+async function main(): Promise<void> {
+    const p = Promise.resolve(11);
+    let a = p;
+    const v = await a;
+    console.log(v);
+}

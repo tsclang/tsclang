@@ -1,0 +1,11 @@
+// #398 F3/3: an alias of an executor-constructed promise works the same
+// way — the executor settled the frame field at construction, the copy
+// carries the ready struct.
+async function main(): Promise<void> {
+    const p = new Promise<i32>((resolve) => {
+        resolve(9);
+    });
+    const a = p;
+    const v = await a;
+    console.log(v);
+}

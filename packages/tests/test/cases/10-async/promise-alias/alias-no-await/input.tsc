@@ -1,0 +1,9 @@
+// #398 F3/3 regression pin: Ident-init decls in async bodies used to be
+// scan-typed as int32_t (no symbols exist during the scan), emitting
+// `const int32_t a = self->p;` — invalid C. The preScanTypes typing fix
+// makes the alias a proper Promise struct copy.
+async function main(): Promise<void> {
+    const p = Promise.resolve(42);
+    const a = p;
+    console.log(a._result);
+}

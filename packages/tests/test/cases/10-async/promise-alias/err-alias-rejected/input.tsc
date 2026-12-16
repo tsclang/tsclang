@@ -1,0 +1,9 @@
+// #398 F3/3: an alias of a rejected eager promise inherits the rejected
+// registry entry — awaiting it must fail with the reject diagnostic, not
+// extract a garbage value from the copy.
+async function main(): Promise<void> {
+    const p = Promise.reject<i32>();
+    const a = p;
+    const v = await a;
+    console.log(v);
+}

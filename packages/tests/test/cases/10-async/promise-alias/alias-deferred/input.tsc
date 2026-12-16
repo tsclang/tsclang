@@ -1,0 +1,12 @@
+// #398 F3/3: an alias of a deferred (stored call) promise — the call
+// materializes at the first await of ANY name bound to it, exactly once.
+async function work(): Promise<i32> {
+    console.log("run");
+    return 5;
+}
+async function main(): Promise<void> {
+    const p = work();
+    const q = p;
+    const v = await q;
+    console.log(v);
+}

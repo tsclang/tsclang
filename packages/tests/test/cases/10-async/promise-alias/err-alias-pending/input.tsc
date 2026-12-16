@@ -1,0 +1,14 @@
+// #398 F3/3: an alias of a conditionally-settling executor promise — the
+// root is pending/unregistered, so the alias is too; the await is caught by
+// the registry-less guard.
+async function main(): Promise<void> {
+    const cond = false;
+    const p = new Promise<i32>((resolve) => {
+        if (cond) {
+            resolve(1);
+        }
+    });
+    const a = p;
+    const v = await a;
+    console.log(v);
+}
