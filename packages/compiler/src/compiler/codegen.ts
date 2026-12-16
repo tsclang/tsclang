@@ -2498,6 +2498,7 @@ class Context {
   _ensureArrayPushMacro(elemIdent: string, arrName: string, et: string) { return helpers._ensureArrayPushMacro(this, elemIdent, arrName, et); }
   _ensureArrayCreateMacro(elemIdent: string, arrName: string, et: string) { return helpers._ensureArrayCreateMacro(this, elemIdent, arrName, et); }
   _ensureArrayGetCheckedMacro(elemIdent: string, arrName: string, et: string) { return helpers._ensureArrayGetCheckedMacro(this, elemIdent, arrName, et); }
+  _ensureArraySetCheckedMacro(elemIdent: string, arrName: string, et: string) { return helpers._ensureArraySetCheckedMacro(this, elemIdent, arrName, et); }
   _isOptType(elemType: string) { return helpers._isOptType(this, elemType); }
   _wrapOptValue(cExpr: string, exprNode: Expression, elemType: string) { return helpers._wrapOptValue(this, cExpr, exprNode, elemType); }
   _ensureOptArrayMacros(elemIdent: string, arrName: string, et: string) { return helpers._ensureOptArrayMacros(this, elemIdent, arrName, et); }

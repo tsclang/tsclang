@@ -1,0 +1,14 @@
+// [R] #404: a[a.length] = v на string[] — TS append-идиома обязана расти:
+// length увеличивается, элемент читается (раньше String-ветка присваивания
+// перехватывала и писала голый слот без роста length — элемент терялся).
+function mk(s: string): string { return s + "!"; }
+function probe(): void {
+    let a: string[] = [];
+    a.push(mk("a"));
+    a[a.length] = mk("b");
+    console.log(a.length);
+    console.log(a[1]);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+probe();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

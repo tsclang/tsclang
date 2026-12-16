@@ -1,0 +1,7 @@
+// [R] #404: new Array<i32>(cap) + arr[i]=v — fill-forward для POD-элементов:
+// length растёт, элементы читаются.
+let arr = new Array<i32>(4);
+arr[0] = 7;
+arr[1] = 8;
+console.log(arr.length);
+console.log(arr[0] + arr[1]);

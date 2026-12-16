@@ -1,0 +1,14 @@
+// [R] #404: поле-массив + obj.arr[i]=v — fill-forward на Member-базе:
+// length растёт, элемент читается, free каскадит (пробы утечек).
+class Box { names: string[]; constructor() { this.names = new Array<string>(4); } }
+function mk(s: string): string { return s + "!"; }
+function probe(): void {
+    let b = new Box();
+    b.names[0] = mk("a");
+    b.names[1] = mk("b");
+    console.log(b.names.length);
+    console.log(b.names[0]);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+probe();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

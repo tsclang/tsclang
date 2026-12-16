@@ -285,6 +285,12 @@ static uint32_t _tsc_live_array_buffers = 0;
 static inline uint32_t tsc_debug_live_array_buffers(void) { return _tsc_live_array_buffers; }
 static inline void *_tsc_arr_data_alloc(size_t sz) {
     void *p = _tsc_xmalloc(sz);
+    /* #404: zero-fill the store — a `new T[n]` array is born with length == n
+     * over untouched slots, and the first element write takes the replace
+     * path (releasing the old slot): a garbage String/class field there is
+     * UB. Zeroed slots make every element a safe default (release no-ops on
+     * a zeroed String, X_free cascades through NULL fields). */
+    if (sz > 0) memset(p, 0, sz);
     /* zero-capacity stores are never freed (every free site gates on
      * capacity > 0) — do not count them, the probe would report ghosts */
     if (sz > 0) _tsc_live_array_buffers++;

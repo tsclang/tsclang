@@ -1,0 +1,16 @@
+// [R] #404: new Array<P>(cap) + arr[i]=v — fill-forward для value-class
+// элементов: слот ещё не инициализирован — X_free старого не вызывается
+// (раньше: free неинициализированного мусора = UB), элементы видны free-циклу.
+class P { v: string; constructor(s: string) { this.v = s; } }
+function mkP(s: string): P { return new P(s + "!"); }
+function probe(): void {
+    let arr = new Array<P>(2);
+    arr[0] = mkP("a");
+    arr[1] = mkP("b");
+    console.log(arr.length);
+    console.log(arr[0].v);
+    console.log(arr[1].v);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+probe();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

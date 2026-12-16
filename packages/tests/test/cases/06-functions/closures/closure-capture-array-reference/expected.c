@@ -3,9 +3,18 @@
 typedef struct { double *data; size_t length; size_t capacity; } Array_f64;
 
 static Array_f64 arr;
+#define tsc_array_set_checked_f64(arr, idx, val) do { \
+    Array_f64 *_a_ = (arr); int32_t _i_ = (idx); \
+    if (_i_ < 0 || (size_t)_i_ > _a_->length || (size_t)_i_ >= _a_->capacity) { \
+        fprintf(stderr, "panic[E405]: array index %d out of bounds for write (length %u, capacity %u)\n", _i_, (unsigned)_a_->length, (unsigned)_a_->capacity); exit(1); } \
+    double _v_ = (val); \
+    if ((size_t)_i_ < _a_->length) { } \
+    _a_->data[_i_] = _v_; \
+    if ((size_t)_i_ == _a_->length) _a_->length++; \
+} while(0)
 
 static void _lambda_0_void(void *_env) {
-    arr.data[0] = 9.0;
+    { double _tsc_tmp = 9; tsc_array_set_checked_f64(&arr, 0, _tsc_tmp); }
 }
 
 static Array_f64 arr = {0};

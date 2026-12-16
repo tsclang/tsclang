@@ -1,0 +1,4 @@
+// [F] #404: индексная запись за capacity — checked set (паника E405 для
+// write), а не тихий OOB-стор в data[i].
+const arr = new Array<i32>(4);
+arr[9] = 7;

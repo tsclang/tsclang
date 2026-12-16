@@ -150,6 +150,64 @@ const b = arr2[0].clone();                          // ✅ deep copy (элеме
 
 Массив-поля (`o.arr: Inner[]`) в move-позициях следуют правилам полей классов: `let b = o.arr` при `let`-владельце — move + `memset(&o.arr, 0, sizeof(Array_Inner))` + cleanup-регистрация получателя (`tsc_array_free_Inner(&b)` в scope выхода); `return this.arr` / `let b = param.arr` — `E007`; чтение после move — `E006` (#384 A3, детали — [07-classes-ownership.md](../07-classes/07-classes-ownership.md)).
 
+### Запись в элемент: `arr[i] = v` (#404)
+
+Вся запись во владеющий массив (Ident-база `arr[i]` и Member-база `obj.arr[i]`, все типы
+элементов) перехватывается одним кодген-путём и эмитится через макрос
+`tsc_array_set_checked_<T>(arr, idx, val)` — зеркально `tsc_array_get_checked_<T>` для чтения:
+
+```c
+// пример для Array_string (POD-элементы — без строки release):
+{ String _tsc_tmp = <rhs>; tsc_array_set_checked_string(&arr, <idx>, _tsc_tmp); }
+
+#define tsc_array_set_checked_string(arr, idx, val) do { \
+    Array_string *_a_ = (arr); int32_t _i_ = (idx); \
+    if (_i_ < 0 || (size_t)_i_ > _a_->length || (size_t)_i_ >= _a_->capacity) { \
+        fprintf(stderr, "panic[E405]: array index %d out of bounds for write (length %u, capacity %u)\n", \
+                _i_, (unsigned)_a_->length, (unsigned)_a_->capacity); exit(1); } \
+    String _v_ = (val); \
+    if ((size_t)_i_ < _a_->length) { tsc_string_release(_a_->data[_i_]); } \
+    _a_->data[_i_] = _v_; \
+    if ((size_t)_i_ == _a_->length) _a_->length++; \
+} while(0)
+```
+
+Ownership-контракт:
+
+- **RHS в темп, макрос забирает владение.** RHS вычисляется в `{ T _tsc_tmp = <rhs>; ... }`
+  под `_expectedType` типа элемента (литералы скалируются, decimal-базы текут как в обычном присваивании).
+- **Borrow-RHS получает retain, свежий — нет** (контракт #396): `arr[0] = arr[1]` / `arr[0] = s`
+  (Ident/Member/Index) — `tsc_string_retain(_tsc_tmp)` (или `_classRetainCalls` для value-class
+  полей), литерал/конкат/вызов — уже owned, retain бы утёк (rc 1→2). Самоприсваивание
+  `arr[0] = arr[0]` безопасно: retain до release внутри макроса.
+- **Release старого элемента — по типу, зеркально free-макросу:** `String` →
+  `tsc_string_release`, value-class → `X_free(&slot)`, `@heap` → `if (slot) { X_free(slot); tsc_free(slot); }`,
+  вложенный массив → внутренний free-каскад, `tsc_unknown`/closure → drop/`tsc_env_release`,
+  POD — ничего. Релиз происходит только на replace (`i < length`): fill-вперёд (`i == length`)
+  в неинициализированный слот не релизит мусор.
+- **Cleanup-якорь:** первая запись элементов регистрирует `tsc_array_free_<T>(&arr)` в рамке
+  объявления (дедуп; глобалы/static/параметры пропускаются — у них владение уже учтено, #394 Ф2).
+  Member-база не регистрирует ничего: payload поля освобождает `X_free` владельца.
+  Любая запись убивает `arraySize` (compile-time знание длины).
+- **`a[a.length] = v`** (структурное совпадение индекса с `.length` того же массива) — push-макрос
+  для всех типов элементов; W017 (#352) для динамического String-RHS сохранён в обеих ветках
+  (replace и append) — предупреждение «transient string store» жило в старой String Index-ветке.
+- **Обход перехватчика** (падает в общий путь): by-Ref массив-параметр (`Array_T *`),
+  fixed-массив `T[N]`, mixed-arm ternary String RHS (`cond ? borrow : fresh` — специализированная
+  ветка #396, replace-only).
+
+До #404 запись падала в «голые слоты» (`&(arr.data[i])` для String/классов, `arr.data[i] = v`
+для POD): length не рос (элемент невидим для free-цикла — тихая утечка), первый законный replace
+релизил неинициализированный мусор (create-макросы аллоцируют без зануления), запись за
+capacity проходила молча (переполнение буфера), а `a[a.length] = v` на string-массиве
+перехватывался String-веткой присваивания раньше push-пути — элемент терялся.
+
+Вдобавок `_tsc_arr_data_alloc` (desktop) зануляет аллоцированный стор: `new T[n]` рождается
+с length == n над неинициализированными слотами, и первый replace-путь больше не зависит от
+удачи (нулевые `String`/поля классов = безопасные default-значения; emission-уровень `new T[n]`
+сам эмитит `memset`, runtime-зануление — defense-in-depth). Embedded сохраняет zero-cost
+макрос: статические пули нулевые от рождения.
+
 ### Присваивание в массив-поле (#386)
 
 `o.arr = rhs` — присваивание в owned-массив-поле (`o` — локальный `Ident`, включая `this` в конструкторе/методе — рендерится как `self.items` / `self->items`). Инвариант: после любого такого присваивания payload поля — **heap-аллокация или нули** (free-макрос null/zero-safe, `Box_free` каскадом освобождает поле без условий). Прежний payload освобождается **до** записи нового (`tsc_array_free_Inner(&o.arr);` — free-макрос безопасен и для `{0}`-слота).

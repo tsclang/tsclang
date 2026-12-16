@@ -550,6 +550,73 @@ export function _ensureArrayGetCheckedMacro(ctx: CodeGenContext, elemIdent: stri
     ctx.addFwd(`})`);
 }
 
+// #404: checked element store — fill-forward set, the write-side twin of
+// tsc_array_get_checked. `i < length` replaces the element (released through
+// the same per-type death the free macro uses); `i == length && i < capacity`
+// writes the fresh slot and grows length (the capacity-then-fill idiom —
+// the slot is NOT initialized there, so no release); a hole or an index past
+// capacity panics E405 instead of a silent out-of-bounds store. The RHS is
+// evaluated ONCE by the caller into a temp and passed as `val`.
+export function _ensureArraySetCheckedMacro(ctx: CodeGenContext, elemIdent: string, arrName: string, et: string) {
+    const key = `set_${elemIdent}`;
+    if (ctx._emittedHelpers.has(key)) return;
+    ctx._emittedHelpers.add(key);
+    // Same ensure-first contract as the free macro: a resourceful element
+    // class registered but never ensured must have its _free resolved (and
+    // forward-declared when mid-emission) before the macro references it.
+    const elemCls = et.endsWith(' *') ? et.slice(0, -2) : et;
+    if (ctx.classes.has(elemCls) && !ctx._classFreeStack.includes(elemCls)
+        && !ctx.classes.get(elemCls)!._classFreeEmitted) {
+        ctx._ensureClassFree(elemCls);
+    }
+    let releaseOld: string;
+    if (elemIdent === 'tsc_unknown') {
+        releaseOld = `tsc_unknown_drop(&_a_->data[_i_]); `;
+    } else if (elemIdent === 'tsc_closure') {
+        releaseOld = `tsc_env_release(_a_->data[_i_].env); `;
+    } else if (et === 'String') {
+        // Builtin string elements: their free/push macros live in runtime.h
+        // (never generated), so no branch above catches them — release the
+        // replaced element exactly like tsc_array_free_string's loop does.
+        releaseOld = `tsc_string_release(_a_->data[_i_]); `;
+    } else if (ctx.classes.has(et) && (ctx.classes.get(et)?._classFreeFn || ctx._classFreeStack.includes(et))) {
+        // #354 value-class elements: the array owns each slot's payload
+        const efree = ctx.classes.get(et)!._classFreeFn ?? `${et}_free`;
+        _fwdDeclFreeIfPending(ctx, et, efree);
+        releaseOld = `${efree}(&_a_->data[_i_]); `;
+    } else if (et.endsWith(' *') && ctx.classes.get(et.slice(0, -2))?._isHeap) {
+        // #361 @heap elements: owned pointer allocations, NULL slots skipped
+        const base = et.slice(0, -2);
+        const baseCls = ctx.classes.get(base);
+        const efree = baseCls?._classFreeFn ?? (ctx._classFreeStack.includes(base) ? `${base}_free` : null);
+        if (efree) _fwdDeclFreeIfPending(ctx, base, efree);
+        const drop = efree ? `${efree}(_a_->data[_i_]); tsc_free(_a_->data[_i_])` : `tsc_free(_a_->data[_i_])`;
+        releaseOld = `if (_a_->data[_i_]) { ${drop}; } `;
+    } else if (et.startsWith('Array_')) {
+        // #394 nested owning arrays: release the replaced inner array whole
+        // (the inner helper cascades into ITS elements). The inner free may
+        // be a macro declaring its own `_a_` — its do{}while scope shadows
+        // cleanly, and the argument `&_a_->data[_i_]` is evaluated in this
+        // macro's scope before the inner expansion begins.
+        const innerElemIdent = et.slice(6);
+        const innerEt = ctx._arrIdentToCType(innerElemIdent);
+        ctx._ensureArrayFreeMacro(innerElemIdent, et, innerEt);
+        releaseOld = `tsc_array_free_${innerElemIdent}(&_a_->data[_i_]); `;
+    } else {
+        // POD elements (integers, floats, bools): nothing to release
+        releaseOld = '';
+    }
+    ctx.addFwd(`#define tsc_array_set_checked_${elemIdent}(arr, idx, val) do { \\`);
+    ctx.addFwd(`    ${arrName} *_a_ = (arr); int32_t _i_ = (idx); \\`);
+    ctx.addFwd(`    if (_i_ < 0 || (size_t)_i_ > _a_->length || (size_t)_i_ >= _a_->capacity) { \\`);
+    ctx.addFwd(`        fprintf(stderr, "panic[E405]: array index %d out of bounds for write (length %u, capacity %u)\\n", _i_, (unsigned)_a_->length, (unsigned)_a_->capacity); exit(1); } \\`);
+    ctx.addFwd(`    ${et} _v_ = (val); \\`);
+    ctx.addFwd(`    if ((size_t)_i_ < _a_->length) { ${releaseOld}} \\`);
+    ctx.addFwd(`    _a_->data[_i_] = _v_; \\`);
+    ctx.addFwd(`    if ((size_t)_i_ == _a_->length) _a_->length++; \\`);
+    ctx.addFwd(`} while(0)`);
+}
+
 export function _isOptType(ctx: CodeGenContext, elemType: string) {
     return elemType?.startsWith('opt_');
 }

@@ -1,0 +1,13 @@
+// [R] #404: arr[i]=v при i < length — замена: старый элемент релизится,
+// length не меняется (пробы утечек: дельта живых strings нулевая).
+function mk(s: string): string { return s + "!"; }
+function probe(): void {
+    let arr: string[] = [];
+    arr.push(mk("a"));
+    arr[0] = mk("b");
+    console.log(arr.length);
+    console.log(arr[0]);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+probe();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

@@ -3,6 +3,16 @@
 typedef struct { int32_t *data; size_t length; size_t capacity; } Array_i32;
 typedef struct { int32_t _refcount; int32_t _weakcount; Array_i32 items; } Bag;
 
+#define tsc_array_set_checked_i32(arr, idx, val) do { \
+    Array_i32 *_a_ = (arr); int32_t _i_ = (idx); \
+    if (_i_ < 0 || (size_t)_i_ > _a_->length || (size_t)_i_ >= _a_->capacity) { \
+        fprintf(stderr, "panic[E405]: array index %d out of bounds for write (length %u, capacity %u)\n", _i_, (unsigned)_a_->length, (unsigned)_a_->capacity); exit(1); } \
+    int32_t _v_ = (val); \
+    if ((size_t)_i_ < _a_->length) { } \
+    _a_->data[_i_] = _v_; \
+    if ((size_t)_i_ == _a_->length) _a_->length++; \
+} while(0)
+
 static void Bag_free(Bag *self) {
     if (!self) return;
     tsc_array_free_i32(&self->items);
@@ -26,7 +36,7 @@ int main(void) {
     memcpy(_d_1, _lit_0, 3 * sizeof(int32_t));
     a->items = (Array_i32){.data = _d_1, .length = 3, .capacity = 3};
     Bag *b = Bag_clone(a);
-    b->items.data[0] = 99;
+    { int32_t _tsc_tmp = 99; tsc_array_set_checked_i32(&b->items, 0, _tsc_tmp); }
     tsc_out_i32(a->items.data[0]);
     tsc_out_ch('\n');
     tsc_out_i32(b->items.data[0]);

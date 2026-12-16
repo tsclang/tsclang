@@ -5,6 +5,7 @@ import { _checkClassMember } from '../misc/emit-helpers.js';
 import { _moveZeroableC } from '../stmt/vardecl.js';
 import { classInitLiteral } from '../misc/new-expr.js';
 import { _tryArrayFieldAssign } from '../misc/array-field-assign.js';
+import { _tryArrayIndexAssign } from '../misc/array-index-assign.js';
 import { _tryArcFieldAssign } from '../misc/arc-helpers.js';
 // assign.ts
   // Assignment
@@ -71,6 +72,14 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
       const sym = ctx.lookup(node.left.object.name);
       const tupleDef = sym?.ctype ? ctx.classes.get(sym.ctype) : null;
         if (tupleDef?.readonly) throw ctx.errorCode('E413', node, { detail: 'cannot assign to readonly tuple element' });
+    }
+    // #404: element write into an owning Array_ — checked fill-forward set
+    // (tsc_array_set_<T>) / push for the a[a.length] append idiom, for every
+    // element type and both local and field bases. Must run before the
+    // String/class slot branches below: those emit raw `&(arr.data[i])`
+    // stores without length growth or bounds.
+    if (node.op === '=' && node.left.kind === 'Index') {
+      if (_tryArrayIndexAssign(ctx, node, lines, depth)) return null;
     }
     if (node.left.kind === 'Ident') {
       const sym = ctx.lookup(node.left.name);
@@ -750,45 +759,10 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
       }
     }
 
-    // Array element assignment `a[i] = v` — two jobs beyond the plain store:
-    // (1) `a[a.length] = v` is the TS append idiom — emit the push macro (the
-    //     raw `.data[length]` store would write into NULL / past capacity);
-    // (2) any element write invalidates the compile-time length knowledge:
-    //     a later literal read `a[0]` must not fold into the checked-get OOB
-    //     path against the stale literal size (e.g. `= []` starts at 0).
-    if (node.op === '=' && node.left.kind === 'Index' && node.left.object.kind === 'Ident') {
-      const arrSym = ctx.lookup(node.left.object.name);
-      if (arrSym?.ctype?.startsWith('Array_') && !arrSym.isFixedArray) {
-        const idx = node.left.index;
-        const isAppendAtLength = idx.kind === 'Member'
-          && idx.object.kind === 'Ident'
-          && idx.object.name === node.left.object.name
-          && idx.prop === 'length';
-        if (isAppendAtLength) {
-          const elemIdent = arrSym.elemType ?? arrSym.ctype.slice(6);
-          const et = ctx._arrIdentToCType(elemIdent);
-          ctx._ensureArrayStruct(arrSym.ctype, et);
-          // User-class elements have no runtime.h free/push macros — both are
-          // generated (the method path ensures free only for decimal/closure)
-          if (ctx.classes.get(elemIdent) || elemIdent.startsWith('Array_')) {
-            ctx._ensureArrayFreeMacro(elemIdent, arrSym.ctype, et);
-          }
-          ctx._ensureArrayPushMacro(elemIdent, arrSym.ctype, et);
-          // Same ownership anchor as the .push() method: the free registers
-          // at the array's declaration scope (deduped), length knowledge drops.
-          // #394 Ф2: fn params skip — the body-frame param cleanup already
-          // owns the release (a param has no declaration frame to anchor to).
-          if (!arrSym._promotedGlobal && !arrSym._isStaticArray && !arrSym._isFnParam) {
-            ctx._registerSymCleanup(node.left.object.name, `tsc_array_free_${elemIdent}(&${node.left.object.name})`);
-          }
-          arrSym.arraySize = undefined;
-          const pushVal = ctx.exprToC(node.right, lines, depth);
-          const pushSym = node.right?.kind === 'Ident' ? ctx.lookup(node.right.name) : null;
-          return `tsc_array_push_${elemIdent}(&${node.left.object.name}, ${ctx._derefStrPtr(pushSym, pushVal)})`;
-        }
-        arrSym.arraySize = undefined;
-      }
-    }
+    // Array element assignment `a[i] = v` on owning arrays is fully owned by
+    // the #404 interceptor near the top (fill-forward set / append push); it
+    // has already invalidated the compile-time length knowledge. The blocks
+    // below only see non-array Index LHSes (fixed arrays, tuples).
 
     // Plain `=` replacing a class-typed element in place (#355 item 10) —
     // must run after the append idiom above (`a[a.length] = v` grows the
