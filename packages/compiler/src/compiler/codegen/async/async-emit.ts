@@ -124,6 +124,9 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
     const { paramFields, bodyFields, inlined, inlinedTypes, spawnInfos } = ctx._scanAsyncBody(params, body);
     const awaitStates = ctx._collectAwaitStates(body);
     ctx._preScanTypes = null;
+    // #398 Ф1: a stored promise is consumable exactly once — check before any
+    // poll emission (the registry is populated by the scan above)
+    ctx._checkDeferredPromiseSingleUse(body);
 
     // Propagate inner return type to body vars assigned from unknown awaits (default int32_t)
     if (innerResultCType && innerResultCType !== 'int32_t') {
@@ -171,9 +174,44 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
 
     if (!body) return;
 
-    // Check for unknown await targets (no poll function available)
-    const canEmitPoll = awaitStates.every((af: { isUnknown?: boolean }) => !af.isUnknown);
-    if (!canEmitPoll) return;
+    // Check for unknown await targets (no poll function available). #398 Ф2:
+    // this used to return silently, dropping the whole poll body and leaving
+    // an empty program. Diagnose instead, resolution-driven: a stored promise
+    // called like a function, a non-async function, or an unresolvable name.
+    const badAwait = awaitStates.find((af) => af.isUnknown);
+    if (badAwait) {
+      const expr = badAwait.awaitNode?.expr;
+      if (expr?.kind === 'Call' && expr.callee?.kind === 'Ident') {
+        const calleeName = expr.callee.name;
+        if (ctx._deferredPromises.has(calleeName)) {
+          throw ctx.errorCode('E415', badAwait.awaitNode, {
+            detail: `TypeError: '${calleeName}' is a stored promise, not a function — did you mean 'await ${calleeName}'?`,
+          });
+        }
+        const sym = ctx.lookup(calleeName);
+        // A declared (ambient) function returning Promise<T> is a legal await
+        // target — FFI: the extern C symbol owns the polling. No poll body is
+        // emitted for it yet (TODO: [async] #398 Ф3 eager-zone legalization);
+        // keep the historical silent skip so the state struct still matches.
+        if (sym?.funcName && sym.ctype?.startsWith('Promise_')) return;
+        if (sym?.funcName && ctx._asyncFuncs.has(sym.funcName)) {
+          throw ctx.errorCode('E415', badAwait.awaitNode, {
+            detail: `TypeError: cannot await through a function reference '${calleeName}' — call the async function '${sym.funcName}' by name`,
+          });
+        }
+        if (sym?.funcName) {
+          throw ctx.errorCode('E415', badAwait.awaitNode, {
+            detail: `TypeError: '${calleeName}' is not an async function — await requires Promise<T>`,
+          });
+        }
+        throw ctx.errorCode('E415', badAwait.awaitNode, {
+          detail: `TypeError: cannot resolve await target '${calleeName}()' — call the async function by name`,
+        });
+      }
+      throw ctx.errorCode('E415', badAwait.awaitNode ?? node, {
+        detail: `TypeError: unresolved await target — await an async function called by name`,
+      });
+    }
 
     // Build promoted set (+ name → field C type for inferType: params/body
     // vars have no scope symbol inside the poll body, they live in the frame)
@@ -637,6 +675,14 @@ export function _checkAwaitTarget(ctx: CodeGenContext, awaitNode: { expr?: Expre
       }
       const sym = ctx.lookup(expr.name);
       if (sym && !sym._isAsync && sym.varKind) {
+        // #398 Ф2: an eager Promise value IS a Promise — the generic E112
+        // text read as nonsense ("got Promise_f64"). Name the real gap: the
+        // eager zone is not legalized yet (Ф3); lazy awaits are the way.
+        if (sym.ctype?.startsWith('Promise_')) {
+          throw ctx.errorCode('E415', awaitNode, {
+            detail: `TypeError: await on an eager Promise value is not supported yet — await an async function call ('await fn()') or a stored call ('const p = fn(); await p') instead`,
+          });
+        }
         throw ctx.errorCode('E112', awaitNode, { detail: `"await" can only be applied to Promise<T>, got ${sym.ctype ?? 'unknown'}` });
       }
     }
@@ -650,4 +696,7 @@ export function _checkAwaitTarget(ctx: CodeGenContext, awaitNode: { expr?: Expre
         detail: `TypeError: await on a method call '${objName}${m.prop}()' is not supported yet — async methods need state machines; await an async function called by name instead`,
       });
     }
+    // Note: unresolvable Ident callees (`await p()`, `await f()` on an alias)
+    // are rejected in _emitAsyncFn at the canEmitPoll bail — before statement
+    // emission reaches this check (#398 Ф2).
 }

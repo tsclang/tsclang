@@ -1,0 +1,5 @@
+// Top-level stored promise without await: no top-level state machine exists
+// to poll it — reject instead of emitting an undeclared symbol in main.
+async function work(): i32 { return 7; }
+const p = work();
+async function main(): void { console.log(1); }

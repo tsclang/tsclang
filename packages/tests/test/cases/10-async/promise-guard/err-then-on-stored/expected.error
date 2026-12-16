@@ -1,0 +1,2 @@
+error[E415]
+TypeError: .then on a stored (lazy) promise is not supported — await it first ('const v = await p') or use an eager Promise

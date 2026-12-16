@@ -1,0 +1,8 @@
+// Stored promise declared in a sync function: there is no state machine to
+// hold the poll slot — reject instead of emitting an undeclared symbol.
+async function work(): i32 { return 7; }
+function syncFn(): void {
+    const p = work();
+    console.log(0);
+}
+async function main(): void { console.log(1); }

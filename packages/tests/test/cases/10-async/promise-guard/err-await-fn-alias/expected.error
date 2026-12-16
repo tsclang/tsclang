@@ -1,0 +1,2 @@
+error[E415]
+TypeError: cannot resolve await target 'f()' — call the async function by name

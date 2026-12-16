@@ -4,7 +4,7 @@ import { _awaitItemCallNameResolved } from './helpers.js';
 
 export interface FieldInfo { name: string; ctype: string; }
 export interface SpawnInfo { userVar: string; threadVar: string; envType: string; fnName: string; envVar: string; freeVars: { name: string; ctype: string; selfField?: boolean }[]; throwsTypeName: string | null; }
-export interface AwaitStateField { fieldName: string; stateType: string; isUnknown?: boolean; isGen?: boolean; }
+export interface AwaitStateField { fieldName: string; stateType: string; isUnknown?: boolean; isGen?: boolean; awaitNode?: Await; }
 
 // scan.ts
   // ─── Body scan: fields to promote and inlinable consts ────────────────────
@@ -476,6 +476,67 @@ export function _genLivenessScan(ctx: CodeGenContext, body: Block | null, localV
     return needsPromotion;
 }
 
+  // #398 Ф1 per-invocation rule: each stored call (`const p = a()`) is one
+  // registry entry consumable exactly once — a direct `await p` or a single
+  // combinator item. A second use used to silently restart the call (double
+  // run); reject at the second occurrence instead. Runs after the body scan
+  // (the registry is populated) and before any poll emission.
+export function _checkDeferredPromiseSingleUse(ctx: CodeGenContext, body: Block | null) {
+    const firstUse = new Map<string, Await>();
+    const record = (name: string, node: Await) => {
+      if (firstUse.has(name)) {
+        const entry = ctx._deferredPromises.get(name)!;
+        throw ctx.errorCode('E415', node, {
+          detail: `TypeError: promise '${name}' already awaited — each stored call runs once; store a new call ('const ${name}2 = ${entry.callName}()') to run it again`,
+        });
+      }
+      firstUse.set(name, node);
+    };
+    const walk = (stmts: Stmt[]) => {
+      for (const s of stmts || []) {
+        if (!s) continue;
+        const ae = s.kind === 'VarDecl' && s.init?.kind === 'Await' ? s.init
+                 : s.kind === 'VarDestructArr' && s.init?.kind === 'Await' ? s.init
+                 : s.kind === 'ExprStmt' && s.expr?.kind === 'Await' ? s.expr
+                 : null;
+        if (ae) {
+          const e = ae.expr!;
+          if (e.kind === 'Ident' && ctx._deferredPromises.has(e.name)) {
+            record(e.name, ae);
+          } else {
+            // Combinator items count as uses too: `await Promise.all([p, b()])`
+            const ai = ctx._awaitInfoOf(ae);
+            if (ai && ai.kind.startsWith('promise-')) {
+              for (const item of ai.items ?? []) {
+                const ie = item?.expr;
+                if (ie?.kind === 'Ident' && ctx._deferredPromises.has(ie.name)) record(ie.name, ae);
+              }
+            }
+          }
+        }
+        if (s.kind === 'While') walk(s.body?.kind === 'Block' ? s.body.body : [s.body]);
+        if (s.kind === 'DoWhile') walk(s.body?.kind === 'Block' ? s.body.body : [s.body]);
+        if (s.kind === 'For') walk(s.body?.kind === 'Block' ? s.body.body : [s.body]);
+        if (s.kind === 'ForOf') walk(s.body?.kind === 'Block' ? s.body.body : [s.body]);
+        if (s.kind === 'Switch') {
+          const swCases = s.cases as unknown as { body: Stmt[] }[] | undefined;
+          for (const c of swCases || []) walk(c.body);
+        }
+        if (s.kind === 'If') {
+          const c = s.consequent;
+          walk(c?.kind === 'Block' ? c.body : (c ? [c] : []));
+          if (s.alternate) walk(s.alternate?.kind === 'Block' ? s.alternate.body : [s.alternate]);
+        }
+        if (s.kind === 'TryCatch') {
+          walk(s.body?.body || []);
+          if (s.catches) for (const c of s.catches) walk(c.body?.body || []);
+          if (s.finally) walk(s.finally.body || []);
+        }
+      }
+    };
+    walk(body?.kind === 'Block' ? body.body : []);
+}
+
   // Collect await sub-state field descriptors for the struct
 export function _collectAwaitStates(ctx: CodeGenContext, body: Block | null) {
     const result: AwaitStateField[] = [];
@@ -503,7 +564,7 @@ export function _collectAwaitStates(ctx: CodeGenContext, body: Block | null) {
             }
           } else if (ai) {
             result.push({ fieldName: `_await_${awaitIdx++}`, stateType: ai.stateType ?? 'tsc_unknown',
-                          isUnknown: ai.kind === 'unknown' });
+                          isUnknown: ai.kind === 'unknown', awaitNode: ae });
           }
         }
         if (s.kind === 'ForOf' && s.await) {

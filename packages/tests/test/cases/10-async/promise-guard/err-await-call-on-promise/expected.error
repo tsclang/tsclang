@@ -1,0 +1,2 @@
+error[E415]
+TypeError: 'p' is a stored promise, not a function — did you mean 'await p'?

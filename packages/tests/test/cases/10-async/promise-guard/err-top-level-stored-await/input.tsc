@@ -1,0 +1,5 @@
+// Top-level stored promise awaited inside main: the decl is still outside any
+// async frame, the deferred registry entry does not exist — reject the decl.
+async function work(): i32 { return 7; }
+const p = work();
+async function main(): void { console.log(await p); }

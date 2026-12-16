@@ -684,6 +684,16 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
       }
     }
 
+    // #398 Ф2: names of all async functions, collected before ANY emission
+    // phase — Phase A.0 funcRef VarDecls are visited before the functions
+    // themselves are emitted, so an async-call guard keyed on _asyncFuncs
+    // (populated during function emission) would miss them.
+    ctx._asyncFuncNames = new Set();
+    for (const node of ast.body) {
+      const n = node.kind === 'Export' ? node.decl : node;
+      if (n?.kind === 'FuncDecl' && n.async && n.name) ctx._asyncFuncNames.add(n.name);
+    }
+
     // Pre-scan: register function signatures referenced by ReturnType<typeof fn> / Parameters<typeof fn>
     //   TypeAliases in Phase A need these symbols. Only register functions actually referenced
     //   by utility-type TypeAliases to avoid interfering with normal function codegen.

@@ -24,6 +24,30 @@ function _containsCall(node: unknown): boolean {
 export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth: number): string {
     const { callee, args } = node;
 
+    // #398 Ф2 guard: an async fn has no plain C symbol — its body compiles
+    // to <name>_state + <name>_poll. A call may only be emitted as an await
+    // target or as a stored-decl inside an async fn (deferred registry);
+    // anything else used to emit an undeclared function reference (implicit
+    // declaration in gcc). Reject instead. _asyncFuncNames is the pre-scan
+    // twin of _asyncFuncs: Phase A.0 funcRef VarDecls run before function
+    // emission, when _asyncFuncs is still empty.
+    if (callee.kind === 'Ident' &&
+        (ctx._asyncFuncs?.has(callee.name) || ctx._asyncFuncNames?.has(callee.name))) {
+      throw ctx.errorCode('E415', node, {
+        detail: `TypeError: async function '${callee.name}' returns a promise, not a value — use 'await ${callee.name}(...)' or store it inside an async function`,
+      });
+    }
+    // #398 Ф2 guard: .then/.catch/.finally on a stored (lazy) promise — the
+    // eager combinators only work on the Promise<T> struct; a deferred call
+    // has no runtime value to chain on.
+    if (callee.kind === 'Member' && callee.object?.kind === 'Ident' &&
+        ['then', 'catch', 'finally'].includes(callee.prop) &&
+        ctx._deferredPromises?.has(callee.object.name)) {
+      throw ctx.errorCode('E415', node, {
+        detail: `TypeError: .${callee.prop} on a stored (lazy) promise is not supported — await it first ('const v = await ${callee.object.name}') or use an eager Promise`,
+      });
+    }
+
     // Namespace import: Lib.someFunc(...) в†’ desugar to Ident call
     if (callee.kind === 'Member' && callee.object?.kind === 'Ident') {
       const nsSym = ctx.lookup(callee.object.name);

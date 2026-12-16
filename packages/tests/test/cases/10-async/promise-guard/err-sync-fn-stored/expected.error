@@ -1,0 +1,2 @@
+error[E415]
+TypeError: async function 'work' returns a promise, not a value — use 'await work(...)' or store it inside an async function

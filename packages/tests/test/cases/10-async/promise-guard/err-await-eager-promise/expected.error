@@ -1,0 +1,2 @@
+error[E415]
+TypeError: await on an eager Promise value is not supported yet — await an async function call

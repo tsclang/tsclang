@@ -1,0 +1,9 @@
+// await p() calls a stored promise — p is a value, not a function. Currently
+// the unresolvable target is silently dropped and an empty program is
+// emitted; reject instead.
+async function a(): i32 { return 1; }
+async function main(): void {
+    const p = a();
+    const v = await p();
+    console.log(v);
+}

@@ -1,0 +1,8 @@
+// .then on a stored (lazy) promise: the eager .then only works on the
+// Promise<T> struct; a stored promise has no runtime value to chain on.
+async function a(): i32 { return 1; }
+async function main(): void {
+    const p = a();
+    const p2 = p.then((v: i32): i32 => v + 1);
+    console.log(0);
+}

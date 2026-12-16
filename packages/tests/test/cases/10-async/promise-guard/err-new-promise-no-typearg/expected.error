@@ -1,0 +1,2 @@
+error[E120]
+Promise requires a type argument: new Promise<T>(executor)

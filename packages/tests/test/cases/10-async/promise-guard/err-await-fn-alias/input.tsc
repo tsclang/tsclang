@@ -1,0 +1,9 @@
+// const f = work; await f(); — a function reference does not resolve in the
+// async registry. Currently silently drops the whole main body (empty
+// program); reject instead.
+async function work(): i32 { return 7; }
+async function main(): void {
+    const f = work;
+    const v = await f();
+    console.log(v);
+}

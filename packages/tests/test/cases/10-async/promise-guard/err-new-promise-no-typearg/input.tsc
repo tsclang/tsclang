@@ -1,0 +1,6 @@
+// Without a type argument new Promise() is E120 — same as TS requires a
+// type argument for the generic.
+async function main(): void {
+    const p = new Promise();
+    console.log(await p);
+}

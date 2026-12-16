@@ -552,6 +552,11 @@ class Context {
   _fromEntriesCount!: number;
   _staticTasks!: StaticTask[];
   _asyncFuncs!: Map<string, AsyncFuncInfo>;
+  // #398 Ф2: names of ALL async functions in the program, collected before
+  // any emission phase runs (Phase A.0 funcRef VarDecls and forward refs are
+  // processed before the functions themselves are emitted, so a guard keyed
+  // on _asyncFuncs alone would miss them).
+  _asyncFuncNames!: Set<string>;
   // Stored promises (#362 p.2): `const p = a()` in an async function defers
   // the call until the first `await p` — var name → the deferred call.
   _deferredPromises!: Map<string, { callName: string; args: Argument[] }>;
@@ -954,6 +959,7 @@ class Context {
     this._fromEntriesCount = 0;
     this._staticTasks = [];
     this._asyncFuncs = new Map();
+    this._asyncFuncNames = new Set();
     this._deferredPromises = new Map();
     this._generatorFuncs = new Map();
     this._capturedSignalMap = new Map();
@@ -2612,6 +2618,7 @@ class Context {
   _livenessScan(body: Block | null, localVarNames: Set<string>) { return asyncFns._livenessScan(this, body, localVarNames); }
   _genLivenessScan(body: Block | null, localVarNames: Set<string>) { return asyncFns._genLivenessScan(this, body, localVarNames); }
   _collectAwaitStates(body: Block | null) { return asyncFns._collectAwaitStates(this, body); }
+  _checkDeferredPromiseSingleUse(body: Block | null) { return asyncFns._checkDeferredPromiseSingleUse(this, body); }
   _topBlank(arr?: Parameters<typeof asyncFns._topBlank>[1]) { return asyncFns._topBlank(this, arr); }
   _emitStructMultiline(name: string, fields: string[]) { return asyncFns._emitStructMultiline(this, name, fields); }
   _emitStructCompact(name: string, fields: string[]) { return asyncFns._emitStructCompact(this, name, fields); }

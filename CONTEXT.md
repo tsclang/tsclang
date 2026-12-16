@@ -959,7 +959,7 @@ Docs-only, код/корпус не менялись. Готчи ревизии:
 - **Шаг C — stored promises (п.2).** `ctx._deferredPromises: Map<varName, {callName, args}>` (reset на каждую async-функцию в emitAsyncFunc). scan.ts VarDecl: init = Call+Ident-callee ∈ `_asyncFuncs` → регистрация, БЕЗ поля в кадре. `await p`: `_awaitInfoOf` Ident-ветка строит AwaitInfo как у прямого вызова (args из реестра) → стандартная await-механика (ленивый старт в точке await). `_checkAwaitTarget` пропускает deferred. Группы: `_awaitItemCallNameResolved(ctx, expr)` = Call-name ?? deferred-name — 18 сайтов async-stmt/scan + `_validatePromiseGroupItems`. Guards: Ident-чтение deferred в dispatch.ts → E415 «used as a value — await it first»; голый ExprStmt async-call в control-flow.ts → E415 fire-and-forget (покрывает sync и async контексты).
 - **Шаг D — member-call guard (п.1).** `_checkAwaitTarget`: Call+Member-callee, который не резолвится `_awaitInfoOf` (все std-роуты fs/sock/net/process/WebSocket возвращают info и не зацеплены) → E415 «async methods need state machines». Сама фича — issue #382.
 
-Тесты: 10-async 151→163 (+12): promise-{race,any}/{destructure [R], err-multi-pattern [E]}, promise-allSettled/{basic — реструктуризация плоских кейсов в basic/ (walkDir не спускается в кейс-директорию), destructure [R]}, promise-all/{vardecl-tuple-binding, vardecl-tuple-throws [R], err-vardecl-hetero [E]}, promise/{await-stored [R], err-use-as-value [E], err-bare-fire-forget [E]}, promise-all/stored-items [R], async/err-await-method [E]. Всего 2502 (прогон 20, все 16 секций + book зелёные). Спека: 10-async.md (формы захвата Promise.all, примеры race/any на один элемент паттерна, раздел «Stored promises», правила await + member-call), 10-async-ownership.md (ограничения групп переписаны + пункт stored promises). Границы: повторный `await p` перезапускает вызов (не кэшируется); async-методы классов — #382; `const p = a()` вне async-функции не перехватывается (sync-контекст зовёт C-символ — там его нет, но такой вызов падает раньше по E112/unknown symbol).
+Тесты: 10-async 151→163 (+12): promise-{race,any}/{destructure [R], err-multi-pattern [E]}, promise-allSettled/{basic — реструктуризация плоских кейсов в basic/ (walkDir не спускается в кейс-директорию), destructure [R]}, promise-all/{vardecl-tuple-binding, vardecl-tuple-throws [R], err-vardecl-hetero [E]}, promise/{await-stored [R], err-use-as-value [E], err-bare-fire-forget [E]}, promise-all/stored-items [R], async/err-await-method [E]. Всего 2502 (прогон 20, все 16 секций + book зелёные). Спека: 10-async.md (формы захвата Promise.all, примеры race/any на один элемент паттерна, раздел «Stored promises», правила await + member-call), 10-async-ownership.md (ограничения групп переписаны + пункт stored promises). Границы (часть закрыта Ф2 #398 — см. §61: повторный `await p` и stored-вне-async теперь E415): async-методы классов — #382.
 
 ## §44. #384 A2 — Clone: гейт implements/рукописный, выведенный `X_clone`, E025 (2026-12-08)
 
@@ -1401,3 +1401,33 @@ Docs-only этап (design §11 п.4), код/тесты не тронуты. И
   точек смерти {источник × форма} внесена в Allocation Strategy спеки (канон — спека,
   покрытие — `14-stdlib/drop-matrix`); приоритет спеки над дизайн-докой зафиксирован в шапке
   дизайн-дока («при расхождении приоритет у спеки»). Book-глава 15.13 → #400.
+
+## §61. #398 Ф2 — promise-guard: диагностика вместо молчаливых дыр (2026-12-16)
+
+Ф1 (канон: promise = запись compile-time реестра, lazy-старт на первом await) закрыл
+дизайн; Ф2 превратила молчаливые дыры в E415. Итог:
+- **Guard A (callToC, call-dispatch.ts):** вызов async-функции вне await-таргета и вне
+  stored-декларации → E415. Ключ — `_asyncFuncNames` (pre-scan в visitProgram ДО всех
+  фаз: Phase A.0 funcRef-VarDecl'ы обходятся раньше эмитции функций, `_asyncFuncs` тогда
+  пуст — p08-кейс). Легальные пути (deferred registry, Promise.all items) callToC не проходят.
+- **Bail-диагностика (async-emit.ts, бывший молчаливый `if (!canEmitPoll) return;`):**
+  unknown await-таргет → E415 с resolution-driven текстом: stored-промис как функция /
+  alias / sync-функция / неразрешимое имя. ISKEY: `_checkAwaitTarget` при этом НЕ
+  достигается (poll-тело не эмитится) — guard обязан жить в bail-сайте. `awaitNode`
+  пробрасывается через `AwaitStateField` (scan.ts). Declare-функции с Promise-возвратом
+  (FFI, state-struct тест) — легальны, молчаливый skip сохранён до Ф3 (eager-зона).
+- **Per-invocation rule (scan.ts `_checkDeferredPromiseSingleUse`):** каждый stored-вызов
+  потребляется ровно один раз (прямой await ИЛИ item комбинатора); повтор → E415.
+  Проверка ДО эмитции (registry заполнен сканом), walker = обход `_collectAwaitStates`.
+  ВАЖНО: марку нельзя ставить в `_awaitInfoOf` — он зовётся многократно на один await.
+- **Guard C:** `.then/.catch/.finally` на stored → E415.
+- **Тексты:** `new Promise<T>()` с typearg → E415 not-supported-yet (раньше ложный E120
+  «requires a type argument»); без typearg — E120 как в TS. E112 «got Promise_f64» на
+  eager-await → E415 «eager zone not supported yet» (значение и ЕСТЬ промис — старый
+  текст противоречил сам себе).
+- Тесты: `10-async/promise-guard/` 11 [E]-кейсов. Регресс: все 16 секций + book зелёные,
+  10-async с gcc 175 passed. Спека: 10-async.md «Правила await» + «Ограничения»
+  (repeat-await = per-invocation E415, было «перезапускает, не кэшируется»).
+- Открыто на Ф3: eager-зона (await на Promise struct, new Promise executor, alias stored),
+  Ф4: async-методы (#382). Sleep остаётся desktop-стабом (real timer — рантайм-пункт эпика).
+

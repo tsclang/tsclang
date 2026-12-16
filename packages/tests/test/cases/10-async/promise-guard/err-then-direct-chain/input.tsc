@@ -1,0 +1,8 @@
+// Calling an async fn and chaining .then without await: no C symbol for the
+// call exists (it lives in the deferred registry of an async frame) — reject
+// instead of emitting an undeclared function reference.
+async function a(): i32 { return 1; }
+async function main(): void {
+    const p2 = a().then((v: i32): i32 => v + 1);
+    console.log(0);
+}

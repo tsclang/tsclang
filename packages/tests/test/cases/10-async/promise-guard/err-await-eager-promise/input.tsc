@@ -1,0 +1,8 @@
+// await on an eager Promise value (Promise.resolve) used to read as
+// nonsense E112 "got Promise_f64". The value IS a promise — name the real
+// gap: the eager zone is not legalized yet.
+async function main(): void {
+    const p = Promise.resolve(5);
+    const v = await p;
+    console.log(v);
+}

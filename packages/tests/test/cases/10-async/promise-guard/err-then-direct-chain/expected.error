@@ -1,0 +1,2 @@
+error[E415]
+TypeError: async function 'a' returns a promise, not a value — use 'await a(...)' or store it inside an async function
