@@ -12,6 +12,7 @@ TSClang имеет набор встроенных декораторов, ко�
 | `@pool(N)` | Статический пул из N слотов в BSS (N ≤ 64) | [07-classes-ownership.md](../07-classes/07-classes-ownership.md#pooln--статический-пул-объектов) |
 | `@heap` | Heap-аллокация через `malloc`/`free`, pointer type | [07-classes-ownership.md](../07-classes/07-classes-ownership.md#heap--heap-аллокация-классов) |
 | `@arena(name)` | Bump-аллокация из именованной арены, деструктор-без-free (#399 stage 3) | [07-classes-ownership.md](../07-classes/07-classes-ownership.md#arena-name--арена-399-stage-3) |
+| `@alloc(strategy, size?, name?)` | Универсальная форма выбора источника (`heap` \| `pool` \| `arena`), десугарится в `@heap`/`@pool(N)`/`@arena(name)` (#399) | [07-classes-ownership.md](../07-classes/07-classes-ownership.md#allocstrategy-size-name--универсальная-форма-аллокации) |
 | `@packed` | Compact struct layout — `__attribute__((packed))` | [07-packed-align.md](../07-classes/07-packed-align.md) |
 | `@align(N)` | Выравнивание struct — `__attribute__((aligned(N)))` | [07-packed-align.md](../07-classes/07-packed-align.md) |
 

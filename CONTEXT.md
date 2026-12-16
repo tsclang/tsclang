@@ -1378,3 +1378,22 @@ retain, передача released-темпа дамгла бы. Реген golde
 - Arena-стратегия в @alloc: name обязателен, `strategy:"arena"` без name → отдельное E412
   сообщение с подсказкой `@alloc(strategy: "arena", name: "frame")`.
 
+
+---
+
+## §60. #399 stage 4 — спека: Allocation Strategy = representation `X*` + source (2026-12-16)
+
+Docs-only этап (design §11 п.4), код/тесты не тронуты. Итог:
+- `07-classes-ownership.md` Allocation Strategy переписан как ДВЕ ОСИ: (1) представление+владение
+  (value по умолчанию; heap/pool/arena → единый owning `X*`, NULL-or-owns, pointer-copy move,
+  деструктор в каждой точке смерти), (2) источник байтов (таблица heap/pool/arena: аллокация /
+  освобождение блока / исчерпание). Ядро: «деструктор — всегда, память — по стратегии источника»;
+  нейминг-протокол drop (владение) vs reset (ресурс арены); @alloc — универсал, сахара zero-breaking;
+  гейт = capability (heap → E301 на static), арена имеет static-плечо `Arena.new(N, allocator:'static')`.
+  Удалены до-#399 артефакты: «Платформа не меняет аллокацию класса» и принцип 5 «@heap — реализовано».
+- `15-decorators-overview.md`: +строка `@alloc(strategy, size?, name?)` в Class decorators (был пробел).
+- Матрица смерти §5.2 и кросс-осевые контракты §7 в спеке — ссылками на детальные разделы
+  @pool/@arena (они актуальны со stage 2/3, не переписывались).
+- Book: глава «Источники аллокации» — ТОЛЬКО через book-процесс с пользователем
+  (book/AGENTS.md: не автономно); TOC не трогать до обсуждения. Чекбокс «Этап 4» в #399
+  не отмечен до book-главы.
