@@ -1,0 +1,12 @@
+// Re-executed construction: the inline model has no static state, so each
+// loop iteration builds a fresh promise (the legacy static _lambda_N_done
+// stayed true and leaked the first value into later iterations).
+async function main(): Promise<void> {
+    for (let i = 0; i < 3; i++) {
+        const p = new Promise<i32>((resolve) => {
+            resolve(i);
+        });
+        const v = await p;
+        console.log(v);
+    }
+}

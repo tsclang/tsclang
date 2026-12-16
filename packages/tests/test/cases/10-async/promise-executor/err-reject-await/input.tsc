@@ -1,0 +1,9 @@
+// An executor that settles by rejecting produces a rejected eager value:
+// awaiting it has no error propagation yet (same gate as Promise.reject).
+async function main(): Promise<void> {
+    const p = new Promise<i32>((resolve, reject) => {
+        reject(1);
+    });
+    const v = await p;
+    console.log(v);
+}

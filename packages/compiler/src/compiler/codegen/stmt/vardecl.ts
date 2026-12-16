@@ -4,7 +4,7 @@ import type { SymbolInfo } from '@tsclang/ast';
 import { resolveDecimalBase } from '../types/decimal.js';
 import { RUNTIME_CHANNEL_IDENTS, _arcValueSlotInner } from '../types/helpers.js';
 import { ensureAtomicCType, ensureChannelCType, ensureSignalCType } from '../types/infer.js';
-import { _isInteriorMutableCollection, _promiseCtorInfo } from '../misc/emit-helpers.js';
+import { _isInteriorMutableCollection, _promiseCtorInfo, _promiseExecutorInfo } from '../misc/emit-helpers.js';
 import { heapArrayLitStore, closureArrayLitElems, borrowedElemRetains } from '../misc/arrays.js';
 import { _emitArcFieldInits, _arcHandleDropC } from '../misc/arc-helpers.js';
 export const PRIMITIVE_IDENTS = new Set(['i8','i16','i32','i64','u8','u16','u32','u64','f32','f64','d8','d16','d32','d64','boolean','usize']);
@@ -927,32 +927,25 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new Promise<T>((resolve, reject) => { ... }) С‚Р–Рў static resolve/reject pattern
-        if (init?.kind === 'New' && init.name === 'Promise' && (init.typeArgs?.length ?? 0) > 0) {
-          const tArg = init.typeArgs![0];
-          const innerType = ctx.resolveType(tArg);
-          const typeIdent = ctx.cTypeToIdent(innerType);
-          const promiseType = `Promise_${typeIdent}`;
-          ctx._emitPromiseTypedef(promiseType, innerType);
-          const lambda = init.args?.[0]?.expr;
-          const lambdaIdx = ctx.lambdaCount++;
-          const prefix = `_lambda_${lambdaIdx}`;
-          const resolveName = (lambda?.kind === 'Arrow' || lambda?.kind === 'FuncExpr') ? (lambda.params?.[0]?.name ?? 'resolve') : 'resolve';
-          const rejectName = (lambda?.kind === 'Arrow' || lambda?.kind === 'FuncExpr') ? (lambda.params?.[1]?.name ?? 'reject') : 'reject';
-          ctx._topBlank();
-          ctx.topLevel.push(`static ${innerType} ${prefix}_${typeIdent}_result = 0;`);
-          ctx.topLevel.push(`static bool ${prefix}_done = false;`);
-          ctx._topBlank();
-          ctx.topLevel.push(`static void ${prefix}_resolve(${innerType} v) { ${prefix}_${typeIdent}_result = v; ${prefix}_done = true; }`);
-          ctx.topLevel.push(`static void ${prefix}_reject(void) { ${prefix}_done = true; }`);
-          ctx.pushScope();
-          ctx.define(resolveName, { ctype: 'void', funcName: `${prefix}_resolve`, varKind: 'let' });
-          ctx.define(rejectName, { ctype: 'void', funcName: `${prefix}_reject`, varKind: 'let' });
-          const lambdaBody = (lambda?.kind === 'Arrow' || lambda?.kind === 'FuncExpr') ? lambda.body : null;
-          for (const s of (lambdaBody?.kind === 'Block' ? lambdaBody.body : [])) ctx.visitStmt(s, lines, depth);
-          ctx.popScope();
-          p(`${promiseType} ${name} = { ._done = ${prefix}_done, ._result = ${prefix}_${typeIdent}_result, ._ok = true };`);
-          ctx.define(name, { ctype: promiseType, varKind });
+        // new Promise<T>((resolve, reject) => { ... }) — #398 Ф3/2: the
+        // executor runs synchronously at construction; its statements are
+        // emitted inline and resolve/reject are intercepted (callToC, via
+        // _executorTarget) as ready-struct assignments into this local. This
+        // replaces the legacy statics (_lambda_N_result/_done), whose values
+        // survived re-executed constructions (stale loop iterations) and whose
+        // final literal hardcoded `._ok = true` (a rejected promise lied as
+        // resolved).
+        if (init?.kind === 'New' && init.name === 'Promise') {
+          const annCt = typeAnn ? ctx.resolveType(typeAnn) : null;
+          const info = _promiseExecutorInfo(ctx, init, annCt?.startsWith('Promise_') ? annCt : null);
+          if (info.status === 'error') throw ctx.errorCode('E415', init, { detail: info.detail });
+          ctx._emitPromiseTypedef(info.promiseType, info.innerCType, info.hasReject ? info.errCType : undefined);
+          p(`${info.promiseType} ${name} = {0};`);
+          const prevEt = ctx._executorTarget;
+          ctx._executorTarget = { target: name, promiseType: info.promiseType, inner: info.innerCType, errCType: info.errCType, resolveParam: info.resolveParam, rejectParam: info.rejectParam };
+          for (const s of info.bodyStmts) ctx.visitStmt(s, lines, depth);
+          ctx._executorTarget = prevEt;
+          ctx.define(name, { ctype: info.promiseType, varKind });
           return;
         }
 

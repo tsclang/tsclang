@@ -1,0 +1,7 @@
+// Only the stored-declaration form is modeled: a bare new Promise in
+// expression position has no field to settle into.
+async function main(): Promise<void> {
+    console.log(new Promise<i32>((resolve) => {
+        resolve(1);
+    }));
+}

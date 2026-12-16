@@ -1,0 +1,10 @@
+// The executor body is ordinary synchronous code: statements before
+// resolve() are emitted inline at the construction point, in order.
+async function main(): Promise<void> {
+    const p = new Promise<i32>((resolve) => {
+        console.log('work');
+        resolve(42);
+    });
+    const v = await p;
+    console.log(v);
+}

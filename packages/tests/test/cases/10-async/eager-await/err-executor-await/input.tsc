@@ -1,9 +1,0 @@
-// new Promise<T>(executor) inside an async function: the promoted frame-field
-// assignment routes through the expression path, which rejects the executor
-// model at construction (#398 F3 — the snapshot model is sync-only for now);
-// the precise constructor diagnostic fires before any await check.
-async function main(): void {
-    const p = new Promise<i32>((resolve, reject) => { resolve(9); });
-    const v = await p;
-    console.log(v);
-}

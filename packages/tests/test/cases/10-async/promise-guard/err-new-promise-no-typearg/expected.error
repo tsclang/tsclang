@@ -1,2 +1,2 @@
-error[E120]
-Promise requires a type argument: new Promise<T>(executor)
+error[E415]
+TypeError: 'new Promise<T>(executor)' requires an executor function argument like '(resolve) => { resolve(value); }'

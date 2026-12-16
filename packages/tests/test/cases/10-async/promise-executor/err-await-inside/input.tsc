@@ -1,0 +1,14 @@
+// await inside the executor would need the construction itself to
+// suspend — the executor model is synchronous by definition.
+async function work(): Promise<i32> {
+    return 1;
+}
+
+async function main(): Promise<void> {
+    const p = new Promise<i32>((resolve) => {
+        const v = await work();
+        resolve(v);
+    });
+    const v = await p;
+    console.log(v);
+}

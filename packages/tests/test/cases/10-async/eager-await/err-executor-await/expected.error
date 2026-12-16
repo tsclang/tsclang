@@ -1,2 +1,0 @@
-error[E415]
-TypeError: 'new Promise<T>(...)' is not supported yet — use 'Promise.resolve(value)' or 'Promise.reject(error)' for an eager promise

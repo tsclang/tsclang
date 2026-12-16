@@ -565,6 +565,10 @@ class Context {
   // registry is the only way to tell them apart: the `Promise_i32` ctype is
   // shared with new-Promise snapshots, params and aliases. Var name → types.
   _eagerPromises!: Map<string, { promiseType: string; inner: string; rejected?: boolean }>;
+  // #398 Ф3/2: active while emitting a Promise executor body inline. Direct
+  // `resolve(v)` / `reject(e)` calls are intercepted in callToC and become
+  // ready-struct assignments into `target` (a field name or `self->name`).
+  _executorTarget: { target: string; promiseType: string; inner: string; errCType: string; resolveParam: string | null; rejectParam: string | null } | null = null;
   _generatorFuncs!: Map<string, GenFuncInfo>;
   _capturedSignalMap!: Map<string, string>;
   _persistentCaptureRefs!: Map<string, string>;
@@ -967,6 +971,7 @@ class Context {
     this._asyncFuncNames = new Set();
     this._deferredPromises = new Map();
     this._eagerPromises = new Map();
+    this._executorTarget = null;
     this._generatorFuncs = new Map();
     this._capturedSignalMap = new Map();
     this._persistentCaptureRefs = new Map();

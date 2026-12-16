@@ -1,0 +1,10 @@
+// No explicit type argument: the Promise<i32> annotation contextually types
+// the construction (TS semantics) — a bare resolve(7) would otherwise infer
+// f64 under the default number and split the scan/emission types.
+async function main(): Promise<void> {
+    const p: Promise<i32> = new Promise((resolve) => {
+        resolve(7);
+    });
+    const v = await p;
+    console.log(v);
+}

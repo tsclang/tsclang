@@ -1,0 +1,10 @@
+// #398 F3/2: the executor runs synchronously at construction (JS
+// semantics); resolve(v) assigns the ready struct into the frame field, so
+// the await extracts the value in place — no state slot, no suspension.
+async function main(): Promise<void> {
+    const p = new Promise<i32>((resolve) => {
+        resolve(42);
+    });
+    const v = await p;
+    console.log(v);
+}

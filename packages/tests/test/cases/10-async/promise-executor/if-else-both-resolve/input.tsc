@@ -1,0 +1,14 @@
+// Both arms of an if/else resolve: every path settles the promise, so the
+// settle analysis proves it eager and the await stays an extraction.
+async function main(): Promise<void> {
+    const ready = true;
+    const p = new Promise<i32>((resolve) => {
+        if (ready) {
+            resolve(1);
+        } else {
+            resolve(2);
+        }
+    });
+    const v = await p;
+    console.log(v);
+}

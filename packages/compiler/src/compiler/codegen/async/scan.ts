@@ -1,7 +1,7 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { Stmt, Expression, Param, Block, Ident, ArrayPatternElement, Call, TypeRef, Await, Yield, Spawn } from '@tsclang/ast';
 import { _awaitItemCallNameResolved } from './helpers.js';
-import { _promiseCtorInfo } from '../misc/emit-helpers.js';
+import { _promiseCtorInfo, _promiseExecutorInfo } from '../misc/emit-helpers.js';
 
 export interface FieldInfo { name: string; ctype: string; }
 export interface SpawnInfo { userVar: string; threadVar: string; envType: string; fnName: string; envVar: string; freeVars: { name: string; ctype: string; selfField?: boolean }[]; throwsTypeName: string | null; }
@@ -128,12 +128,22 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
               if (info.kind === 'resolve') ctx._eagerPromises.set(name, { promiseType, inner });
               else ctx._eagerPromises.set(name, { promiseType: info.promiseType, inner: info.innerCType, rejected: true });
               ct = info.kind === 'resolve' ? promiseType : info.promiseType;
-            } else if (init?.kind === 'New' && init.name === 'Promise' && (init.typeArgs?.length ?? 0) > 0) {
-              // new Promise<T>(executor): the sync snapshot model — typed so
-              // the frame field matches the emitter, but NOT registered:
-              // awaiting it stays E415 until the executor model lands
-              // (#398 Ф3 later step).
-              ct = `Promise_${ctx.cTypeToIdent(ctx.resolveType(init.typeArgs![0]))}`;
+            } else if (init?.kind === 'New' && init.name === 'Promise') {
+              // #398 Ф3/2: `new Promise<T>(executor)` — the executor runs
+              // synchronously at construction (JS semantics). The analysis
+              // types the frame field and gates the model; only a construction
+              // proven to settle exactly once via resolve is awaitable
+              // (registered eager); reject-always is registered rejected
+              // (await → E415); everything else constructs as a pending
+              // Promise value, unregistered (await → E415).
+              const annCt = typeAnn ? ctx.resolveType(typeAnn) : null;
+              const info = _promiseExecutorInfo(ctx, init, annCt?.startsWith('Promise_') ? annCt : null);
+              if (info.status === 'error') {
+                throw ctx.errorCode('E415', init, { detail: info.detail });
+              }
+              ct = info.promiseType;
+              if (info.settle === 'resolve-always') ctx._eagerPromises.set(name, { promiseType: info.promiseType, inner: info.innerCType });
+              else if (info.settle === 'reject-always') ctx._eagerPromises.set(name, { promiseType: info.promiseType, inner: info.innerCType, rejected: true });
             } else if (typeAnn) {
               ct = ctx.resolveType(typeAnn);
             } else if (init?.kind === 'Call' && init.callee?.kind === 'Ident') {

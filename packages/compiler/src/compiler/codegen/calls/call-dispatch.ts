@@ -25,6 +25,24 @@ function _containsCall(node: unknown): boolean {
 export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth: number): string {
     const { callee, args } = node;
 
+    // #398 Ф3/2: settle-call interception — while a Promise executor body is
+    // emitted inline, a direct `resolve(v)` / `reject(e)` becomes a ready-struct
+    // assignment into the target (field name or `self->name`). The escape
+    // analysis in _promiseExecutorInfo guarantees these Idents are only
+    // reachable as whole-statement callees, so this fires exactly there.
+    // _expectedType gives the argument its contextual cast ((int32_t)42).
+    const et = ctx._executorTarget;
+    if (et && callee.kind === 'Ident' && (callee.name === et.resolveParam || callee.name === et.rejectParam)) {
+      const prevExp = ctx._expectedType;
+      ctx._expectedType = callee.name === et.resolveParam ? et.inner : et.errCType;
+      const argC = node.args?.[0]?.expr ? ctx.exprToC(node.args[0].expr, lines, depth) : '0';
+      ctx._expectedType = prevExp;
+      if (callee.name === et.resolveParam) {
+        return `${et.target} = (${et.promiseType}){ ._done = true, ._result = ${argC}, ._ok = true }`;
+      }
+      return `${et.target} = (${et.promiseType}){ ._done = true, ._ok = false, ._error = ${argC} }`;
+    }
+
     // #398 Ф2 guard: an async fn has no plain C symbol — its body compiles
     // to <name>_state + <name>_poll. A call may only be emitted as an await
     // target or as a stored-decl inside an async fn (deferred registry);

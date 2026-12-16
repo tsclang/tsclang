@@ -1,0 +1,12 @@
+// resolve escapes the direct-call position (captured by a nested arrow):
+// deferred resolution is not modeled — the escape is rejected at
+// construction instead of compiling a resolve that never fires.
+async function main(): Promise<void> {
+    const p = new Promise<i32>((resolve) => {
+        const fire = () => {
+            resolve(1);
+        };
+    });
+    const v = await p;
+    console.log(v);
+}

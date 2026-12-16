@@ -5,7 +5,7 @@ import type { SpawnInfo } from './scan.js';
 import { _awaitItemCallNameResolved, _validatePromiseGroupItems } from './helpers.js';
 import { ensureResultFree, emitThrowsResultTypedef } from '../types/result.js';
 import { droppedValueRelease } from '../stmt/match.js';
-import { _captureOwnershipLines } from '../misc/emit-helpers.js';
+import { _captureOwnershipLines, _promiseExecutorInfo, _emitPromiseTypedef } from '../misc/emit-helpers.js';
 // async-stmt.ts
 
 interface AsyncSub { stateType: string; pollFn: string; resultCType?: string | null; }
@@ -1667,6 +1667,28 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
             _emitAsyncArcFieldInits(ctx, `self->${name}`, arcInner, lines, I);
             ctx.define(name, { ctype: `${arcInner} *`, varKind: stmt.varKind ?? 'const', isPointer: true, isArc: true, derefType: arcInner });
             _registerAsyncArc(ctx, sctx!, name, arcInner);
+            return;
+          }
+          // #398 Ф3/2: `new Promise<T>(executor)` — the executor body runs
+          // synchronously at construction: its statements are emitted inline
+          // at the declaration site and `resolve(v)`/`reject(e)` are
+          // intercepted (callToC, via _executorTarget) as ready-struct
+          // assignments into the frame field. Explicit zero-init first: a
+          // re-executed construction (loop iteration / re-polled step) must
+          // not see the previous settle.
+          if (init.kind === 'New' && init.name === 'Promise') {
+            const annCt = stmt.typeAnn ? ctx.resolveType(stmt.typeAnn) : null;
+            const info = _promiseExecutorInfo(ctx, init, annCt?.startsWith('Promise_') ? annCt : null);
+            if (info.status === 'error') throw ctx.errorCode('E415', init, { detail: info.detail });
+            _emitPromiseTypedef(ctx, info.promiseType, info.innerCType, info.hasReject ? info.errCType : undefined);
+            lines.push(`${I}self->${name} = (${info.promiseType}){0};`);
+            const prevEt = ctx._executorTarget;
+            ctx._executorTarget = { target: `self->${name}`, promiseType: info.promiseType, inner: info.innerCType, errCType: info.errCType, resolveParam: info.resolveParam, rejectParam: info.rejectParam };
+            const tmp: string[] = [];
+            for (const es of info.bodyStmts) ctx._emitAsyncRegStmt(es, tmp, actx, '');
+            ctx._executorTarget = prevEt;
+            for (const l of tmp) lines.push(I + l.trim());
+            ctx.define(name, { ctype: info.promiseType, varKind: stmt.varKind ?? 'const' });
             return;
           }
           // @heap class New — the generic path drops the pre-lines (the

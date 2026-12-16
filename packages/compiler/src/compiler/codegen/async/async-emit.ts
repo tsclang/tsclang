@@ -707,9 +707,12 @@ export function _checkAwaitTarget(ctx: CodeGenContext, awaitNode: { expr?: Expre
         // #398 Ф3: an eager Promise value IS a Promise — the generic E112
         // text read as nonsense ("got Promise_f64"). Name the real gap: only
         // registry-tracked resolve values and async calls are awaitable.
+        // #398 Ф3/2: a synchronously settling executor ('resolve-always')
+        // joins the registry; conditional/looping executors construct a
+        // pending Promise that no await model covers yet.
         if (sym.ctype?.startsWith('Promise_')) {
           throw ctx.errorCode('E415', awaitNode, {
-            detail: `TypeError: await on this eager Promise value is not supported yet — only a stored 'Promise.resolve' value ('const p = Promise.resolve(v); await p') or an async function call can be awaited`,
+            detail: `TypeError: await on this eager Promise value is not supported yet — only a stored 'Promise.resolve' value ('const p = Promise.resolve(v); await p'), a synchronously settling 'new Promise<T>(executor)' ('const p = new Promise<T>((resolve) => { resolve(v); }); await p'), or an async function call can be awaited`,
           });
         }
         throw ctx.errorCode('E112', awaitNode, { detail: `"await" can only be applied to Promise<T>, got ${sym.ctype ?? 'unknown'}` });

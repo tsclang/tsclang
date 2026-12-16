@@ -199,17 +199,13 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
       return `tsc_ws_server_create()`;
     }
 
-    // new Promise<T>(...)
+    // new Promise<T>(executor) in expression position — #398 Ф3/2: only the
+    // stored-declaration form is modeled (the executor body is emitted inline
+    // where the declaration stands and settles into that variable/field); a
+    // bare new Promise has no target to settle into. Stored decls never get
+    // here: vardecl.ts / async-stmt.ts intercept them first.
     if (name === 'Promise') {
-      // Only the type-argument-less spelling is E120 (same as TS). With an
-      // explicit T the real gap is the executor model — eager promise
-      // construction is not legalized yet (#398 Ф3); suggest the ready-value
-      // constructors that exist today instead of a false "requires a type
-      // argument".
-      if (!node.typeArgs?.length) {
-        throw ctx.errorCode('E120', node, { detail: 'Promise requires a type argument: new Promise<T>(executor)' });
-      }
-      throw ctx.errorCode('E415', node, { detail: `TypeError: 'new Promise<T>(...)' is not supported yet — use 'Promise.resolve(value)' or 'Promise.reject(error)' for an eager promise` });
+      throw ctx.errorCode('E415', node, { detail: `TypeError: 'new Promise<T>(executor)' is only supported as a stored declaration ('const p = new Promise<T>(executor)') — the executor model has no expression form yet` });
     }
 
     // new URL(...)

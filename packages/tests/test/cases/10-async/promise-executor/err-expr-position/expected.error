@@ -1,0 +1,2 @@
+error[E415]
+TypeError: 'new Promise<T>(executor)' is only supported as a stored declaration ('const p = new Promise<T>(executor)') — the executor model has no expression form yet

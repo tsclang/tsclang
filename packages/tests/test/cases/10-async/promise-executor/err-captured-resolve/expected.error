@@ -1,0 +1,2 @@
+error[E415]
+TypeError: the Promise executor parameter 'resolve' must only be called directly — capturing or passing it is not supported (deferred resolution is not modeled yet)

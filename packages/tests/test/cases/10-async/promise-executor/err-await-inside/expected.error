@@ -1,0 +1,2 @@
+error[E415]
+TypeError: await inside a Promise executor is not supported — the executor runs synchronously at construction

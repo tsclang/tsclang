@@ -1,0 +1,2 @@
+error[E415]
+TypeError: await on this eager Promise value is not supported yet — only a stored 'Promise.resolve' value ('const p = Promise.resolve(v); await p'), a synchronously settling 'new Promise<T>(executor)' ('const p = new Promise<T>((resolve) => { resolve(v); }); await p'), or an async function call can be awaited

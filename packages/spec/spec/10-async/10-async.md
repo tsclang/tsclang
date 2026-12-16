@@ -175,26 +175,63 @@ async function fetchUser(id: i32): Promise<User> { ... }  // то же само�
 
 Аннотация `Promise<T>` разворачивается до внутреннего `T` до построения Result-типа (#355 п.12): `Promise<i32> throws Err` даёт `Result_i32_Err`, и только `Promise<void> throws Err` — `Result_void_Err`. Голая `T` (без обёртки) — тот же путь: `i32 throws Err` → `Result_i32_Err`.
 
-Создать `Promise<T>` вручную (для оборачивания callback-based API):
+Создать `Promise<T>` вручную — **синхронная executor-модель** (#398 Ф3/2):
+executor выполняется в момент конструкции (JS-семантика «runs synchronously»),
+его стейтменты инлайнятся в точке декларации, а `resolve(v)` / `reject(e)`
+компилируются в прямые присваивания готовой ready-структуры в целевую
+переменную или поле state-кадра:
 
 ```typescript
-function delay(ms: i32): Promise<void> {
-    return new Promise((resolve, reject) => {
-        setTimeout(() => resolve(), ms);
+async function main(): Promise<void> {
+    const p = new Promise<i32>((resolve) => {
+        console.log("work");   // side effect — выполняется на конструкции
+        resolve(42);
     });
-}
-
-function readFile(path: string): Promise<string> {
-    return new Promise((resolve, reject) => {
-        if (!fileExists(path)) reject(new IOError("not found"));
-        else resolve(fs.readSync(path));
-    });
+    const v = await p;         // eager-извлечение: v = 42, без state-слота
+    console.log(v);
 }
 ```
 
+Генерируемый C (декларация промоутится в поле кадра):
+
+```c
+self->p = (Promise_i32){0};                                          // pending
+tsc_out_str("work"); tsc_out_ch('\n');
+self->p = (Promise_i32){ ._done = true, ._result = 42, ._ok = true }; // settle
+int32_t v = self->p._result;                                         // await
+```
+
+Явный zero-init перед стейтментами executor'а — конструкция в цикле или
+повторно полляемый шаг не должны видеть settle прошлой итерации.
+
 - `resolve(value)` — завершает Promise успехом, передаёт значение
-- `reject(error)` — завершает Promise ошибкой; тип ошибки должен совпадать с `throws`
-- Вызов `resolve` или `reject` после первого вызова — no-op
+- `reject(error)` — завершает Promise ошибкой; сегмент ошибки выводится из
+  типа первого прямого `reject(...)` (без аргумента — `TscError`) и сшивается
+  в имя типа (`Promise_i32_AppError`), как у `Promise.reject<T>(e)`
+- Тип `T`: явный type-аргумент (`new Promise<i32>`) либо аннотация декларации
+  (`const p: Promise<i32> = new Promise((r) => ...)`) — annotation-wins при
+  отсутствии type-аргумента; без обоих — E415 (тип не выводится);
+  `Promise<void>` — E415 (хранимого значения нет)
+- Форма — только stored-декларация (`const p = new Promise<T>(executor)`);
+  выраженческая позиция (`console.log(new Promise...)`, `return new
+  Promise...`) — E415: инлайн-модели нужен целевой lvalue
+- Await'абельна только конструкция с доказуемо ровно одним безусловным
+  `resolve` (см. «Правила await»); остальные легальны как pending-значение
+
+**Ограничения (E415):**
+
+- `await` или `throw` внутри executor — executor синхронен по определению;
+  конструкция не может приостанавливаться
+- Захват или передача параметра settle (`const fire = () => resolve(1);`,
+  `foo(resolve)`) — отложенное разрешение не смоделировано; параметр легален
+  только как прямой callee целого statement'а
+- Отсутствие executor'а (`new Promise<i32>()`) — требуется settle-функция
+
+**Отложенная модель (будущее):** оборачивание callback-API (`setTimeout(() =>
+resolve(), ms)`, `httpGet(url, (err, data) => ...)`), условный и повторный
+settle — deferred-разрешение появится с error-моделью и таймерной
+интеграцией; сейчас такие формы — E415 (захват) либо не-await'абельный
+pending-значение (условный settle).
 
 ### Promise.then / .catch / .finally
 
@@ -235,14 +272,15 @@ p.catch(fn) →  async () => { try { return await p } catch (e: E) { return fn(e
 
 ```typescript
 async function fetch(url: string): string throws NetworkError {
-    return new Promise((resolve, reject) => {
-        httpGet(url, (err, data) => {
-            if (err) reject(new NetworkError(err));
-            else resolve(data);
-        });
-    });
+    const [err, data] = await httpGet(url);   // callback-API, развёрнутый в await
+    if (err) throw new NetworkError(err);
+    return data;
 }
 ```
+
+(Оборачивание сырого callback-API через `new Promise((resolve, reject) =>
+httpGet(url, (err, data) => ...))` — отложенная executor-модель, будущее;
+см. «Promise<T>» выше.)
 
 ### Promise.all
 
@@ -445,10 +483,11 @@ heap, никакого ручного планировщика.
   правило per-invocation на значения не распространяется. Подробности —
   раздел «Eager promises» ниже
 - `await` на остальных eager-значениях `Promise<T>` — E415: `Promise.reject`
-  (нет распространения ошибок до error-модели), `new Promise<T>(...)`
-  (executor-модель; с явным type-аргументом — E415 на конструкции, без
-  type-аргумента — E120, как в TS), Promise из параметров/aliases/sync-функций
-  (нет записи в реестре — легальна только декларация `const p = Promise.resolve(v)`)
+  (нет распространения ошибок до error-модели), условно/циклически
+  settle'ящийся `new Promise<T>(executor)` (pending-значение вне реестра —
+  легальна только синхронно settle'ящаяся форма), Promise из
+  параметров/aliases/sync-функций (нет записи в реестре — легальна только
+  декларация `const p = Promise.resolve(v)`)
 
 ```typescript
 // ✅ ok
@@ -548,12 +587,16 @@ async function main(): void {
 
 - `await` на `Promise.reject` (stored или прямой) — распространения ошибок
   для eager-значений нет до error-модели; используй `Promise.resolve`
-- `await` на `new Promise<T>(executor)` — executor-модель синхронного
-  снапшота остаётся sync-only; внутри async-функции конструкция сама
-  отвергается на месте (`'new Promise<T>(...)' is not supported yet`)
+- `await` на `new Promise<T>(executor)` — синхронная модель (#398 Ф3/2):
+  легален, только если анализ доказывает ровно один безусловный `resolve`
+  (прямая линия; if/else с settle в обеих ветках). Условный settle (`if` без
+  `else`), settle в цикле, второй потенциальный settle после первого —
+  значение строится как pending, `await` — E415: JS-семантика first-wins
+  против C-присваиваний last-wins расходится, и значение уходит из модели.
+  Сама конструкция при этом легальна (П2 — как в TS)
 - `await` на Promise-значении без реестра (параметр, alias, возврат sync-функции) —
-  легальна только декларация `const p = Promise.resolve(v); await p` или
-  вызов async-функции
+  легальна только декларация `const p = Promise.resolve(v); await p`,
+  синхронно settle'ящийся executor или вызов async-функции
 
 ### Позиции await и передача аргументов
 

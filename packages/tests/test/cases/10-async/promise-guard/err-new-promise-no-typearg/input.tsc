@@ -1,5 +1,4 @@
-// Without a type argument new Promise() is E120 — same as TS requires a
-// type argument for the generic.
+// new Promise() without an executor: the sync executor model (#398 Ф3/2) requires the settle function; point at the canonical spelling.
 async function main(): void {
     const p = new Promise();
     console.log(await p);

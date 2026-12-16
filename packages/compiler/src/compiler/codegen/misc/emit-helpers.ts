@@ -1,5 +1,5 @@
 import type { CodeGenContext } from '../../codegen.js';
-import type { Stmt, Expression, Param, Block, FuncDecl, TypeAnn, Arrow, Throw, Member, Call } from '@tsclang/ast';
+import type { Stmt, Expression, Param, Block, FuncDecl, TypeAnn, Arrow, Throw, Member, Call, New, If, While, For, ForOf, TryCatch, Switch, Ident, FuncExpr } from '@tsclang/ast';
 import { emitThrowsResultTypedef } from '../types/result.js';
 
 export interface IterMethod { body?: { body?: Stmt[]; stmts?: Stmt[] } | null; }
@@ -534,6 +534,188 @@ export function _collectFreeVars(ctx: CodeGenContext, lambda: { params: Param[];
     if (lambda.body?.kind === 'Block') for (const s of lambda.body.body || []) walkS(s);
     else if (lambda.body) walkE(lambda.body);
     return free;
+}
+
+  // #398 Ф3/2: synchronous executor analysis for `new Promise<T>(executor)`.
+  // Pure query multiplexed by the scan (frame typing + eager registry) and the
+  // emitters (inline statements + settle-call interception) — same pattern as
+  // _promiseCtorInfo. The executor runs synchronously at construction (JS
+  // semantics): resolve/reject compile to direct ready-struct assignments into
+  // the target. await is legal only on constructions proven to settle exactly
+  // once, unconditionally ('resolve-always' → eager registry entry); anything
+  // else constructs as a pending Promise value and stays unregistered.
+export type PromiseExecutorInfo =
+    | { status: 'ok'; settle: 'resolve-always' | 'reject-always' | 'maybe'; lambda: Arrow | FuncExpr; bodyStmts: Stmt[]; resolveParam: string | null; rejectParam: string | null; promiseType: string; innerCType: string; errCType: string; hasReject: boolean }
+    | { status: 'error'; detail: string };
+export function _promiseExecutorInfo(ctx: CodeGenContext, node: New, annPromiseType: string | null): PromiseExecutorInfo {
+    const err = (detail: string): PromiseExecutorInfo => ({ status: 'error', detail });
+    const execArg = node.args?.[0]?.expr ?? null;
+    if (!execArg || (execArg.kind !== 'Arrow' && execArg.kind !== 'FuncExpr')) {
+      return err(`TypeError: 'new Promise<T>(executor)' requires an executor function argument like '(resolve) => { resolve(value); }'`);
+    }
+    const lambda = execArg as Arrow | FuncExpr;
+    const params = (lambda.params ?? []) as Param[];
+    const resolveParam = params[0]?.name ?? null;
+    const rejectParam = params[1]?.name ?? null;
+
+    // Concise arrow body `(resolve) => resolve(42)` is a single settle-call
+    // statement — normalize so analysis and emission see one statement list.
+    const rawBody = lambda.body;
+    const bodyStmts: Stmt[] = rawBody?.kind === 'Block'
+      ? [...rawBody.body]
+      : [{ kind: 'ExprStmt', expr: rawBody as Expression } as Stmt];
+
+    // Pre-order statement flatten (source order) that stops at nested function
+    // boundaries — arrows/func exprs are not Stmt kinds and carry their bodies
+    // in expression position, so they are never reached from here.
+    const flattenStmts = (stmts: Stmt[]): Stmt[] => {
+      const out: Stmt[] = [];
+      const rec = (s: Stmt | null | undefined) => {
+        if (!s) return;
+        out.push(s);
+        switch (s.kind) {
+          case 'Block': (s as Block).body.forEach(rec); break;
+          case 'If': rec((s as If).consequent); rec((s as If).alternate); break;
+          case 'While': case 'DoWhile': rec((s as While).body); break;
+          case 'For': rec((s as For).init); rec((s as For).body); break;
+          case 'ForOf': case 'ForIn': rec((s as ForOf).body); break;
+          case 'TryCatch': rec((s as TryCatch).body); (s as TryCatch).catches.forEach(c => rec(c.body)); rec((s as TryCatch).finally ?? null); break;
+          case 'Switch': (s as Switch).cases.forEach(c => c.body.forEach(rec)); break;
+        }
+      };
+      stmts.forEach(rec);
+      return out;
+    };
+
+    // === Escape scan: settle params are only legal as the callee of a call
+    // that IS a whole statement. Any other mention (argument, capture inside a
+    // nested function, condition operand) means deferred resolution.
+    const allowedCallees = new Set<unknown>();
+    for (const s of flattenStmts(bodyStmts)) {
+      const e = s.kind === 'ExprStmt' ? (s as { expr: Expression }).expr : null;
+      if (e?.kind === 'Call' && e.callee && typeof e.callee === 'object') allowedCallees.add(e.callee);
+    }
+    let violation: string | null = null;
+    const walkAll = (nd: unknown): void => {
+      if (violation || !nd || typeof nd !== 'object') return;
+      if (Array.isArray(nd)) { for (const x of nd) walkAll(x); return; }
+      const n = nd as Record<string, unknown>;
+      if (n.kind === 'Await') { violation = `TypeError: await inside a Promise executor is not supported — the executor runs synchronously at construction`; return; }
+      if (n.kind === 'Throw') { violation = `TypeError: throw inside a Promise executor is not supported — error propagation for eager promises lands with the error-model work`; return; }
+      if (n.kind === 'Ident' && typeof n.name === 'string'
+          && (n.name === resolveParam || n.name === rejectParam) && !allowedCallees.has(nd)) {
+        violation = `TypeError: the Promise executor parameter '${n.name}' must only be called directly — capturing or passing it is not supported (deferred resolution is not modeled yet)`;
+        return;
+      }
+      for (const v of Object.values(n)) { if (v && typeof v === 'object') walkAll(v); if (violation) return; }
+    };
+    walkAll(bodyStmts);
+    if (violation) return err(violation);
+
+    // === Settle lattice: which settle calls fire, and unconditionally?
+    // 'always' = fires on every path; a second settle potential after a
+    // definite one downgrades to 'maybe' — JS keeps the first value, the C
+    // assignments keep the last, so the divergence is simply not awaitable.
+    type Lvl = 'always' | 'maybe' | 'never';
+    interface SettleInfo { res: Lvl; rej: Lvl; exits: boolean; }
+    const NEV: SettleInfo = { res: 'never', rej: 'never', exits: false };
+    const joinArm = (a: Lvl, b: Lvl): Lvl => (a === b ? a : 'maybe');
+    const combSeq = (cur: Lvl, inc: Lvl, conditional: boolean): Lvl => {
+      if (inc === 'never') return cur;
+      if (conditional) return 'maybe';   // an earlier unconditional exit may skip it
+      if (cur === 'never') return inc;
+      return 'maybe';                    // second settle potential → maybe
+    };
+    const stmtSettle = (s: Stmt | null | undefined): SettleInfo => {
+      if (!s) return NEV;
+      switch (s.kind) {
+        case 'ExprStmt': {
+          const e = (s as { expr: Expression }).expr;
+          if (e?.kind === 'Call' && e.callee?.kind === 'Ident') {
+            const nm = (e.callee as Ident).name;
+            if (nm === resolveParam) return { res: 'always', rej: 'never', exits: false };
+            if (nm === rejectParam) return { res: 'never', rej: 'always', exits: false };
+          }
+          return NEV;
+        }
+        case 'Block': return seqSettle((s as Block).body);
+        case 'If': {
+          const c = stmtSettle((s as If).consequent);
+          const a = (s as If).alternate ? stmtSettle((s as If).alternate) : NEV;
+          return { res: joinArm(c.res, a.res), rej: joinArm(c.rej, a.rej), exits: c.exits && a.exits };
+        }
+        case 'While': case 'For': case 'ForOf': case 'ForIn': case 'DoWhile': {
+          // A loop body can run repeatedly (first-settle-wins JS vs
+          // last-assignment C) or not at all (except do-while) — neither can
+          // be proven to settle exactly once.
+          const b = stmtSettle((s as While).body);
+          if (b.res === 'never' && b.rej === 'never') return NEV;
+          return { res: b.res === 'never' ? 'never' : 'maybe', rej: b.rej === 'never' ? 'never' : 'maybe', exits: false };
+        }
+        case 'Return': case 'Break': case 'Continue':
+          return { res: 'never', rej: 'never', exits: true };
+        default:
+          // Switch/TryCatch arms and plain declarations: a settle inside them
+          // is emission-legal but never provably unconditional.
+          return NEV;
+      }
+    };
+    const seqSettle = (stmts: Stmt[]): SettleInfo => {
+      let acc: SettleInfo = { res: 'never', rej: 'never', exits: false };
+      for (const s of stmts) {
+        const si = stmtSettle(s);
+        acc = {
+          res: combSeq(acc.res, si.res, acc.exits),
+          rej: combSeq(acc.rej, si.rej, acc.exits),
+          exits: acc.exits || si.exits,
+        };
+      }
+      return acc;
+    };
+    const info = seqSettle(bodyStmts);
+
+    // === Typing: explicit typeArg wins; otherwise the declaration annotation
+    // (annotation-wins, same as the rest of #398 Ф3); without either the frame
+    // type is unnameable.
+    let innerCType: string;
+    if (node.typeArgs?.[0]) {
+      innerCType = ctx.resolveType(node.typeArgs[0]);
+    } else if (annPromiseType?.startsWith('Promise_')) {
+      innerCType = ctx._arrIdentToCType(annPromiseType.slice('Promise_'.length).split('_')[0]);
+    } else {
+      return err(`TypeError: cannot infer the value type of 'new Promise(executor)' — pass a type argument ('new Promise<i32>(...)') or annotate the declaration ('const p: Promise<i32> = ...')`);
+    }
+    if (innerCType === 'void') {
+      return err(`TypeError: 'new Promise<void>(executor)' is not supported — Promise<void> has no stored value for the executor to settle; return it from an async function instead`);
+    }
+
+    // Error arm: type of the first direct reject call's argument (raw C type
+    // appended to the promise type, mirroring the Ф3/1 reject ctor), so the
+    // sFields typedef slice keeps working. No direct reject → inner-typed
+    // _error, exactly like Promise.resolve.
+    let promiseType = `Promise_${ctx.cTypeToIdent(innerCType)}`;
+    let errCType = innerCType;
+    let hasReject = false;
+    for (const s of flattenStmts(bodyStmts)) {
+      const e = s.kind === 'ExprStmt' ? (s as { expr: Expression }).expr : null;
+      if (e?.kind === 'Call' && e.callee?.kind === 'Ident' && rejectParam && (e.callee as Ident).name === rejectParam) {
+        hasReject = true;
+        const arg = e.args?.[0]?.expr ?? null;
+        errCType = arg?.kind === 'Ident'
+          ? (ctx._preScanTypes?.get((arg as Ident).name) ?? ctx.lookup((arg as Ident).name)?.ctype ?? ctx.inferType(arg))
+          : ((arg ? ctx.inferType(arg) : null) ?? 'TscError');
+        if (!errCType) errCType = 'TscError';
+        promiseType = `Promise_${ctx.cTypeToIdent(innerCType)}_${errCType}`;
+        break;
+      }
+    }
+
+    const settle = info.res === 'always' && info.rej === 'never'
+      ? 'resolve-always'
+      : info.rej === 'always' && info.res === 'never'
+        ? 'reject-always'
+        : 'maybe';
+    return { status: 'ok', settle, lambda, bodyStmts, resolveParam, rejectParam, promiseType, innerCType, errCType, hasReject };
 }
 
 export function _avrSleepModeToC(ctx: CodeGenContext, node: Expression) {

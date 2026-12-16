@@ -1,7 +1,5 @@
-// new Promise<T>() with an explicit type argument used to report a false
-// E120 "requires a type argument". The real gap is the executor model —
-// eager construction is not legalized yet; point at the ready-value
-// constructors instead.
+// new Promise<i32>() with an explicit type argument but no executor: the
+// sync executor model requires the settle function regardless of T.
 async function main(): void {
     const p: Promise<i32> = new Promise<i32>();
     console.log(await p);

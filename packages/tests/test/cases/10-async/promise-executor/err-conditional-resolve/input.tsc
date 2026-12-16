@@ -1,0 +1,13 @@
+// resolve() only on one branch: the promise may never settle, so the settle
+// analysis refuses to register it as eager — the await is rejected by the
+// registry-less guard instead of silently extracting garbage.
+async function main(): Promise<void> {
+    const cond = false;
+    const p = new Promise<i32>((resolve) => {
+        if (cond) {
+            resolve(1);
+        }
+    });
+    const v = await p;
+    console.log(v);
+}
