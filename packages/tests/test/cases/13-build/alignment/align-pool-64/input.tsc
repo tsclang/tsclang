@@ -1,0 +1,17 @@
+// #401: the pool source has no alignment ceiling — `static X _x_pool[N]`
+// inherits the aligned typedef (C: an array object has the alignment of
+// its element type) and sizeof(X) is a multiple of 64, so every slot is
+// 64-byte aligned. Pool new may fail (fixed capacity) → try/catch.
+@pool(4)
+@align(64)
+class DmaBuf { x: i32; y: i32; z: i32; w: i32; }
+
+try {
+    const a = new DmaBuf();
+    const b = new DmaBuf();
+    a.x = 1;
+    b.x = 2;
+    console.log(a.x + b.x);
+} catch (e: Error) {
+    console.log("pool full");
+}

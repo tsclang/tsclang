@@ -1,0 +1,5 @@
+// #401: the alignment gate applies to @alloc too — strategy "heap" desugars
+// into @heap before the check, so the same limit holds.
+@alloc(strategy: "heap")
+@align(64)
+class Blk { x: i32; }

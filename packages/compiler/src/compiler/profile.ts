@@ -10,6 +10,9 @@ export interface Capabilities {
   bits?: number;
   usize?: string;
   defaultNumber?: string;
+  /** #401: _Alignof(max_align_t) of the platform libc — the alignment
+   * tsc_malloc blocks are guaranteed to have. Gates @align(N) over @heap. */
+  max_align?: number;
   unaligned_access?: boolean;
   os?: boolean;
   posix?: boolean;
@@ -49,6 +52,7 @@ const VALID_FIELDS = {
   bits:              'number',
   usize:             'string',
   defaultNumber:     'string',
+  max_align:         'number',
   unaligned_access:  'boolean',
   os:                'boolean',
   posix:             'boolean',

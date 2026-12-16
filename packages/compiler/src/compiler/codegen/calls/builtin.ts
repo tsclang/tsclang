@@ -127,7 +127,11 @@ export function _dispatchBuiltin(ctx: CodeGenContext, node: Call, lines: string[
         }
         const buf = `_arena_${ctx.tempCount++}_buf`;
         const I = ' '.repeat(ctx.indent * depth);
-        lines.push(`${I}static uint8_t ${buf}[${capLit}];`);
+        // #401: align the BSS backing to the bump granularity (2*sizeof(void*))
+        // so blocks from tsc_arena_alloc keep the documented alignment on the
+        // static shoulder too — an align-1 uint8_t array would silently break
+        // every over-aligned @arena class placed in it.
+        lines.push(`${I}static uint8_t ${buf}[${capLit}] __attribute__((aligned(${ctx._arenaAlign()})));`);
         return `tsc_arena_at(${buf}, ${capLit})`;
       }
       const capC = capArg ? ctx.exprToC(capArg, lines, depth) : '0';

@@ -1,0 +1,6 @@
+// #401: the heap source cannot honor an alignment above max_align_t —
+// tsc_malloc blocks come from libc malloc, and an over-aligned typedef over
+// an under-aligned block is UB on the first field access.
+@heap
+@align(64)
+class SimdBlock { x: i32; y: i32; }

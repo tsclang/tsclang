@@ -1,0 +1,12 @@
+// #401: the static arena shoulder — the BSS buffer is emitted with
+// __attribute__((aligned(2*sizeof(void*)))) so blocks from the bump keep
+// the documented guarantee without malloc.
+@arena("frame")
+@align(16)
+class Node { x: i32; }
+
+function main(): void {
+    const frame = Arena.new(256);
+    const n = new Node();
+    console.log(n.x);
+}

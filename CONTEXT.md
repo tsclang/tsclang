@@ -1765,3 +1765,56 @@ Stored promises — алиас-абзац + механика slot-sharing + пе
 Граница W006: Member-self-call `this.m()` НЕ ловится (анализ смотрит callee-
 Identifier — см. §66), known.
 
+## §68. #401 — `@align(N)`: гейт выравнивания источника + выровненный static-плеча arena (2026-12-16)
+
+Латентный UB из ишью: `@align(N)` на классе с косвенным источником байтов не
+проверялся против физического потолка источника — компилировалось молча, UB на
+первом обращении к полю. Выбран подход error-gate E412 (честный over-aligned
+`aligned_alloc` — отложен до SIMD-спроса, зафиксирован в спеке).
+
+**Анализ опроверг таблицу из ишью — pool БЕЗ гейта.** `@pool` размещает
+слоты в BSS-массиве `static X _x_pool[N]` typedef'а X с
+`__attribute__((aligned(N)))` — по C-стандарту объект-массив имеет выравнивание
+типа элемента, а `sizeof(X)` кратен `alignof(X)` → КАЖДЫЙ `&_x_pool[i]`
+выровнен на N. Потолка нет, любые @align легальны (тест align-pool-64:
+`@pool(4) @align(64)` [R]). Гейт только для heap и arena.
+
+**Гейт (class.ts, ветка `else if (alignDec)` после power-of-two):** heap —
+`alignN > ctx._cap('max_align')` → E412 «exceeds what the heap source
+guarantees: tsc_malloc blocks are max_align_t-aligned (16 on this platform);
+use @pool(N) … or reduce @align»; arena — `alignN > ctx._arenaAlign()` → E412
+(«tsc_arena_alloc rounds blocks to 2*sizeof(void*) …»). `_arenaAlign()` —
+новый хелпер codegen.ts (после `_cap()`): `2 * this._ptrBytes()` (существующий
+— НЕ дублировать, был TS2393). `@alloc(strategy: …)` десугарится в
+@heap/@arena ДО проверки → покрыт тем же гейтом (тест
+err-align-alloc-heap-exceeds).
+
+**Новая capability `max_align`** (= `_Alignof(max_align_t)` аллокатора libc):
+profile.ts `Capabilities.max_align?: number` + VALID_FIELDS; DEFAULT_MAX_ALIGN
+= 16 в shared/defaults.ts (64-bit SysV/arm64); DESKTOP_CAPABILITIES; все 14
+профилей: desktop/android/ios 16, arm 8 (AAPCS), ps2 8 (MIPS o32), wasm/wasm32
+8, dos 4 (djgpp i386), genesis 2 (m68k), avr/avr-coop/avr-heap/nes/spectrum 1.
+Тест per-ABI: err-align-heap-exceeds-arm (meta `{"profile":"arm"}`,
+`@heap @align(16)` → «8 on this platform»).
+
+**Попутно найден и закрыт реальный баг static-плеча arena (builtin.ts,
+Arena.new):** буфер эмитился как `static uint8_t _arena_N_buf[cap]` — align 1!
+Любой over-aligned @arena-класс в static-режиме получал невыровненные блоки.
+Фикс: `__attribute__((aligned(2*sizeof(void*))))` (= `_arenaAlign()`), теперь
+оба плеча дают одну гарантию (malloc-база ≥ max_align_t). Единственный
+задетый golden: arena/new-static-bss (только атрибут в одной строке).
+
+**Тесты (+8, 13-build 210→218, всего 2755):** err-{heap,arena,
+alloc-heap}-exceeds + err-heap-exceeds-arm [E]; align-{heap,arena,
+arena-static-ok,pool-64} [R] (последний — meta `{"allocator":"static"}`).
+Готчи: regen.ts НЕ создаёт новые золотые (только обновляет существующие) —
+новые [R] писались one-off скриптом compileTsc(input, metaToOpts(dir)) из
+.tsc-tmp (удалён); pool-`new` в [R]-тестах требует top-level try/catch (E415).
+Прогоны: alignment 16✓, arena+alloc-universal+drop-matrix 48✓, 07-classes
+100✓, 04-ownership 236✓, полный 13-build 218✓ (4 старых skip), AVR/NES-сэмпл
+4✓, typecheck/build green. Спека: 07-packed-align.md — раздел «@align(N) и
+источники аллокации (#401)» (таблица гарантий + E412 + отложка aligned_alloc);
+07-classes-ownership.md — потолок выравнивания + уточнение static-плеча;
+13-platform-capabilities.md — поле max_align (таблица + desktop-блок);
+CORPUS.md — 8 строк.
+

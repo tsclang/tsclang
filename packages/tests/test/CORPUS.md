@@ -1143,6 +1143,14 @@ input.tsc:1:
 - [E] `@packed` и `@align(N)` на одном классе → ошибка компилятора
 - [E] `@align(3)` — не степень двойки → ошибка компилятора
 - [E] `@align(0)` → ошибка компилятора
+- [E] `@heap` + `@align(64)` > max_align_t (16 desktop) → E412: источник не гарантирует выравнивание (#401)
+- [E] `@arena("frame")` + `@align(64)` > 2*sizeof(void*) → E412 (#401)
+- [E] `@alloc(strategy: "heap")` + `@align(64)` → тот же гейт после десугара (#401)
+- [E] `@heap` + `@align(16)` на профиле `arm` (max_align 8) → E412 — кросс-платформенный лимит (#401)
+- [R] `@heap` + `@align(16)` ≤ max_align_t desktop → компилируется и работает (#401)
+- [R] `@arena("frame")` + `@align(16)`: malloc-плечо, bump 2*sizeof(void*) (#401)
+- [R] `@arena("frame")` + `@align(16)` на `allocator: "static"` — BSS-буфер арены эмитится с `__attribute__((aligned(16)))` (#401)
+- [R] `@pool(4)` + `@align(64)` — без лимита: BSS-массив наследует выравнивание typedef (#401)
 
 ### export
 

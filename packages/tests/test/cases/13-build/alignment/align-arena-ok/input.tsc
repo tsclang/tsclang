@@ -1,0 +1,11 @@
+// #401: @align within the arena guarantee — the bump rounds blocks to
+// 2*sizeof(void*) (16 on desktop) and both shoulders are base-aligned.
+@arena("frame")
+@align(16)
+class Node { x: i32; }
+
+function main(): void {
+    let frame = Arena.new(256);
+    const n = new Node();
+    console.log(n.x);
+}

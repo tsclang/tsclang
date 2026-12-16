@@ -1,0 +1,11 @@
+// #401: the arena bump rounds blocks to 2*sizeof(void*) and both shoulders
+// are base-aligned to the same granularity — a bigger @align is UB.
+@arena("frame")
+@align(64)
+class Node { x: i32; }
+
+function main(): void {
+    let frame = Arena.new(256);
+    const n = new Node();
+    console.log(n.x);
+}

@@ -4,6 +4,7 @@ declare platform {
     fpu: false
     bits: 32
     usize: "u32"
+    max_align: 2
     defaultNumber: "i32"
     unaligned_access: false
     os: false

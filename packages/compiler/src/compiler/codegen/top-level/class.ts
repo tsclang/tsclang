@@ -171,6 +171,22 @@ export function visitClassDecl(ctx: CodeGenContext, node: ClassDecl) {
       if (!alignN || (alignN & (alignN - 1)) !== 0) {
         throw ctx.errorCode('E412', null, { detail: '@align argument must be a power of two' });
       }
+      // #401: the allocation source must be able to honor the alignment.
+      // heap blocks come from tsc_malloc (max_align_t, profile field
+      // max_align), arena blocks from the bump (2*sizeof(void*), both
+      // shoulders base-aligned to the same granularity). The pool BSS
+      // array `static X _x_pool[N]` inherits the aligned typedef (C: an
+      // array object has the alignment of its element type), so pool
+      // slots honor any @align and need no gate. Value classes (stack /
+      // fields / arrays) are placed by the C compiler itself.
+      if (heapDec && alignN > ctx._cap('max_align')) {
+        const maxAlign = ctx._cap('max_align');
+        throw ctx.errorCode('E412', node, { detail: `@align(${alignN}) exceeds what the heap source guarantees: tsc_malloc blocks are max_align_t-aligned (${maxAlign} on this platform); use @pool(N) (BSS slots inherit the class alignment) or reduce @align` });
+      }
+      if (arenaDec && alignN > ctx._arenaAlign()) {
+        const arenaMax = ctx._arenaAlign();
+        throw ctx.errorCode('E412', node, { detail: `@align(${alignN}) exceeds what the arena source guarantees: tsc_arena_alloc rounds blocks to 2*sizeof(void*) (${arenaMax} on this platform); use @pool(N) (BSS slots inherit the class alignment) or reduce @align` });
+      }
       structAttr = ` __attribute__((aligned(${alignN})))`;
     }
 

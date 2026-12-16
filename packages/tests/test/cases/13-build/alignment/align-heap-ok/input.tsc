@@ -1,0 +1,10 @@
+// #401: @align(N) within the source guarantee is fine — malloc promises
+// max_align_t (16 on desktop), so @align(16) over @heap is honored.
+@heap
+@align(16)
+class Vec4 { x: f32; y: f32; z: f32; w: f32; }
+
+function main(): void {
+    const v = new Vec4();
+    console.log(v.x);
+}

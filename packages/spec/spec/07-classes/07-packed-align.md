@@ -63,6 +63,26 @@ typedef struct __attribute__((aligned(16))) { float x; float y; float z; float w
 class Bad { ... }
 ```
 
+### `@align(N)` и источники аллокации (#401)
+
+`@align(N)` повышает требование к размещению объекта — источник байтов обязан его выполнить. Value-классы (стек, поля, элементы массивов) размещает сам C-компилятор — атрибут выполняется всегда. У косвенных источников физический потолок:
+
+| Источник | Гарантия | `@align(N)` при N > гарантии |
+|----------|----------|------------------------------|
+| `@heap` | `max_align_t` libc — profile-поле `max_align` (desktop/android/ios 16, arm 8 AAPCS, ps2 8 MIPS o32, wasm 8, dos 4 djgpp, genesis 2 m68k, avr/nes/spectrum 1) | **compile error `E412`** |
+| `@arena(name)` | `2*sizeof(void*)` — bump округляет курсор; оба плеча дают одну гарантию: malloc-база выровнена как минимум `max_align_t`, static-база эмитится с `__attribute__((aligned(2*sizeof(void*))))` | **compile error `E412`** |
+| `@pool(N)` | не ограничена — BSS-массив `static X _x_pool[N]` наследует выравнивание typedef (C: объект-массив имеет выравнивание типа элемента), а `sizeof(X)` кратен N → каждый слот `&_x_pool[i]` выровнен | — |
+
+Молчаливая компиляция over-aligned запроса над невозмещающим источником — UB при первом обращении к полю, поэтому это ошибка, а не warning:
+
+```typescript
+@heap
+@align(64)   // ❌ E412: exceeds what the heap source guarantees
+class SimdBlock { x: i32; }
+```
+
+Честная over-aligned поддержка (`aligned_alloc` для heap, выравненный bump для арены) — отложена до реального SIMD-спроса; текущий контракт: укладываться в бюджет источника (`@pool` — без бюджета) или не компилироваться. Гейт покрывает и `@alloc(strategy: …)` — десугар в сахара происходит до проверки.
+
 ### Safety layer для `@packed` на embedded
 
 TSClang генерирует C, а не машинный код. `__attribute__((packed))` указывает C-компилятору (avr-gcc, arm-gcc) самостоятельно генерировать корректный код для платформы — побайтовые load'ы там, где это необходимо.

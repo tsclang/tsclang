@@ -1,0 +1,5 @@
+// #401 on a 32-bit platform: max_align_t is 8 on arm (AAPCS), so @align(16)
+// over @heap is a compile error there while being fine on desktop (16).
+@heap
+@align(16)
+class OverArm { x: i32; }

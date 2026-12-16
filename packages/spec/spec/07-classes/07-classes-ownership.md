@@ -479,7 +479,9 @@ const { name, email } = user;
 
 **Декораторы.** `@alloc(strategy, size?, name?)` — универсальная форма выбора источника; `@heap` / `@pool(N)` / `@arena(name)` — сахара той же семантики (zero-breaking). Источник на классе — ровно один (`@alloc`/`@heap`/`@pool`/`@arena`/`@struct` взаимно исключают друг друга), ортогонален осям `@packed`/`@align` и не образует новых представлений.
 
-**Платформенный гейт — capability, а не стратегия.** Источник `heap` требует `allocator: "heap"`; на `allocator: "static"` → `E301`. Pool и arena доступны на всех платформах; у арены есть static-плечо: `Arena.new(N)` (malloc-бэкер, виден в heap-диагностике) или `Arena.new(N, allocator: "static")` (BSS-блок без malloc, N — литерал).
+**Платформенный гейт — capability, а не стратегия.** Источник `heap` требует `allocator: "heap"`; на `allocator: "static"` → `E301`. Pool и arena доступны на всех платформах; у арены есть static-плечо: `Arena.new(N)` (malloc-бэкер, виден в heap-диагностике) или `Arena.new(N, allocator: "static")` (BSS-блок без malloc, N — литерал; буфер эмитится с `__attribute__((aligned(2*sizeof(void*)))` — гарантия блоков одинакова на обоих плечах, #401).
+
+**Потолок выравнивания.** Каждый источник гарантирует свой бюджет выравнивания: heap — `max_align_t` (profile-поле `max_align`), arena — `2*sizeof(void*)` (bump-округление + выровненная база обоих плеч), pool — не ограничен (BSS-массив наследует выравнивание typedef). `@align(N)` сверх бюджета источника → `E412` (#401); детали — `07-packed-align.md` → «`@align(N)` и источники аллокации».
 
 Сводка по декораторам (представление × источник):
 

@@ -1,0 +1,2 @@
+@align(64) exceeds what the heap source guarantees: tsc_malloc blocks are max_align_t-aligned (16 on this platform); use @pool(N) (BSS slots inherit the class alignment) or reduce @align
+error[E412]

@@ -1,0 +1,2 @@
+@align(64) exceeds what the arena source guarantees: tsc_arena_alloc rounds blocks to 2*sizeof(void*) (16 on this platform); use @pool(N) (BSS slots inherit the class alignment) or reduce @align
+error[E412]

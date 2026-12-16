@@ -53,7 +53,7 @@ declare platform {
 
 ```
 allocator: "heap", async: "libuv", fpu: true, bits: 64,
-usize: "u64", unaligned_access: true, os: true, posix: true, strtoll: true
+usize: "u64", max_align: 16, unaligned_access: true, os: true, posix: true, strtoll: true
 ```
 
 ### Профиль-пакет — self-contained
@@ -95,6 +95,7 @@ usize: "u64", unaligned_access: true, os: true, posix: true, strtoll: true
 |------|-----|----------------|--------------------|----------|
 | `fpu` | `boolean` | `true` | `true`, `false` | Есть ли FPU. `false` → `f32`/`f64` типы и float-литералы запрещены; `defaultNumber` должен быть integer или decimal (`d8`/`d16`/`d32`/`d64`). |
 | `bits` | `u8` | `64` | `8`, `16`, `32`, `64` | Разрядность CPU. Влияет на printf formatting (`%ld` при `bits < 32`), размер указателей (через `usize`). |
+| `max_align` | `u8` | `16` | степени двойки, ≥1 | `_Alignof(max_align_t)` платформенного libc — гарантия выравнивания блоков `tsc_malloc`. Гейт `@align(N)` над `@heap`: N > max_align → `E412` (#401). Значения профилей: desktop/android/ios 16, arm 8 (AAPCS), ps2 8 (MIPS o32), wasm/wasm32 8, dos 4 (djgpp i386), genesis 2 (m68k), avr*/nes/spectrum 1. |
 | `unaligned_access` | `boolean` | `true` | `true`, `false` | Поддерживает ли CPU невыровненный доступ к памяти. `false` → компилятор генерирует побайтовые helper'ы для `@packed`-структур вместо прямого cast. x86-64: `true`; ARM Cortex-M0, AVR, 6502: `false`. **[NOT YET IMPLEMENTED]** |
 
 ### Types

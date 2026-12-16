@@ -13,7 +13,7 @@ import { OutputBuffer } from './codegen/output-buffer.js';
 import { _arcSlotReleaseC } from './codegen/misc/arc-helpers.js';
 import type { Capabilities } from './profile.js';
 import type { ThrowsCtx } from './codegen/top-level/decorators.js';
-import { RUNTIME_HEADER, RUNTIME_WASM_HEADER, TSC_DEFINES, WASM_TARGET, DEFAULT_ALLOCATOR, DEFAULT_ASYNC, DEFAULT_USIZE, DEFAULT_BITS, DEFAULT_NUMBER } from '@tsclang/shared';
+import { RUNTIME_HEADER, RUNTIME_WASM_HEADER, TSC_DEFINES, WASM_TARGET, DEFAULT_ALLOCATOR, DEFAULT_ASYNC, DEFAULT_USIZE, DEFAULT_BITS, DEFAULT_NUMBER, DEFAULT_MAX_ALIGN } from '@tsclang/shared';
 import type { Program, Method, TypeRef, TypeAnn, TypeArray, TypeTuple, MethodSig, PropSig, FuncDecl, FuncOverload, ClassDecl, SymbolInfo, Expression, Call, Await, CatchClause, NodePos, Param, Argument, ObjLit, New, Arrow, ArrayLit, TemplateLit, Stmt, Block, FuncExpr, Literal, Binary, Unary, Assign, VarDecl, Switch, MatchCase, MatchPattern, TryCatch, Match, While, DoWhile, For, ForOf, Member, Decorator, Enum, ExtensionFunc, Interface, TypeAlias, DeclareModule, DeclareConst, DeclareFunction } from '@tsclang/ast';
 
 export const DESKTOP_CAPABILITIES = {
@@ -23,6 +23,7 @@ export const DESKTOP_CAPABILITIES = {
   bits: DEFAULT_BITS,
   usize: DEFAULT_USIZE,
   defaultNumber: DEFAULT_NUMBER,
+  max_align: DEFAULT_MAX_ALIGN,
   unaligned_access: true,
   os: true,
   posix: true,
@@ -1164,6 +1165,10 @@ class Context {
   _cap<K extends keyof Capabilities>(key: K): NonNullable<Capabilities[K]> {
     return ((this._capabilities as Capabilities)[key] ?? (DESKTOP_CAPABILITIES as Record<string, unknown>)[key]) as NonNullable<Capabilities[K]>;
   }
+  /** #401: the arena bump rounds blocks to 2*sizeof(void *) — the alignment
+   * every tsc_arena_alloc result is guaranteed to have (the static BSS
+   * shoulder buffer is emitted with the same attribute). */
+  _arenaAlign(): number { return 2 * this._ptrBytes(); }
   _errMsgField(errTypes: string[]) {
     const errType = errTypes?.[0];
     return this._msgFieldFor(errType);
