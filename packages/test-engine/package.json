@@ -9,7 +9,8 @@
     "./compilers": "./src/compilers/index.ts",
     "./matrix": "./src/matrix.ts",
     "./manifest": "./src/manifest.ts",
-    "./completeness": "./src/completeness.ts"
+    "./completeness": "./src/completeness.ts",
+    "./settings": "./src/settings.ts"
   },
   "scripts": {
     "test": "tsx src/cli.ts test",

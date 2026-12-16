@@ -3,10 +3,12 @@
 // point IDs, zone separation (render sees ONLY names, etalon sees everything).
 // Audit fixes covered here: B1 (target→backend honesty), availability cache,
 // M12 (canonical axis values), H3 (defaultNumber required), H1 (compile kind).
-// Imported from the PUBLIC package entry — the re-export is part of the
-// contract (audit B2): the canonical suite import must actually work.
+// Imported from the PUBLIC package entries — the re-export is part of the
+// contract (audit B2): the canonical suite import must actually work. The
+// settings trio comes from the './settings' subpath (#341), mirroring how
+// operand-matrix.test.ts pins './matrix'.
 import { describe, test, expect, runSuite, run, getDefaultCompiler, backendForTarget, backendAvailable } from "@tsclang/test-engine"
-import { sets, settings, contract } from "@tsclang/test-engine"
+import { sets, settings, contract } from "@tsclang/test-engine/settings"
 import type { ContractPoint, EtalonResult } from "@tsclang/test-engine"
 
 describe("settings() — reserved axes validated against shared dictionaries", () => {
