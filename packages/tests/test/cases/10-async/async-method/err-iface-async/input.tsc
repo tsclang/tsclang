@@ -1,0 +1,14 @@
+// async method implementing an interface: vtable dispatch (void *_self) has no async model
+interface I {
+    m(): i32;
+}
+class C implements I {
+    async m(): i32 {
+        return 1;
+    }
+}
+async function main(): void {
+    const c = new C();
+    const v = await c.m();
+    console.log(v);
+}

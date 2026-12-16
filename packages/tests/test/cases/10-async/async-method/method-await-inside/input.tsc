@@ -1,0 +1,14 @@
+// async method that awaits a free async fn itself: sub-state lives in the method's frame
+async function work(): i32 {
+    return 5;
+}
+class C {
+    async m(): i32 {
+        const w = await work();
+        return w + 1;
+    }
+}
+async function main(): void {
+    const c = new C();
+    console.log(await c.m());
+}

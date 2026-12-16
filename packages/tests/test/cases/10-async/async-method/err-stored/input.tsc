@@ -1,0 +1,12 @@
+// storing an async method call as a deferred promise: not supported yet
+class C {
+    async m(): i32 {
+        return 1;
+    }
+}
+async function main(): void {
+    const c = new C();
+    const p = c.m();
+    const v = await p;
+    console.log(v);
+}

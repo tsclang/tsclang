@@ -1,0 +1,11 @@
+// async instance method: state machine + poll, args copied into the frame
+class Calc {
+    async double(x: i32): i32 {
+        return x * 2;
+    }
+}
+async function main(): void {
+    const c = new Calc();
+    const v = await c.double(21);
+    console.log(v);
+}

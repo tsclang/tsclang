@@ -1,0 +1,11 @@
+// move async method: self by value does not fit the _this pointer model
+class C {
+    async move m(): i32 {
+        return 1;
+    }
+}
+async function main(): void {
+    const c = new C();
+    const v = await c.m();
+    console.log(v);
+}

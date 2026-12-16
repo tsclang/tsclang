@@ -1,0 +1,14 @@
+// async method as a Promise.all item: mixed with a free async fn, slot-per-subitem
+async function f(x: i32): i32 {
+    return x;
+}
+class C {
+    async m(x: i32): i32 {
+        return x + 1;
+    }
+}
+async function main(): void {
+    const c = new C();
+    const vals = await Promise.all([c.m(1), f(2)]);
+    console.log(vals[0] + vals[1]);
+}

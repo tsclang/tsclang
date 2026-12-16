@@ -1,2 +1,1 @@
-error[E415]
-TypeError: await on a method call 'then()' is not supported yet — async methods need state machines; await an async function called by name instead
+error[E415]: TypeError: await on a method call 'then()' is not supported yet — only a simple-receiver async method ('obj.m()') can be awaited

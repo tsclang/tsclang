@@ -1,0 +1,14 @@
+// async method reading and writing this-fields across the await-free body
+class Counter {
+    n: i32;
+    constructor() { this.n = 10; }
+    async add(delta: i32): i32 {
+        this.n = this.n + delta;
+        return this.n;
+    }
+}
+async function main(): void {
+    const c = new Counter();
+    const v = await c.add(5);
+    console.log(v);
+}

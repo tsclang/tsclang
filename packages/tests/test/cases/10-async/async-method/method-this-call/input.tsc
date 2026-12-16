@@ -1,0 +1,16 @@
+// await this.m() inside another async method: receiver is the frame's _this
+class C {
+    n: i32;
+    constructor() { this.n = 1; }
+    async base(): i32 {
+        return this.n;
+    }
+    async outer(): i32 {
+        const b = await this.base();
+        return b + 1;
+    }
+}
+async function main(): void {
+    const c = new C();
+    console.log(await c.outer());
+}

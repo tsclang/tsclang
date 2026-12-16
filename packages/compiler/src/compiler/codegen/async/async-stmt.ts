@@ -1,4 +1,4 @@
-﻿import type { Stmt, Expression, Switch, ObjLitProp, ArrayPatternElement, Argument, Call, Ident, Block, Throw, TypeAnn, TypeRef, CatchClause } from '@tsclang/ast';
+﻿import type { Stmt, Expression, Switch, ObjLitProp, ArrayPatternElement, Argument, Call, Ident, Block, Throw, TypeAnn, TypeRef, CatchClause, Await } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import type { AsyncEmitCtx } from './async-emit.js';
 import type { SpawnInfo } from './scan.js';
@@ -347,8 +347,13 @@ export function _emitAsyncSyncThrowsCall(ctx: CodeGenContext, stmt: Stmt, lines:
 // Copy call arguments into the callee's state frame — user async fns take no
 // C parameters in their poll fn; params live as struct fields. Without this
 // the callee polls a zero-filled frame and never sees the caller's values.
-function copyAwaitArgs(ctx: CodeGenContext, ai: { kind: string; name?: string | null; args?: Argument[] }, lines: string[], I: string, awaitIdx: number) {
-    if (ai.kind !== 'async' || !ai.name || !ai.args?.length) return;
+// #382 Ф4: an async method's receiver rides the same frame as a `_this`
+// field — written first (a method may have no args, the receiver always
+// copies).
+function copyAwaitArgs(ctx: CodeGenContext, ai: { kind: string; name?: string | null; args?: Argument[]; thisC?: string }, lines: string[], I: string, awaitIdx: number) {
+    if (ai.kind !== 'async' || !ai.name) return;
+    if (ai.thisC) lines.push(`${I}self->_await_${awaitIdx}._this = ${ai.thisC};`);
+    if (!ai.args?.length) return;
     const sub = ctx._asyncFuncs.get(ai.name);
     const params = (sub as { params?: { name?: string }[] } | undefined)?.params;
     if (!params?.length) return;
@@ -370,8 +375,17 @@ function copyAwaitArgs(ctx: CodeGenContext, ai: { kind: string; name?: string | 
 
 // Same, for a Promise.all/allSettled/race/any item expression
 function copyAwaitItemArgs(ctx: CodeGenContext, itemExpr: Expression | null | undefined, lines: string[], I: string, awaitIdx: number) {
-    if (itemExpr?.kind !== 'Call' || itemExpr.callee?.kind !== 'Ident') return;
-    copyAwaitArgs(ctx, { kind: 'async', name: itemExpr.callee.name, args: itemExpr.args }, lines, I, awaitIdx);
+    if (itemExpr?.kind !== 'Call') return;
+    if (itemExpr.callee?.kind === 'Ident') {
+        copyAwaitArgs(ctx, { kind: 'async', name: itemExpr.callee.name, args: itemExpr.args }, lines, I, awaitIdx);
+        return;
+    }
+    // #382 Ф4: async method item — re-resolve through _awaitInfoOf so the
+    // receiver expression (thisC) is computed the same way as a direct await.
+    if (itemExpr.callee?.kind === 'Member') {
+        const ai = ctx._awaitInfoOf({ kind: 'Await', expr: itemExpr } as Await);
+        if (ai?.kind === 'async') copyAwaitArgs(ctx, ai, lines, I, awaitIdx);
+    }
 }
 
 export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], actx: AsyncEmitCtx, I: string) {

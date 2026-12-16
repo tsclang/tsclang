@@ -17,6 +17,10 @@ export interface AwaitInfo {
   isResult?: boolean;
   name?: string;
   items?: { expr: Expression; spread?: boolean }[];
+  // #382 Ф4: an async method call's receiver — the C expression for the
+  // object pointer written into the callee frame's _this field before the
+  // args (a method may have no args, the receiver is always copied).
+  thisC?: string;
 }
 
 export function _awaitItemCallName(expr: Expression | undefined): string | null {
@@ -27,8 +31,51 @@ export function _awaitItemCallName(expr: Expression | undefined): string | null 
 
 // _awaitItemCallName that also resolves stored-promise idents (#362 p.2):
 // `const p = a(); Promise.all([p, b()])` — the item names the deferred call.
+// #382 Ф4: `obj.m()` items resolve to the mangled C_m method state machine.
 export function _awaitItemCallNameResolved(ctx: CodeGenContext, expr: Expression | undefined): string | null {
-  return _awaitItemCallName(expr) ?? _deferredCallName(ctx, expr);
+  return _awaitItemCallName(expr) ?? _deferredCallName(ctx, expr) ?? _asyncMethodCallName(ctx, expr);
+}
+
+// #382 Ф4: resolve an async-method receiver — the object expression of a
+// `obj.m()` call — into the class name plus the C pointer expression that
+// copyAwaitArgs writes into the callee frame's _this field. Only simple
+// Ident receivers (a local, a param, or `this` inside another async method)
+// are supported; field/element receivers (`box.item.m()`, `xs[0].m()`)
+// return null and stay E415 in _checkAwaitTarget. Returns null unless the
+// class actually declares `async m` (registered in _asyncFuncs as C_m).
+export function _asyncMethodReceiver(ctx: CodeGenContext, callee: Expression): { className: string; thisC: string } | null {
+  if (callee?.kind !== 'Member' || callee.object?.kind !== 'Ident') return null;
+  const obj = callee.object;
+  const prop = callee.prop as string;
+  // `this.m()` inside another async method: the scope symbol aliases the
+  // frame's _this field (emitAsyncFunc defines it with _cAlias).
+  if (obj.name === 'this') {
+    const t = ctx.lookup('this');
+    const ct = t?.ctype ?? '';
+    if (!ct.endsWith(' *')) return null;
+    const className = ct.slice(0, -2);
+    if (!ctx._asyncFuncs?.has(`${className}_${prop}`)) return null;
+    return { className, thisC: t!._cAlias ?? 'self' };
+  }
+  const sym = ctx.lookup(obj.name);
+  const ct = sym?.ctype ?? ctx._preScanTypes?.get(obj.name) ?? '';
+  if (!ct || ct === 'void') return null;
+  const isPtr = ct.endsWith(' *') || !!sym?.isPointer;
+  const className = isPtr ? ct.slice(0, -2) : ct;
+  if (!ctx.classes.get(className)?._userClass) return null;
+  if (!ctx._asyncFuncs?.has(`${className}_${prop}`)) return null;
+  // Promoted into the caller's async frame → self->name, else a plain local
+  const base = ctx._selfCtx?.promoted.has(obj.name) ? `self->${obj.name}` : obj.name;
+  return { className, thisC: isPtr ? base : `&${base}` };
+}
+
+// The mangled C_m name of an async method call expression, or null when the
+// expression is not an async method call (receiver unsupported / method not
+// async / not a user class).
+function _asyncMethodCallName(ctx: CodeGenContext, expr: Expression | undefined): string | null {
+  if (expr?.kind !== 'Call' || expr.callee?.kind !== 'Member') return null;
+  const r = _asyncMethodReceiver(ctx, expr.callee);
+  return r ? `${r.className}_${expr.callee.prop}` : null;
 }
 
 // #398 F3/4: an eager Promise.all item — a stored eager promise (a resolve
@@ -78,7 +125,7 @@ export function _eagerItemValueC(ctx: CodeGenContext, expr: Expression | undefin
 export function _validatePromiseGroupItems(ctx: CodeGenContext, ai: AwaitInfo, node: unknown) {
   if (!ai.kind.startsWith('promise-') || !ai.items) return;
   for (let i = 0; i < ai.items.length; i++) {
-    const callName = _awaitItemCallName(ai.items[i]?.expr) ?? _deferredCallName(ctx, ai.items[i]?.expr);
+    const callName = _awaitItemCallNameResolved(ctx, ai.items[i]?.expr);
     if (callName && ctx._asyncFuncs?.has(callName)) continue;
     if (ai.kind === 'promise-all') {
       const eager = _eagerItemInfo(ctx, ai.items[i]?.expr);
@@ -93,7 +140,7 @@ export function _validatePromiseGroupItems(ctx: CodeGenContext, ai: AwaitInfo, n
     }
     const comb = ai.kind.slice('promise-'.length);
     throw ctx.errorCode('E415', node, {
-      detail: `TypeError: Promise.${comb}() items must be direct async function calls by name — method calls, promise values and other expressions are not supported yet (item ${i})`,
+      detail: `TypeError: Promise.${comb}() items must be direct async function calls by name or async method calls on a receiver — promise values and other expressions are not supported yet (item ${i})`,
     });
   }
 }
@@ -308,12 +355,34 @@ export function _awaitInfoOf(ctx: CodeGenContext, awaitNode: Await): AwaitInfo |
         }
         return { kind: `promise-${prop}`, items, resultCType };
       }
+      // #382 Ф4: an async method (Phase A) may await a free async fn that
+      // has not been emitted yet (Phase B source order) — pull it on demand,
+      // the same hoisting exprToC's Ident route uses (#295 v2a).
+      if (callee && !ctx._asyncFuncs?.has(callee) && ctx._pendingFuncs?.size > 0) {
+        ctx.tryPullPendingFunc(callee);
+      }
       if (callee && ctx._asyncFuncs?.has(callee)) {
         const info = ctx._asyncFuncs.get(callee)!;
         const isResult = info.resultCType?.startsWith('Result_');
         const valueCType = isResult ? info.innerResultCType : info.resultCType;
         return { kind: 'async', name: callee, stateType: info.stateType,
                  pollFn: info.pollFn, resultCType: valueCType, isResult, args: expr.args };
+      }
+      // #382 Ф4: async method call — `obj.m()` where the receiver's class
+      // declares `async m` (Phase A registered it in _asyncFuncs as C_m).
+      // Same sub-state model as a free async fn; the receiver pointer rides
+      // the callee frame's _this field (copyAwaitArgs writes it).
+      if (expr.callee?.kind === 'Member') {
+        const r = _asyncMethodReceiver(ctx, expr.callee);
+        if (r) {
+          const name = `${r.className}_${expr.callee.prop}`;
+          const info = ctx._asyncFuncs.get(name)!;
+          const isResult = info.resultCType?.startsWith('Result_');
+          const valueCType = isResult ? info.innerResultCType : info.resultCType;
+          return { kind: 'async', name, stateType: info.stateType,
+                   pollFn: info.pollFn, resultCType: valueCType, isResult, args: expr.args,
+                   thisC: r.thisC };
+        }
       }
       if (callee) {
         return { kind: 'unknown', name: callee,

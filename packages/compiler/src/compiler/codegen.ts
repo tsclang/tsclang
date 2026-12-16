@@ -141,6 +141,9 @@ export interface MethodInfo {
   isExplicitMut: boolean;
   isMoveMethod: boolean;
   isIfaceMethod: boolean;
+  // #382 Ф4: async method — emitted as a C_m state machine; calling it
+  // without await is E415 in methodCall.
+  isAsync?: boolean;
   // #385: the method's resolved C return type (move calls in statement
   // position park their owned result in a temp and free it immediately).
   retType?: string;
@@ -2634,7 +2637,7 @@ class Context {
   _emitStructMultiline(name: string, fields: string[]) { return asyncFns._emitStructMultiline(this, name, fields); }
   _emitStructCompact(name: string, fields: string[]) { return asyncFns._emitStructCompact(this, name, fields); }
   _emitTopFn(sig: string, bodyLines: string[]) { return asyncFns._emitTopFn(this, sig, bodyLines); }
-  emitAsyncFunc(node: FuncDecl) { return asyncFns.emitAsyncFunc(this, node); }
+  emitAsyncFunc(node: FuncDecl, opts?: { thisClassName?: string }) { return asyncFns.emitAsyncFunc(this, node, opts); }
   _buildAsyncPoll(body: Block | null) { return asyncFns._buildAsyncPoll(this, body); }
   _emitAsyncStmtList(stmts: Stmt[], lines: string[], actx: Parameters<typeof asyncFns._emitAsyncStmtList>[3], I: string) { return asyncFns._emitAsyncStmtList(this, stmts, lines, actx, I); }
   _emitAsyncWhile(s: While, remainingStmts: Stmt[], lines: string[], actx: Parameters<typeof asyncFns._emitAsyncWhile>[4], I: string) { return asyncFns._emitAsyncWhile(this, s, remainingStmts, lines, actx, I); }

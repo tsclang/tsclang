@@ -532,6 +532,41 @@ export function emitMethod(ctx: CodeGenContext, className: string, m: CodeGenMet
     let retType = m.returnTypeOverride ?? (m.returnType ? ctx.resolveType(m.returnType) : 'void');
     const nameMangled = `${className}_${m.name}`;
 
+    // #382 Ф4: async method — emit as a free-fn-style state machine under the
+    // mangled C_m name; the receiver rides the frame's `_this` field and
+    // `this` in the poll aliases it (see emitAsyncFunc). Static/move/iface
+    // forms and async constructors have no model yet — E412 at the site.
+    if (m.modifiers?.includes('async')) {
+      if (isStatic) {
+        throw ctx.errorCode('E412', null, { detail: '"static" async methods are not supported yet — await a free async function called by name instead' });
+      }
+      if (m.name === 'new') {
+        throw ctx.errorCode('E412', null, { detail: 'constructor cannot be "async"' });
+      }
+      if (m.modifiers?.includes('move')) {
+        throw ctx.errorCode('E412', null, { detail: '"move" async methods are not supported yet — self by value does not fit the _this pointer model' });
+      }
+      if (explicitImplements.length > 0) {
+        throw ctx.errorCode('E412', null, { detail: 'async methods implementing an interface are not supported yet — vtable dispatch (void *_self) has no async model' });
+      }
+      ctx.emitAsyncFunc({
+        kind: 'FuncDecl',
+        name: nameMangled,
+        params: m.params,
+        returnType: m.returnType ?? null,
+        throwsTypes: m.throwsTypes,
+        body: m.body,
+      } as FuncDecl, { thisClassName: className });
+      // Register for call-site resolution: a call without await must E415 in
+      // methodCall (C_m is a state machine, not a C function).
+      const clsA = ctx.classes.get(className);
+      if (clsA) {
+        if (!clsA._methodNames) clsA._methodNames = new Map();
+        clsA._methodNames.set(m.name as string, { isStatic: false, nameMangled, isMut: false, isExplicitMut: false, isMoveMethod: false, isIfaceMethod: false, isAsync: true, retType, params: m.params });
+      }
+      return;
+    }
+
     const isMut = m.modifiers?.includes('mut');
     // W009: warn about mut method on class with all readonly fields
     if (isMut && !isStatic) {

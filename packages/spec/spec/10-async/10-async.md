@@ -490,7 +490,13 @@ heap, никакого ручного планировщика.
 
 - `await` только внутри `async` функции — иначе ошибка компилятора
 - `await` только на `Promise<T>` — `await` на обычном значении ошибка компилятора
-- `await` на вызове метода (`obj.m()`) — E415: async-методам нужны state-машины (#382); await'ить async-функцию, вызванную по имени
+- `await` на async-методе (`await obj.m()`) — **легально** (#382 Ф4) для
+  простого receiver'а: локальная переменная, параметр или `this` внутри
+  другого async-метода. См. раздел «Async-методы» ниже
+- `await` на sync-методе (`obj.m()` без модификатора `async`) — E415: метод
+  не объявлен `async`; полевой/элементный receiver (`box.item.m()`,
+  `xs[0].m()`) и цепочки вызовов — E415: поддерживается только форма с
+  простым receiver'ом
 - Вызов async-функции вне await-таргета — E415: у async-функции нет обычного
   C-символа (тело компилируется в `<name>_state` + `<name>_poll`), поэтому
   голый вызов в sync-контексте или top-level раньше давал `implicit
@@ -536,10 +542,17 @@ async function bad2(): void {
     await x;   // error: cannot await i32, expected Promise<T>
 }
 
-// ❌ await на method call
+// ❌ await на sync-методе
 async function bad3(): void {
     const c = new C();
-    const v = await c.m();   // E415: method call — async methods need state machines
+    const v = await c.m();   // E415: the method is not declared 'async'
+}
+
+// ❌ await на async-методе со сложным receiver'ом
+async function bad4(): void {
+    const box = new Box();
+    const v = await box.item.m();   // E415: only a simple-receiver async
+                                     // method ('obj.m()') can be awaited
 }
 ```
 
@@ -641,6 +654,76 @@ async function main(): void {
   синхронно settle'ящийся executor или вызов async-функции. Переприсвоенный
   алиас выпадает из реестра: копия могла получить другое значение, и await
   честно отказывается, пока модель присваиваний не землилась (#398 Ф3/3)
+
+### Async-методы (`await obj.m()`)
+
+Метод класса с модификатором `async` (#382 Ф4) компилируется в ту же
+state-машину, что и свободная async-функция, но с mangled-именем `C_m` и
+receiver'ом в кадре. `this` внутри poll — алиас на поле кадра: обращение
+`this.total` рендерится как `self->_this->total`.
+
+```typescript
+class Calc {
+    total: i32;
+    async double(x: i32): i32 {
+        const v = await this.process(x * 2);
+        this.total = v;
+        return this.total;
+    }
+    async process(x: i32): i32 { return x; }
+}
+
+async function main(): void {
+    const c = new Calc();
+    const v = await c.double(21);
+    console.log(v);   // 42
+}
+```
+
+```c
+/* сгенерированный C: state-кадр async-метода */
+typedef struct {
+    int32_t _state;
+    int32_t _result;
+    bool _done;
+    Calc *_this;      /* receiver: заимствован, не в cleanup-наборе кадра */
+    int32_t x;
+} Calc_double_state;
+
+/* вызывающая сторона пишет receiver до аргументов */
+self->_await_0._this = &self->c;
+self->_await_0.x = 21;
+```
+
+**Модель и порядок эмиссии:**
+
+- Классы эмиттируются до функций (Phase A до Phase B): async-методы
+  регистрируются в реестре до вызывающих их функций. Обратный порядок
+  (метод await'ит свободную async-функцию, объявленную ниже по файлу)
+  разрешается pull'ом по требованию — как hoisting Ident в выражениях
+- Receiver — только простая форма: локальная переменная, параметр или
+  `this` внутри другого async-метода. `obj.m()` с полевым/элементным
+  receiver'ом (`box.item.m()`, `xs[0].m()`) и цепочки вызовов — E415
+- Классы всех трёх раскладок — heap (`&obj` от `C *`), stack и static pool
+  (`&obj` от значения) — receiver адаптируется автоматически
+- `throws` работает как у свободных async-функций: Result-слот в кадре +
+  divert в try/catch на await-сайте
+- Async-методы допустимы как items групп: `await Promise.all([c.a(),
+  this.b()])` (all/race/any/allSettled) — receiver и аргументы копируются
+  в item-кадры до первого poll
+
+**Ограничения:**
+
+- E412 — формы объявления: `static` async-метод (self не влезает в модель
+  указателя), `async` конструктор (`new`), `move` async-метод (self по
+  значению), async-метод в `implements` (vtable-диспетчеризация `void
+  *_self` не имеет async-модели)
+- E415 — использования: вызов без await (`c.double(21);`), stored-форма
+  (`const p = c.double(21)`), await на sync-методе, await на
+  сложном receiver'е (см. выше)
+- Саморекурсия `this.m()` не ловится проверкой W006 (анализ смотрит на
+  callee-Identifier, а не Member) — известная граница; бесконечная
+  рекурсия async-метода на desktop проявится как рост кадров планировщика
 
 ### Позиции await и передача аргументов
 

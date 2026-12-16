@@ -1,0 +1,10 @@
+// static async method: no receiver — no state-machine model for it yet
+class C {
+    static async m(): i32 {
+        return 1;
+    }
+}
+async function main(): void {
+    const v = await C.m();
+    console.log(v);
+}

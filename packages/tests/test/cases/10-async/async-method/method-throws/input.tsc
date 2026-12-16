@@ -1,0 +1,16 @@
+// async method with throws: Result slot + try/catch divert at the await site
+class Err { message: string; }
+class Server {
+    async fetch(): i32 throws Err {
+        throw new Err();
+    }
+}
+async function main(): void {
+    const s = new Server();
+    try {
+        const v = await s.fetch();
+        console.log(v);
+    } catch (e: Err) {
+        console.log("caught");
+    }
+}

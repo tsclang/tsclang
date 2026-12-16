@@ -1,0 +1,11 @@
+// calling an async method without await: C_m is a state machine, not a function
+class C {
+    async m(): i32 {
+        return 1;
+    }
+}
+async function main(): void {
+    const c = new C();
+    const v = c.m();
+    console.log(v);
+}

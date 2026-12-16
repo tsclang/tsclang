@@ -999,6 +999,11 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
         if (methodInfo?.isExplicitMut && classSym.varKind === 'const') {
           throw ctx.errorCode('E013');
         }
+        // #382 Ф4: an async method compiles to a state machine, not a C
+        // function — calling it without await has no valid C form.
+        if (methodInfo?.isAsync) {
+          throw ctx.errorCode('E415', callee, { detail: `TypeError: async method '${poolClassName}.${prop}' must be awaited — 'await obj.${prop}()'; calling an async method without await is not supported` });
+        }
         if (methodInfo) {
           ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo.params), lines, depth);
           return `${poolClassName}_${prop}(${objC}${argsC ? ', ' + argsC : ''})`;
@@ -1019,6 +1024,10 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
         }
         if (methodInfo?.isExplicitMut && classSym.varKind === 'const') {
           throw ctx.errorCode('E013');
+        }
+        // #382 Ф4: async method — state machine, not a C function (see above)
+        if (methodInfo?.isAsync) {
+          throw ctx.errorCode('E415', callee, { detail: `TypeError: async method '${poolClassName}.${prop}' must be awaited — 'await obj.${prop}()'; calling an async method without await is not supported` });
         }
         if (methodInfo) {
           ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo.params), lines, depth);
@@ -1047,6 +1056,10 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
       }
       if (methodInfo2?.isExplicitMut && classSym.varKind === 'const') {
         throw ctx.errorCode('E013');
+      }
+      // #382 Ф4: async method — state machine, not a C function (see above)
+      if (methodInfo2?.isAsync) {
+        throw ctx.errorCode('E415', callee, { detail: `TypeError: async method '${classSym.ctype}.${prop}' must be awaited — 'await obj.${prop}()'; calling an async method without await is not supported` });
       }
       if (methodInfo2) {
         ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo2.params), lines, depth);

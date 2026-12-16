@@ -18,7 +18,10 @@ export interface AsyncEmitCtx {
 interface FieldInfo { name: string; ctype: string; }
 
   // ─── emitAsyncFunc ────────────────────────────────────────────────────────
-export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
+// opts.thisClassName (#382 Ф4): the FuncDecl is a synthesized async method
+// `C_m` — the frame carries a `C *_this` receiver field and `this` inside
+// the poll aliases it through _cAlias.
+export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl, opts?: { thisClassName?: string }) {
     ctx._initAsync();
     const { name, params, returnType } = node;
     // Lift nested awaits (`console.log(await f(x))` etc.) into hoisted
@@ -112,6 +115,16 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
       _isAsync: true, _stateType: stateType, _pollFn: pollFn, params,
     });
 
+    // #382 Ф4: async method — bind `this` to the frame's _this field through
+    // the existing _cAlias mechanism (precedent: extension funcs' _self).
+    // Defined before the scan so `this.field` typing and `await this.m()`
+    // resolve during _scanAsyncBody/_collectAwaitStates as well; popped at
+    // every exit below.
+    if (opts?.thisClassName) {
+      ctx.pushScope();
+      ctx.define('this', { ctype: `${opts.thisClassName} *`, isPointer: true, _cAlias: 'self->_this' });
+    }
+
     // Ref<T>/Mut<T> across await: borrow types can't cross await
     const awaitStatesCount = ctx._collectAwaitStates(body).length;
     if (awaitStatesCount > 0) {
@@ -151,6 +164,11 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
     const sFields = ['int32_t _state'];
     if (resultCType !== null) sFields.push(`${resultCType} _result`);
     sFields.push('bool _done');
+    // #382 Ф4: async method receiver — the caller writes the object pointer
+    // here before the first poll (copyAwaitArgs); `this` in the poll body
+    // aliases it. Not part of the cleanup set: the method borrows the
+    // receiver, it never owns it.
+    if (opts?.thisClassName) sFields.push(`${opts.thisClassName} *_this`);
     for (const f of paramFields) sFields.push(`${f.ctype} ${f.name}`);
     for (const f of bodyFields) {
       sFields.push(`${f.ctype} ${f.name}`);
@@ -187,7 +205,7 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
 
     // Register (moved to the top of this function — see the comment there)
 
-    if (!body) return;
+    if (!body) { if (opts?.thisClassName) ctx.popScope(); return; }
 
     // Check for unknown await targets (no poll function available). #398 Ф2:
     // this used to return silently, dropping the whole poll body and leaving
@@ -208,7 +226,7 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
         // target — FFI: the extern C symbol owns the polling. No poll body is
         // emitted for it yet (TODO: [async] #398 Ф3 eager-zone legalization);
         // keep the historical silent skip so the state struct still matches.
-        if (sym?.funcName && sym.ctype?.startsWith('Promise_')) return;
+        if (sym?.funcName && sym.ctype?.startsWith('Promise_')) { if (opts?.thisClassName) ctx.popScope(); return; }
         if (sym?.funcName && ctx._asyncFuncs.has(sym.funcName)) {
           throw ctx.errorCode('E415', badAwait.awaitNode, {
             detail: `TypeError: cannot await through a function reference '${calleeName}' — call the async function '${sym.funcName}' by name`,
@@ -293,6 +311,7 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
       ctx.topLevel.push(`static ${stateType} _${name}_instance;`);
 
       ctx._staticTasks.push({ name, stateType, pollFn });
+      if (opts?.thisClassName) ctx.popScope();
       return;
     }
 
@@ -302,6 +321,7 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl) {
       ctx._asyncMainStateType = stateType;
       ctx._asyncMainIsDesktop = (resultCType === null); // Promise<void>
     }
+    if (opts?.thisClassName) ctx.popScope();
 }
 
 export function _buildAsyncPoll(ctx: CodeGenContext, body: Block | null) {
@@ -727,14 +747,21 @@ export function _checkAwaitTarget(ctx: CodeGenContext, awaitNode: { expr?: Expre
         detail: `TypeError: await on a rejected eager promise is not supported yet — error propagation for eager promises lands with the error-model work; use 'Promise.resolve' for ready values`,
       });
     }
-    // Method call that no known awaitable route claims (#362 p.1): without
-    // per-method state machines there is nothing to poll — the await used to
-    // vanish silently, leaving an undeclared result symbol in the C output.
+    // Method call that no known awaitable route claims (#362 p.1; #382 Ф4):
+    // async methods ARE awaitable now — reaching here means the method is
+    // sync (no C_m state machine), or the receiver shape is unsupported.
     if (expr.kind === 'Call' && expr.callee?.kind === 'Member' && !ctx._awaitInfoOf(awaitNode as Await)) {
       const m = expr.callee;
       const objName = m.object?.kind === 'Ident' ? `${m.object.name}.` : '';
+      const objSym = m.object?.kind === 'Ident' && m.object.name !== 'this' ? ctx.lookup(m.object.name) : null;
+      const objCls = objSym?.ctype ? ctx.classes.get(objSym.ctype.replace(/ \*$/, '')) : null;
+      if (objCls?._userClass && objCls._methodNames?.has(m.prop as string)) {
+        throw ctx.errorCode('E415', awaitNode, {
+          detail: `TypeError: await on a method call '${objName}${m.prop}()' — the method is not declared 'async'; only async methods and async functions can be awaited`,
+        });
+      }
       throw ctx.errorCode('E415', awaitNode, {
-        detail: `TypeError: await on a method call '${objName}${m.prop}()' is not supported yet — async methods need state machines; await an async function called by name instead`,
+        detail: `TypeError: await on a method call '${objName}${m.prop}()' is not supported yet — only a simple-receiver async method ('obj.m()') can be awaited`,
       });
     }
     // Note: unresolvable Ident callees (`await p()`, `await f()` on an alias)
