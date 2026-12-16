@@ -629,12 +629,21 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         }
         lines.push(`${I}self->_await_${awaitIdx} = ${ai.initFn}(${callArgs.join(', ')});`);
         ctx._emitAsyncTransition(lines, actx, I);
+      } else if (ai.kind === 'extern') {
+        // #398 Ш2: no slot init — the extern call in the poll case assigns
+        // the by-value Promise struct itself (poll = re-invoke until _done)
+        ctx._emitAsyncTransition(lines, actx, I);
       } else {
         lines.push(`${I}self->_await_${awaitIdx} = (${ai.stateType}){0};`);
         copyAwaitArgs(ctx, ai, lines, I, awaitIdx);
         ctx._emitAsyncTransition(lines, actx, I);
       }
-      lines.push(`${I}${ai.pollFn}(&self->_await_${awaitIdx});`);
+      if (ai.kind === 'extern') {
+        const callArgs = (ai.args ?? []).map(a => (a?.expr ? ctx._selfE(a.expr) : null)).filter(a => a !== null).join(', ');
+        lines.push(`${I}self->_await_${awaitIdx} = ${ai.name}(${callArgs});`);
+      } else {
+        lines.push(`${I}${ai.pollFn}(&self->_await_${awaitIdx});`);
+      }
       lines.push(`${I}if (!self->_await_${awaitIdx}._done) return;`);
       actx.awaitMeta.push({ idx: awaitIdx, name: ai.kind === 'async' ? (ai.name ?? null) : null });
       if (ai.isResult) {
@@ -1029,12 +1038,20 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           }
         }
         lines.push(`${I}self->_await_${awaitIdx} = ${ai.initFn}(${callArgs.join(', ')});`);
+      } else if (ai.kind === 'extern') {
+        // #398 Ш2: no slot init — the extern call in the poll case assigns
+        // the by-value Promise struct itself (poll = re-invoke until _done)
       } else {
         lines.push(`${I}self->_await_${awaitIdx} = (${ai.stateType}){0};`);
         copyAwaitArgs(ctx, ai, lines, I, awaitIdx);
       }
       ctx._emitAsyncTransition(lines, actx, I);
-      lines.push(`${I}${ai.pollFn}(&self->_await_${awaitIdx});`);
+      if (ai.kind === 'extern') {
+        const callArgs = (ai.args ?? []).map(a => (a?.expr ? ctx._selfE(a.expr) : null)).filter(a => a !== null).join(', ');
+        lines.push(`${I}self->_await_${awaitIdx} = ${ai.name}(${callArgs});`);
+      } else {
+        lines.push(`${I}${ai.pollFn}(&self->_await_${awaitIdx});`);
+      }
       lines.push(`${I}if (!self->_await_${awaitIdx}._done) return;`);
       actx.awaitMeta.push({ idx: awaitIdx, name: ai.kind === 'async' ? (ai.name ?? null) : null });
       if (ai.isResult) {

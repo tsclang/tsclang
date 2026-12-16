@@ -1,0 +1,7 @@
+// #398 Ш2: FFI promise await in statement position — no result capture, the
+// slot is still a real Promise field and the poll case re-invokes the extern
+declare function ping(): Promise<void>;
+
+async function heartbeat(): Promise<void> {
+    await ping();
+}

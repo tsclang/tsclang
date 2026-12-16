@@ -192,7 +192,16 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl, opts?: { this
       }
     }
     for (const af of awaitStates) {
-      if (!af.isUnknown) sFields.push(`${af.stateType} ${af.fieldName}`);
+      if (!af.isUnknown) {
+        sFields.push(`${af.stateType} ${af.fieldName}`);
+        // #398 Ш2: an extern-poll slot holds the by-value Promise struct —
+        // ensure its typedef precedes the state struct even when the declare
+        // sits below the async fn in source order (idempotent guard inside)
+        if (af.stateType.startsWith('Promise_')) {
+          const innerIdent = af.stateType.slice('Promise_'.length).split('_')[0];
+          ctx._emitPromiseTypedef(af.stateType, ctx._arrIdentToCType(innerIdent));
+        }
+      }
     }
 
     // Compact if no promoted body vars; multiline if any body vars exist
@@ -222,11 +231,10 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl, opts?: { this
           });
         }
         const sym = ctx.lookup(calleeName);
-        // A declared (ambient) function returning Promise<T> is a legal await
-        // target — FFI: the extern C symbol owns the polling. No poll body is
-        // emitted for it yet (TODO: [async] #398 Ф3 eager-zone legalization);
-        // keep the historical silent skip so the state struct still matches.
-        if (sym?.funcName && sym.ctype?.startsWith('Promise_')) { if (opts?.thisClassName) ctx.popScope(); return; }
+        // #398 Ш2: a declared function returning Promise<T> now routes as
+        // kind 'extern' in _awaitInfoOf — it never reaches this unknown-await
+        // diagnostic anymore. The legacy silent skip is gone (П6: no
+        // SILENT-BAD-C); unresolved names fall through to E415 below.
         if (sym?.funcName && ctx._asyncFuncs.has(sym.funcName)) {
           throw ctx.errorCode('E415', badAwait.awaitNode, {
             detail: `TypeError: cannot await through a function reference '${calleeName}' — call the async function '${sym.funcName}' by name`,

@@ -216,20 +216,26 @@ async function checkGcc() {
   return gccAvailable;
 }
 
-async function gccCompile(cFile, outBin) {
+async function gccCompile(cFile, outBin, { compileOnly = false } = {}) {
   const extraLibs = process.platform === 'win32' ? WIN32_LINK_FLAGS.join(' ') : '';
   if (MSYS2_BASH) {
     // On Windows: run gcc via MSYS2 bash so cc1.exe has the correct runtime environment
     const inc  = existsSync(RUNTIME_INC) ? `-I${toMsysPath(RUNTIME_INC)}` : '';
     const src  = toMsysPath(cFile);
     const out  = toMsysPath(outBin);
-    const cmd  = `gcc ${src} -o ${out} ${inc} ${GCC_WARN_FLAGS.join(' ')} ${C_STANDARD_FLAG} ${GCC_LINK_FLAGS.join(' ')} ${extraLibs}`;
+    // compileOnly: translate to object (-c, no linking) — a [F] fragment has
+    // no environment, so extern symbols it calls are not expected to resolve
+    const mode = compileOnly ? '-c' : '';
+    const libs = compileOnly ? '' : ` ${GCC_LINK_FLAGS.join(' ')} ${extraLibs}`;
+    const cmd  = `gcc ${mode} ${src} -o ${out} ${inc} ${GCC_WARN_FLAGS.join(' ')} ${C_STANDARD_FLAG}${libs}`;
     return runShell(cmd);
   }
-  const compileArgs = [cFile, '-o', outBin];
+  const compileArgs = compileOnly ? ['-c'] : [];
+  compileArgs.push(cFile, '-o', outBin);
   if (existsSync(RUNTIME_INC)) compileArgs.push(`-I${RUNTIME_INC}`);
-  compileArgs.push(...GCC_WARN_FLAGS, C_STANDARD_FLAG, ...GCC_LINK_FLAGS);
-  if (extraLibs) compileArgs.push(extraLibs);
+  compileArgs.push(...GCC_WARN_FLAGS, C_STANDARD_FLAG);
+  if (!compileOnly) compileArgs.push(...GCC_LINK_FLAGS);
+  if (!compileOnly && extraLibs) compileArgs.push(extraLibs);
   return run('gcc', compileArgs);
 }
 
@@ -550,7 +556,9 @@ async function executeTscTest(testDir, kind, tmpBase, { hasWarning, hasNoWarning
     const cSrc = await readFile(generatedC, 'utf8');
     if (cSrc.includes(`#define ${TSC_DEFINES.SCHEDULER_LIBUV}`)) return pass(testDir);
     if (!await checkGcc()) return { status: 'skip', testDir, reason: 'gcc not found' };
-    const gccCheck = await gccCompile(generatedC, join(tmpBase, 'frag_bin'));
+    // [F] checks the C compiles; a fragment has no link environment, so
+    // extern symbols it references (FFI declare) need not resolve
+    const gccCheck = await gccCompile(generatedC, join(tmpBase, 'frag_bin'), { compileOnly: true });
     if (gccCheck.code !== 0) return fail(testDir, 'gcc', 'C does not compile', gccCheck.stderr);
     return pass(testDir);
   }

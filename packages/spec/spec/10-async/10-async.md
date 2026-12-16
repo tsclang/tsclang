@@ -774,6 +774,56 @@ EOF: `readLine` даёт `string | null` — `null`, если EOF наступи
 отличное от EOF. На AVR EOF нет — UART-чтение блокируется до первого байта.
 Подробности — `14-stdlib-io.md` §Poll-семантика.
 
+### FFI promises — `declare`-функции с Promise<T>
+
+`declare function` с возвратом `Promise<T>` — легальная цель `await` (#398 Ш2).
+Promise передаётся **по значению** (`Promise_T` struct by value), поэтому
+pending-состояние живёт в хранилище самого extern-символа, а не в кадре
+вызывающего. Контракт **extern-poll**:
+
+```ts
+declare function httpGet(url: string): Promise<string>;
+
+async function fetch(url: string): Promise<string> {
+    const result = await httpGet(url);   // легально
+    return result;
+}
+```
+
+```c
+/* сгенерированный C: слот Promise_string, вызов в poll-case */
+typedef struct { bool _done; String _result; bool _ok; String _error; } Promise_string;
+extern Promise_string httpGet(String url);
+/* ...в state-структуре: */
+Promise_string _await_0;
+/* ...в poll-case: */
+self->_await_0 = httpGet(self->url);      /* poll = ПОВТОРНЫЙ вызов */
+if (!self->_await_0._done) return;        /* не готово — следующий poll */
+self->result = self->_await_0._result;    /* готово — unwrap */
+```
+
+Правила контракта:
+
+- **Extern обязан быть неблокирующим readiness-check'ом.** Один poll =
+  один вызов extern с теми же аргументами; `_done == false` означает
+  «ещё не готово, спроси позже». Блокирующий extern заморозит весь
+  кооперативный цикл (то же ограничение, что и у блокирующего std/io).
+- **Аргументы пересчитываются на каждом poll.** Вызов эмитится в poll-case,
+  поэтому выражения-аргументы (`httpPost(url, "id:" + n)`) вычисляются
+  заново при каждом повторном вызове. Держите аргументы extern-await
+  простыми (переменные кадра); побочные эффекты в аргументах не допускаются.
+- **Fulfilled-only в v1.** `declare` не парсит `throws`, поэтому err-arm
+  (`_ok`/`_error`) не читается await-путём: extern либо отдаёт готовый
+  `_result`, либо `_done == false`. Error-модель FFI — будущая работа.
+- **`Promise<void>`** — typedef без value-полей
+  (`typedef struct { bool _done; } Promise_void;`): значения нет, unwrap не
+  эмитится, await работает только в statement-позиции по флагу `_done`.
+- Typedef `Promise_T` для await-слота эмитится до state-структуры даже если
+  `declare` стоит ниже async-функции в исходнике (гарантия порядка).
+
+До #398 Ш2 такой `await` молча пропускался (SILENT-BAD-C: poll-тело не
+эмитилось вовсе) — теперь маршрут `kind: 'extern'` в таблице await-целей.
+
 ### switch внутри async
 
 `switch` внутри `async`-функции компилируется в `if / else if / else` — **не** в C `switch`. Причина: внешний `switch(self->_state)` уже используется для state machine, и вложенный C `switch` конфликтует с `break`/`continue` внешних циклов.

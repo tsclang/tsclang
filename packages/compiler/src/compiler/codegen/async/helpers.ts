@@ -384,7 +384,22 @@ export function _awaitInfoOf(ctx: CodeGenContext, awaitNode: Await): AwaitInfo |
                    thisC: r.thisC };
         }
       }
+      // #398 Ш2: FFI promises — a declared (ambient) function returning
+      // Promise<T> is a legal await target. The Promise struct comes back by
+      // value, so pending state lives in the extern's own storage: a poll is
+      // a RE-INVOKE of the same call until it reports _done. The extern must
+      // be a non-blocking readiness check (contract: spec 10-async).
       if (callee) {
+        const sym = ctx.lookup(callee);
+        if (sym?.funcName && sym.ctype?.startsWith('Promise_')) {
+          const innerIdent = sym.ctype.slice('Promise_'.length).split('_')[0];
+          const innerC = ctx._arrIdentToCType(innerIdent);
+          // Promise<void>: same convention as the async-fn route — no value
+          // to unwrap, so no VarDecl capture (resultCType undefined)
+          return { kind: 'extern', name: sym.funcName, stateType: sym.ctype,
+                   resultCType: innerC === 'void' ? undefined : innerC,
+                   isResult: false, args: expr.args };
+        }
         return { kind: 'unknown', name: callee,
                  stateType: `${callee}_state`, pollFn: `${callee}_poll`, resultCType: null };
       }

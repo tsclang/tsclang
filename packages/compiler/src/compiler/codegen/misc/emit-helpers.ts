@@ -119,6 +119,13 @@ export function _emitPromiseTypedef(ctx: CodeGenContext, promiseType: string, in
     if (ctx._emittedPromiseTypes.has(promiseType)) return;
     ctx._emittedPromiseTypes.add(promiseType);
     ctx._topBlank();
+    // #398 Ш2: Promise<void> has no stored value — only the _done flag. The
+    // void-armed shape (`void _result;`) is a GNU extension, not C; and a
+    // void promise carries no error channel either (fulfilled-only FFI).
+    if (innerType === 'void') {
+      ctx.topLevel.push(`typedef struct { bool _done; } ${promiseType};`);
+      return;
+    }
     // #398 Ф3: errType — reject variants carry a dedicated error arm
     // (`Promise_i32_AppError`); resolve keeps the inner-typed `_error`.
     ctx.topLevel.push(`typedef struct { bool _done; ${innerType} _result; bool _ok; ${errType ?? innerType} _error; } ${promiseType};`);
