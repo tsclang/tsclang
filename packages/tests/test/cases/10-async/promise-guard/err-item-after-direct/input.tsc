@@ -1,0 +1,11 @@
+// Mixed consumption (#398 Ш3): a repeated DIRECT await is idempotent and
+// legal, but a combinator item is single-use — an item after a direct
+// await of the same stored call is E415.
+async function a(): i32 { return 1; }
+async function b(): i32 { return 2; }
+async function main(): Promise<void> {
+    const p = a();
+    const v = await p;
+    const vals = await Promise.all([p, b()]);
+    console.log(v + vals[0]);
+}

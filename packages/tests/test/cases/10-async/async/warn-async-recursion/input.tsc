@@ -1,0 +1,12 @@
+// W006: any self-call inside an async body warns — recursive state frames
+// need heap allocation. Here the recursive call is stored but never awaited
+// (lazy start never fires), so the warning is the only diagnostic.
+async function loop(n: i32): Promise<void> {
+    if (n > 0) {
+        const rest = loop(n - 1);
+    }
+}
+async function main(): Promise<void> {
+    await loop(2);
+    console.log(0);
+}

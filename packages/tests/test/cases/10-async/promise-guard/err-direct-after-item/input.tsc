@@ -1,0 +1,11 @@
+// Mixed consumption, reverse order (#398 Ш3): the combinator item consumed
+// the registry entry — a later direct `await p` of the same stored call
+// is E415.
+async function a(): i32 { return 1; }
+async function b(): i32 { return 2; }
+async function main(): Promise<void> {
+    const p = a();
+    const vals = await Promise.all([p, b()]);
+    const v = await p;
+    console.log(v + vals[0]);
+}

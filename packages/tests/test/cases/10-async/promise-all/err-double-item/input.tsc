@@ -1,0 +1,9 @@
+// Two items from one registry entry (#398 Ш3): `Promise.all([p, p])` would
+// have to run the same deferred call twice — E415; store a second call
+// (`const p2 = a()`) instead.
+async function a(): i32 { return 1; }
+async function main(): Promise<void> {
+    const p = a();
+    const vals = await Promise.all([p, p]);
+    console.log(vals[0] + vals[1]);
+}
