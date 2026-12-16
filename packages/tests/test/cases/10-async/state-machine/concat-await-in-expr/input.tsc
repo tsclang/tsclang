@@ -1,0 +1,12 @@
+// #221: await nested inside a concat expression — lift hoists it into a
+// `const _aw_N` before the poll body; the temp must be declared in the
+// state frame, not referenced undefined (the original bug).
+async function get(): Promise<string> {
+    return "data";
+}
+async function fetch2(url: string): Promise<string> {
+    return (await get()) + "!";
+}
+async function main(): Promise<void> {
+    console.log(await fetch2("u"));
+}

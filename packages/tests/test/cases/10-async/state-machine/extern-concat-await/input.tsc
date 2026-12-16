@@ -1,0 +1,7 @@
+// #221 original repro: concat over an awaited FFI promise (extern poll
+// route). Fragment: no runtime for httpGet — compile-only.
+declare function httpGet(url: string): Promise<string>;
+
+async function fetchUrl(url: string): Promise<string> {
+    return (await httpGet(url)) + "!";
+}
