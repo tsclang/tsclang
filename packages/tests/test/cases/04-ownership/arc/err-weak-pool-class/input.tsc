@@ -1,0 +1,8 @@
+// [E] #413: Weak<T> over a @pool class — same pointer-form collision as Arc
+// over @heap: the class resolves to a BSS slot pointer, not a refcounted Arc
+// handle, so the extra `*` only mangles the C type.
+@pool(4) class P {
+    x: i32;
+    constructor() { this.x = 1; }
+}
+const w: Weak<P> = null;

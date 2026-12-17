@@ -1,0 +1,13 @@
+// [E] #413: Arc<T> over a @heap class. The class value form is already a
+// pointer (`Node *`), so the Arc branch's unconditional `*` builds `Node * *`
+// (Array_Node____) — a double-indirection shape no macro or method path
+// understands, emitted silently. Reject loudly instead; a plain class with
+// Arc<T> covers the shared-ownership use case (#405, field-arc-heap-class).
+@heap class Node {
+    name: string;
+    constructor(n: string) { this.name = n; }
+    describe(): string { return this.name; }
+}
+let kids: Arc<Node>[] = [];
+kids.push(new Node("a"));
+console.log(kids[0].describe());

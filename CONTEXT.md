@@ -2153,3 +2153,40 @@ push-multi-args-class [R] (move + зануление обоих источник
 err-push-multi-args-same-moved [E] (E002). Спека: 08-arrays-ownership.md,
 параграф «Multi-arg push хранит каждый аргумент (#412)» + правки
 устаревших «старый путь» в #408/#411 параграфах.
+
+## 77. #413 — Arc/Weak над @heap/@pool-классом: E106 вместо тихого Node * *
+
+Проблема: `resolveType` ветка Arc/Weak безусловно дописывала `*` к внутреннему
+типу. Для @heap-класса внутренний тип уже `Node *` → `Arc<@heap Node>` =
+`Node * *`, массив → `Array_Node____` с полем `Node * * *data` (тройная
+звезда), dot-вызов `kids.data[0].describe()` по `Node **`, `tsc_out_i32` для
+string-метода — молчаливый генератор невалидного C. При этом класс-эмиттер
+уже навешивал ARC-поля (`_refcount`/`_weakcount` в struct), а аллокация
+оставалась `tsc_malloc` — половинчатое состояние.
+
+Решение — вариант (б) из issue, НЕ (а): в ветку Arc/Weak добавлен E106-gate
+(resolve.ts, после COPY_ONLY-проверки): если inner-класс @heap/@pool (по
+`ctx.classes` reg или `_userClassPre` pre-scan, порядок-безопасно #397) →
+`TypeError: Arc<T> cannot wrap the @heap class "Node" — ...`.
+
+Почему НЕ «просто убрать звезду» (а): C-тип `Node *` для @heap-класса — его
+обычное значение; Arc-ность невосстановима из C-типа. Оба ключевых гейта
+существуют намеренно: `_isArcPtrType` исключает `isHeap` (helpers.ts:239 —
+«@heap elements are owned allocations»), `_arrayElemIdent` схлопывает
+`Node *` → голый `Node` → `Array_Node` (owning-free). Убрать звезду = Arc
+молча даунгрейдится до move-семантики (нарушение П6). Полноценная поддержка
+= «arc-class дизайн»: класс, упомянутый в любом `Arc<...>`, глобально
+переключается на `_tsc_arc_alloc` + release-cleanups (аллокация в newToC,
+free-макросы, move/retain для plain-слотов, `_arrayElemIdent`) — изменение
+языка, оформлено отдельным enhancement-issue.
+
+Gotchas: (а) `Ref<@heap T>`/`Mut<@heap T>` строят ту же двойную звезду
+(`const Node * *`) — НЕ покрыто E106-gate (другая ветка resolveType), отдель-
+ных тестов нет; упомянуто в комментарии issue. (б) `_arcClasses` pre-scan НЕ
+исключает heap-классы (struct получал ARC-поля) — исключение только в
+`_isArcPtrType`; теперь комбинация вообще не доходит до эмиттера. (в) corpus
+не содержал ни одного `Arc<@heap` — регрессии нулевые.
+
+Тесты: err-arc-heap-class [E] (репро из issue), err-weak-pool-class [E]
+(Weak над @pool(4)). Спека: 04-arc-weak.md, Ограничения — новый пункт
+E106 + «почему» + указание на plain-класс путь (#405).

@@ -62,6 +62,26 @@ export function resolveType(ctx: CodeGenContext, typeNode: TypeAnn | string | nu
         if (innerName && COPY_ONLY.has(innerName)) {
           throw ctx.errorCode('E106', typeNode, { detail: `TypeError: ${name}<T> requires a non-primitive type, got ${innerName}` });
         }
+        // #413: a @heap/@pool class already resolves to a pointer form (`Node *`,
+        // a BSS slot for pool). The unconditional `*` below would build `Node * *`
+        // — a double-indirection shape no macro or method path understands
+        // (Array_Node____, silent element-type mismatch, dot-calls on pointers).
+        // Collapsing the star instead is not sound: `Node *` is the class's plain
+        // value type, so Arc-ness (retain/release, arc-aware array frees) cannot
+        // be told apart from move semantics by C type alone (_isArcPtrType's
+        // !isHeap exclusion and _arrayElemIdent's bare-name rule both exist for
+        // exactly that). Reject the combination loudly until an arc-marked
+        // heap-class design lands; a plain class + Arc<T> covers the use case
+        // (#405). _userClassPre keeps the answer order-safe (#397 pattern).
+        if (innerName) {
+          const reg = ctx.classes.get(innerName);
+          const pre = ctx._userClassPre?.get(innerName);
+          const isPool = reg?._isPool || pre?.isPool;
+          if (reg?._isHeap || pre?.isHeap || isPool) {
+            const kind = isPool ? '@pool' : '@heap';
+            throw ctx.errorCode('E106', typeNode, { detail: `TypeError: ${name}<T> cannot wrap the ${kind} class "${innerName}" — its value form is already a pointer; use a plain class` });
+          }
+        }
         return `${ctx.resolveType(typeArgs[0])} *`;
       }
       if (name === 'Ref') {

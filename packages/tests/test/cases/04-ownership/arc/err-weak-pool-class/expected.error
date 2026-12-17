@@ -1,0 +1,2 @@
+TypeError: Weak<T> cannot wrap the @pool class "P" — its value form is already a pointer; use a plain class
+error[E106]
