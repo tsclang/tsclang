@@ -66,6 +66,18 @@ export function runPublishCommand(): void {
   process.exit(0);
 }
 
+// #417: only registry-managed entries may be re-resolved by update/sync.
+// Platform installs pin version + archive sha256 + ownership snapshots from
+// the platform catalog (their manifest spec is not a registry range — and
+// their lock source is 'registry', ownership is the marker); git+/local
+// sources have no registry versions at all. resolveRange's unknown-package
+// fallback would silently mangle such entries, so they are left untouched.
+function isRegistryManaged(name: string, entry: LockPackage | undefined): boolean {
+  if (entry?.platform !== undefined) return false;
+  if (entry?.source !== undefined && entry.source !== 'registry') return false;
+  return MOCK_REGISTRY[name] !== undefined;
+}
+
 // Bare `install` / auto-install after `update`: reconcile the lock with the
 // manifest — resolves each constraint to an exact version, prunes entries no
 // longer listed. Returns the one-line summary.
@@ -81,6 +93,12 @@ function syncFromManifest(production: boolean): string {
   const lock = readLock();
   let installed = 0, updated = 0;
   for (const [name, range] of Object.entries(deps)) {
+    if (!isRegistryManaged(name, lock.packages[name])) {
+      // #417: platform/git/local entries keep their pinned version; their
+      // own commands (platform update, install) are the way to change them.
+      if (!lock.packages[name]) process.stderr.write(`tsclang install: '${name}' skipped — not managed by the registry\n`);
+      continue;
+    }
     const resolved = resolveRange(name, range) ?? range;
     if (!lock.packages[name]) {
       lock.packages[name] = { version: resolved };
@@ -202,6 +220,17 @@ export function runUpdateCommand(args: string[]): void {
       process.stderr.write(`tsclang update: package '${pkgArg}' is not in tsc.package.json\n`);
       process.exit(1);
     }
+    // #417: refuse to touch entries update cannot honestly re-resolve.
+    if (!isRegistryManaged(pkgArg, lock.packages[pkgArg])) {
+      const entry = lock.packages[pkgArg];
+      const why = entry?.platform !== undefined
+        ? `is platform-managed — use 'tsclang platform update'`
+        : entry?.source !== undefined
+          ? `is installed from ${entry.source === 'local' ? 'a local .tspkg' : entry.source} — reinstall it to change`
+          : `is not found in the registry`;
+      process.stderr.write(`tsclang update: '${pkgArg}' ${why}\n`);
+      process.exit(1);
+    }
     const resolved = resolveRange(pkgArg, range) ?? range;
     const prev = lock.packages[pkgArg]?.version;
     const entry: LockPackage = { ...(lock.packages[pkgArg] || {}), version: resolved };
@@ -217,6 +246,13 @@ export function runUpdateCommand(args: string[]): void {
   // manifest (the auto-install the spec promises) — never wipe the lock.
   let changed = 0;
   for (const [name, range] of Object.entries(deps)) {
+    // #417: platform/git/local entries are left as-is — see isRegistryManaged.
+    if (!isRegistryManaged(name, lock.packages[name])) {
+      process.stderr.write(lock.packages[name]
+        ? `tsclang update: '${name}' left as-is — not managed by the registry\n`
+        : `tsclang update: '${name}' skipped — not managed by the registry\n`);
+      continue;
+    }
     const resolved = resolveRange(name, range) ?? range;
     const prev = lock.packages[name]?.version;
     if (!prev || prev !== resolved) {

@@ -2446,6 +2446,8 @@ tsclang update mylib                    # пересолвить одну
 
 Constraint берётся из `dependencies`/`devDependencies` манифеста, резолвится в точную версию (максимальная удовлетворяющая constraint). Вызов без имени обновляет все зависимости и синхронизирует lock с манифестом (авто-`install`) — lock-файл никогда не стирается. Пакета нет в манифесте → `package '<имя>' is not in tsc.package.json`, exit 1.
 
+Ре-резолву подлежат только записи, которыми управляет реестр (#417). Platform-записи (владение через lock-снапшоты `platform`, пины версии/архива из каталога) и git/local-записи (`source` ≠ `registry`) `update` не трогает: их спека в `dependencies` — не реестровый диапазон, ре-резолв тихо портил бы версию, рассинхронизируя её с `integrity`-пином. Bare-`update`/bare-`install` оставляют такие записи как есть (note в stderr); именованный `tsclang update <имя>` для них — exit 1 с подсказкой: platform → `tsclang platform update`, git/local → reinstall. Имя вне реестра без lock-записи — тоже exit 1 (`not found in the registry`), а не мусорная version от фолбэка резолвера.
+
 NOT YET: `--force`/`-f`, обновление нескольких пакетов за один вызов.
 
 ### Будущие команды пакетного менеджера (NOT YET)

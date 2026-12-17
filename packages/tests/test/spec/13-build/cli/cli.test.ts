@@ -1164,6 +1164,99 @@ describe("13-build/cli — pm: remove + алиасы i/u/r + честный upda
   })
 })
 
+// === pm: update/install vs platform/git lock entries (#417) ===
+
+describe("13-build/cli — pm: update/install не портят platform/git записи lock (#417)", () => {
+  const manifestWith = (deps: Record<string, string>) => JSON.stringify({
+    name: "probe", version: "0.1.0", type: "package", dependencies: deps,
+  }, null, 2)
+  const lockWith = (packages: Record<string, unknown>) =>
+    JSON.stringify({ version: 1, packages }, null, 2)
+
+  // A platform-catalog lock entry as `platform install` writes it (#267):
+  // exact catalog version, archive pin, ownership snapshots. Note source is
+  // 'registry' — ownership is the only reliable marker of a platform entry.
+  const platformEntry = {
+    version: "1.4.2",
+    source: "registry",
+    resolved: "https://catalog.tsclang.dev/avr-core-1.4.2.tspkg",
+    integrity: "sha256-deadbeef",
+    platform: { builds: { avr: { mcu: "atmega328p" } } },
+  }
+  const gitEntry = { version: "git", source: "git+https://github.com/x/y.git" }
+
+  // The engine's expect has no deep-equal matcher — compare key-sorted JSON.
+  const stableJson = (v: unknown): string => {
+    if (v === null || typeof v !== "object") return JSON.stringify(v)
+    if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`
+    const o = v as Record<string, unknown>
+    return `{${Object.keys(o).sort().map(k => `${JSON.stringify(k)}:${stableJson(o[k])}`).join(",")}}`
+  }
+
+  test("bare update: platform-запись нетронута, registry-deps обновлены, note в выводе (#417)", async () => {
+    const dir = mkTmp()
+    writeFileSync(join(dir, "tsc.package.json"), manifestWith({ lib: "^1.0.0", "avr-core": "^1.0.0" }))
+    writeFileSync(join(dir, "tsc.package.lock"), lockWith({ "avr-core": platformEntry, lib: { version: "1.0.0", source: "registry" } }))
+    const r = await runCli(["update"], { cwd: dir })
+    expect(r.code).toBe(0)
+    const lock = JSON.parse(readFileSync(join(dir, "tsc.package.lock"), "utf8"))
+    expect(stableJson(lock.packages["avr-core"])).toBe(stableJson(platformEntry))
+    expect(lock.packages.lib.version).toBe("1.2.3")
+    expect(out(r)).toContain("avr-core")
+  })
+
+  test("bare update: git-запись нетронута (version 'git', source — URL) (#417)", async () => {
+    const dir = mkTmp()
+    writeFileSync(join(dir, "tsc.package.json"), manifestWith({ y: "git+https://github.com/x/y.git" }))
+    writeFileSync(join(dir, "tsc.package.lock"), lockWith({ y: gitEntry }))
+    const r = await runCli(["update"], { cwd: dir })
+    expect(r.code).toBe(0)
+    const lock = JSON.parse(readFileSync(join(dir, "tsc.package.lock"), "utf8"))
+    expect(stableJson(lock.packages.y)).toBe(stableJson(gitEntry))
+  })
+
+  test("update <platform-pkg>: exit 1 + подсказка platform update, lock нетронут (#417)", async () => {
+    const dir = mkTmp()
+    writeFileSync(join(dir, "tsc.package.json"), manifestWith({ "avr-core": "^1.0.0" }))
+    writeFileSync(join(dir, "tsc.package.lock"), lockWith({ "avr-core": platformEntry }))
+    const r = await runCli(["update", "avr-core"], { cwd: dir })
+    expect(r.code).toBe(1)
+    expect(out(r)).toContain("platform update")
+    const lock = JSON.parse(readFileSync(join(dir, "tsc.package.lock"), "utf8"))
+    expect(stableJson(lock.packages["avr-core"])).toBe(stableJson(platformEntry))
+  })
+
+  test("update <git-pkg>: exit 1 + подсказка reinstall, lock нетронут (#417)", async () => {
+    const dir = mkTmp()
+    writeFileSync(join(dir, "tsc.package.json"), manifestWith({ y: "git+https://github.com/x/y.git" }))
+    writeFileSync(join(dir, "tsc.package.lock"), lockWith({ y: gitEntry }))
+    const r = await runCli(["update", "y"], { cwd: dir })
+    expect(r.code).toBe(1)
+    expect(out(r)).toContain("reinstall")
+    const lock = JSON.parse(readFileSync(join(dir, "tsc.package.lock"), "utf8"))
+    expect(stableJson(lock.packages.y)).toBe(stableJson(gitEntry))
+  })
+
+  test("update <имя вне реестра без lock-записи>: exit 1, а не мусорная version (#417)", async () => {
+    const dir = mkTmp()
+    writeFileSync(join(dir, "tsc.package.json"), manifestWith({ ghost: "^0.1.0" }))
+    const r = await runCli(["update", "ghost"], { cwd: dir })
+    expect(r.code).toBe(1)
+    expect(out(r)).toContain("not found in the registry")
+  })
+
+  test("bare install (sync): platform-запись нетронута тем же предикатом (#417)", async () => {
+    const dir = mkTmp()
+    writeFileSync(join(dir, "tsc.package.json"), manifestWith({ lib: "1.0.0", "avr-core": "^1.0.0" }))
+    writeFileSync(join(dir, "tsc.package.lock"), lockWith({ "avr-core": platformEntry, lib: { version: "1.0.0", source: "registry" } }))
+    const r = await runCli(["install"], { cwd: dir })
+    expect(r.code).toBe(0)
+    const lock = JSON.parse(readFileSync(join(dir, "tsc.package.lock"), "utf8"))
+    expect(stableJson(lock.packages["avr-core"])).toBe(stableJson(platformEntry))
+    expect(lock.packages.lib.version).toBe("1.0.0")
+  })
+})
+
 // === command aliases b/t/l/s/p (#255) ===
 
 describe("13-build/cli — алиасы команд b/t/l/s/p (#255)", () => {
