@@ -16,6 +16,7 @@ static void Inner_free(Inner *self) {
 void probe(void) {
     Inner *x = tsc_arc_alloc(sizeof(Inner));
     *x = Inner_new(STR_LIT("hello"));
+    x->_refcount = 1;
     tsc_out_string(x->s);
     tsc_out_ch('\n');
     Inner_free(x); tsc_arc_release(x);

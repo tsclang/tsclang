@@ -1,5 +1,6 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { New, Argument, TypeAnn, Arrow, FuncExpr, Expression, Param, ClassDecl } from '@tsclang/ast';
+import { _isArcPtrType } from '../types/helpers.js';
 interface RtCtorMethod { name: string; }
 interface RtClassField { name?: string; modifiers?: string[]; init?: Expression; decorators?: { name: string }[]; typeAnn?: TypeAnn | null; _ctype?: string; }
 interface RtTypeParam { name: string; }
@@ -344,6 +345,38 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
           lines.push(`*${tmpName} = ${cname}_new(${argsC});`);
         } else {
           lines.push(`*${tmpName} = (${cname})${classInitLiteral(ctx, cls, lines, depth)};`);
+        }
+        return tmpName;
+      }
+      // #405: `new T(...)` under an Arc<T> expectation (an `Arc<T>[]`
+      // push/index-assign argument) — allocate the refcounted block and run
+      // the constructor inside it, mirroring _tryArcFieldAssign. The
+      // value-class stack form below has nowhere to put the refcount header
+      // and would emit a by-value `T_new(...)` into a `T *` slot. Fresh
+      // rc=1 from tsc_arc_alloc: the consumer owns the single ref (push
+      // move-in; call-site borrows retain separately).
+      if (_isArcPtrType(ctx, ctx._expectedType) === cname) {
+        if (ctx._allocatorName === 'static') {
+          throw ctx.errorCode('E301', node, { detail: `"Arc<T>" requires a heap allocator; "${ctx._allocatorName}" allocator does not support ARC` });
+        }
+        const hasArcCtor = cls.methods?.some((m) => m.name === 'constructor');
+        if (!hasArcCtor && (node.args?.length ?? 0) > 0) {
+          throw ctx.errorCode('E415', node, { detail: `TypeError: class '${name}' has no constructor: 'new ${name}<...>(...)' with arguments has nowhere to go — declare a constructor (Expected 0 arguments, but got ${node.args!.length})` });
+        }
+        ctx._lastSuppressConst = true;
+        const tmpName = `_tsc_arc_${ctx.tempCount++}`;
+        lines.push(`${cname} *${tmpName} = tsc_arc_alloc(sizeof(${cname}));`);
+        if (hasArcCtor) {
+          // Same single-evaluation contract as heap/arena/pool — reuse argsC.
+          // The {0}-based struct X_new returns wipes the block's _refcount=1
+          // — restore it: a shared handle needs an accurate count (release
+          // at rc=0 would free a block another owner still points at).
+          lines.push(`*${tmpName} = ${cname}_new(${argsC});`);
+          lines.push(`${tmpName}->_refcount = 1;`);
+        } else {
+          // Partial compound literal zeroes the unnamed prefix too.
+          lines.push(`*${tmpName} = (${cname})${classInitLiteral(ctx, cls, lines, depth)};`);
+          lines.push(`${tmpName}->_refcount = 1;`);
         }
         return tmpName;
       }

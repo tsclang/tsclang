@@ -170,6 +170,16 @@ export function _arrIdentToCType(ctx: CodeGenContext, ident: string) {
     // #397: _isHeapClassName also answers for classes not registered yet
     // (declared later in the source), keeping the round-trip order-safe.
     if (_isHeapClassName(ctx, base)) return `${base} *`;
+    // #405: Arc<T> elements keep the pointer form in their ident — cTypeToIdent
+    // renders `Node *` as `Node__` and nothing collapses it (unlike #361 @heap,
+    // which names arrays by the bare class). Upgrade the round-trip back to
+    // `Node *` so push/free/set_checked macros, the struct emitter and the
+    // #404 interceptor agree the element is a handle. _userClassPre keeps it
+    // order-safe for classes declared later in the source.
+    if (base.endsWith('__')) {
+        const cls = base.slice(0, -2);
+        if (ctx.classes.has(cls) || ctx._userClassPre?.has(cls)) return `${cls} *`;
+    }
     return base;
 }
 
@@ -206,6 +216,30 @@ export function _arcValueSlotInner(ctx: CodeGenContext, valType: string | null |
     // it is not an Arc value slot (pool-drop handles its cleanup)
     if (ctx.classes.get(m[1])?._isPool) return null;
     return ctx.classes.has(m[1]) ? m[1] : null;
+}
+
+  // #405: is this C type an Arc<T> handle form? Arc<T> resolves to a bare
+  // `T *` (@heap elements are owned allocations with their own #361 macro
+  // branches — arena shares the heap flag; pool refs are BSS slots without a
+  // refcount header; Ref/Mut emit const/Mut-qualified forms that never match).
+  // A bare `T *` alone also names nullable value-class fields (#359 pointer
+  // edges — plain tsc_malloc blocks, no refcount header), so the decider is
+  // the _arcClasses pre-scan mark: only a strong-Arc class carries the
+  // `int32_t _refcount` prefix and the retain/release contract (Weak-only
+  // classes stay out — no strong ref to move). Returns the pointee class
+  // name, or null. _userClassPre keeps the answer order-safe for classes
+  // declared later in the source (#397 pattern; its isHeap/isPool flags
+  // exclude those forms before registration).
+export function _isArcPtrType(ctx: CodeGenContext, t: string | null | undefined): string | null {
+    if (!t?.endsWith(' *')) return null;
+    const base = t.slice(0, -2);
+    if (!base || base.includes(' ')) return null;
+    if (!ctx._arcClasses?.get(base)?.arc) return null;
+    const reg = ctx.classes.get(base);
+    if (reg) return reg._userClass && !reg._isHeap && !reg._isPool ? base : null;
+    const pre = ctx._userClassPre?.get(base);
+    if (pre && !pre.isHeap && !pre.isPool) return base;
+    return null;
 }
 
   // Map suffixes runtime.h instantiates itself via TSC_MAP_DECL + get macros
@@ -351,6 +385,16 @@ export function _ensureArrayStruct(ctx: CodeGenContext, arrName: string, et: str
           ctx._ensureClassFree(base);
           ctx._ensureArrayFreeMacro(base, arrName, et);
           ctx._ensureArrayPushMacro(base, arrName, et);
+        } else if (_isArcPtrType(ctx, et)) {
+          // #405: Arc<T> elements are shared handles — the free macro drops
+          // each through X_free + tsc_arc_release (the array's own ref), push
+          // stores the handle (borrow args are retained at the call site).
+          // The ident keeps the pointer form (`Node__`), so cTypeToIdent is
+          // the canonical spelling here. Ensure the class helper exists first
+          // so the macro can route.
+          ctx._ensureClassFree(base);
+          ctx._ensureArrayFreeMacro(ctx.cTypeToIdent(et), arrName, et);
+          ctx._ensureArrayPushMacro(ctx.cTypeToIdent(et), arrName, et);
         }
       }
       if (et !== 'tsc_unknown' && et !== 'tsc_closure' && !ctx._isOptType(et) && ctx.classes.has(et)) {
@@ -448,6 +492,19 @@ export function _ensureArrayFreeMacro(ctx: CodeGenContext, elemIdent: string, ar
             const drop = efree ? `${efree}(_a_->data[_i_]); tsc_free(_a_->data[_i_])` : `tsc_free(_a_->data[_i_])`;
             ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) { if (_a_->data[_i_]) { ${drop}; } } if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
         }
+    } else if (_isArcPtrType(ctx, et)) {
+        // #405: Arc<T> elements are shared handles — the array's own ref dies
+        // through the pointee drop (X_free releases its owned resources) and
+        // then tsc_arc_release. NULL slots skip: tsc_arc_release dereferences
+        // the header. Same #388 mid-emission contract as @heap above (the
+        // element _free name is deterministic; the macro expands below every
+        // definition).
+        const base = et.slice(0, -2);
+        const baseCls = ctx.classes.get(base);
+        const efree = baseCls?._classFreeFn ?? (ctx._classFreeStack.includes(base) ? `${base}_free` : null);
+        if (efree) _fwdDeclFreeIfPending(ctx, base, efree);
+        const drop = `if (_a_->data[_i_]) { ${efree ? `${efree}(_a_->data[_i_]); ` : ''}tsc_arc_release(_a_->data[_i_]); }`;
+        ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) { ${drop}; } if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
     } else if (et.startsWith('Array_')) {
         // #394: an array-of-arrays owns every inner array — release each
         // through the inner element free helper before the outer store
@@ -591,6 +648,16 @@ export function _ensureArraySetCheckedMacro(ctx: CodeGenContext, elemIdent: stri
         const efree = baseCls?._classFreeFn ?? (ctx._classFreeStack.includes(base) ? `${base}_free` : null);
         if (efree) _fwdDeclFreeIfPending(ctx, base, efree);
         const drop = efree ? `${efree}(_a_->data[_i_]); tsc_free(_a_->data[_i_])` : `tsc_free(_a_->data[_i_])`;
+        releaseOld = `if (_a_->data[_i_]) { ${drop}; } `;
+    } else if (_isArcPtrType(ctx, et)) {
+        // #405: Arc<T> elements — the replaced handle's array-owned ref dies
+        // through X_free + tsc_arc_release, exactly the free macro's drop.
+        // NULL slots skip (tsc_arc_release dereferences the header).
+        const base = et.slice(0, -2);
+        const baseCls = ctx.classes.get(base);
+        const efree = baseCls?._classFreeFn ?? (ctx._classFreeStack.includes(base) ? `${base}_free` : null);
+        if (efree) _fwdDeclFreeIfPending(ctx, base, efree);
+        const drop = efree ? `${efree}(_a_->data[_i_]); tsc_arc_release(_a_->data[_i_])` : `tsc_arc_release(_a_->data[_i_])`;
         releaseOld = `if (_a_->data[_i_]) { ${drop}; } `;
     } else if (et.startsWith('Array_')) {
         // #394 nested owning arrays: release the replaced inner array whole

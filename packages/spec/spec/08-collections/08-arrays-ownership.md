@@ -1,6 +1,6 @@
 # 08 — Массивы: ownership и семантика присваивания
 
-> Spec status: verified · 2026-12-09 · #386, #394 Ф2
+> Spec status: verified · 2026-12-17 · #386, #394 Ф2, #405
 
 Массивы — **move semantics**, как классы. Присваивание передаёт ownership, оригинал обнуляется.
 
@@ -332,6 +332,69 @@ moved (`E002` при дальнейшем использовании), `let`-и�
 поэлементный `Node_clone(_ca_->data[_ci_])` (heap-форма: свежий `tsc_malloc`-блок на элемент,
 см. [04-clone.md](../04-ownership/04-clone.md)). Клон-массив владеет собственными аллокациями;
 гейт `implements Clone` действует как обычно (`E025`). Макрос — тоже по голому имени класса.
+
+### Массивы Arc-хэндлов: `Array<Arc<T>>` / `Arc<T>[]` (#405)
+
+`Arc<T>[]` хранит **указатели на arc-блоки** (`Node *`). Каноническая пара имён отличается
+от @heap (#361): @heap-массивы коллапсируют к голому имени класса (`Array_Node`), Arc-массивы
+сохраняют pointer-форму в иденте — `cTypeToIdent('Node *')` = `Node__`, поэтому
+`Array<Node__>` + C-тип элемента `Node *`:
+
+```typescript
+class Node { name: string; constructor(n: string) { this.name = n; } }
+let kids: Arc<Node>[] = [];
+kids.push(new Node("a"));
+let second: Arc<Node> = new Node("b");
+kids.push(second);                       // retain — second жив
+console.log(kids[0].name);               // ->  чтение
+```
+
+```c
+typedef struct { Node **data; size_t length; size_t capacity; } Array_Node__;
+Node *_tsc_arc_0 = tsc_arc_alloc(sizeof(Node));
+*_tsc_arc_0 = Node_new(STR_LIT("a")); _tsc_arc_0->_refcount = 1;
+tsc_array_push_Node__(&kids, _tsc_arc_0);                  // fresh new — move rc=1
+Node *second = tsc_arc_alloc(sizeof(Node));
+*second = Node_new(STR_LIT("b")); second->_refcount = 1;
+tsc_array_push_Node__(&kids, (second && tsc_arc_retain(second), second));  // borrow — retain
+tsc_out_string(kids.data[0]->name);                        // элементы — указатели
+tsc_array_free_Node__(&kids);                              // cleanup: каскад release
+```
+
+**Класс-элемент получает refcount-префикс.** `_arcClasses`-препроход помечает класс
+ARC'ом по любому TypeRef `Arc<T>`/`Weak<T>` в AST — в том числе вложенному в typeArgs
+аннотации поля/локали (`kids: Array<Arc<Node>>`) — класс эммитится с
+`int32_t _refcount; int32_t _weakcount;` первыми полями (позиция `refFirst`).
+
+**`_refcount = 1` после ctor-копии.** `tsc_arc_alloc` ставит `p[0] = 1`, но
+`*blk = X_new(...)` копирует `{0}`-инициализированный struct целиком — и затирает
+префикс. Восстановление `_refcount = 1;` эмитится сразу после каждой такой копии
+(все три сайта: локаль `let x: Arc<T> = new T(...)`, поле `o.f = new T(...)`,
+push-аргумент `arr.push(new T(...))`). Без него одиночный владелец освобождался
+«по счастью» (rc 0 → release → −1 → free), но любой шаринг ронял программу:
+retain поднимал счётчик от лжи, ранний release освобождал блок, второй владелец
+указывал в освобождённую память.
+
+**Push.** Свежий `new T(...)` — move: блок рождается rc=1 и уходит массиву без
+retain. Заёмный Ident-хэндл — NULL-safe retain-обёртка `(x && tsc_arc_retain(x), x)`
+(короткое замыкание на NULL; источник сохраняет свою ссылку). New-аргумент в push —
+E415 при ctor-аргументах у класса без конструктора, E301 на static-аллокаторе
+(ARC требует heap).
+
+**Запись `arr[i] = handle`.** Тот же перехватчик #404 —
+`tsc_array_set_checked_Node__`: releaseOld под NULL-гардом
+(`if (slot) { X_free(slot); tsc_arc_release(slot); }`), borrow-RHS получает retain,
+свежий — нет. `arr[arr.length] = handle` — push-идиома с тем же retain-контрактом.
+
+**Free-каскад.** `tsc_array_free_Node__` по каждому элементу:
+`if (data[i]) { Node_free(data[i]); tsc_arc_release(data[i]); }` — `X_free` роняет
+owned-ресурсы pointee (строки полей), release — сам блок; затем backing store
+(`capacity > 0`). Класс без ресурсов не имеет `X_free` — только release. Владелец-класс
+(`Box { kids: Arc<Node>[] }`) освобождает поле тем же макросом из `Box_free`.
+
+**Чтение** `arr[i].field` → `arr.data[i]->field` (элемент — указатель); `arr[i].m()`
+(метод на элементе) — известная лакуна method-dispatch для не-Ident-рекиверов,
+одинаковая с @heap (#361), вне рамок #405.
 
 ### Поведение внутри функций
 

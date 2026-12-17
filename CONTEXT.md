@@ -1897,3 +1897,74 @@ ownership-контракт RHS, роутинг releaseOld, cleanup-якорь, �
 Follow-up: #405 (Array<Arc<T>> — чтение элемента даёт dot-on-pointer invalid
 C, push-arg new-expr без tsc_arc_alloc), #406 (W-диагностика третьей лакуны).
 
+
+## §70. #405 — `Array<Arc<T>>`: Arc-ветки массивной механики + `_refcount=1` restore после ctor-копии (2026-12-17)
+
+Проблема: element-path массивов не знал про Arc-хэндлы. (1) ensure-механика
+макросов не имела Arc-ветки → undefined `tsc_array_push_Node__`/
+`tsc_array_free_Node__`; (2) new-expr в push-аргах эмитился by-value
+`Node_new(...)` без `tsc_arc_alloc`; (3) чтение `kids[0].name` — dot-on-pointer
+invalid C.
+
+Механика:
+- **Идент-форма — ключ к распознаванию.** @heap-массивы коллапсируют к голому
+  имени класса (`Array_Node`, #361 `_arrayElemIdent`), Arc-массивы сохраняют
+  pointer-форму идента: `cTypeToIdent('Node *')` = `Node__` → `Array_Node__`.
+  Раундтрип назад: `_arrIdentToCType` (helpers) + Index-case инфера (infer.ts) —
+  `Node__` → `Node *` через класс-реестр + `_userClassPre` (order-safe, #397).
+- **`_isArcPtrType(ctx, t)`** (helpers): bare `X *` → pointee-имя, НО решает не
+  форма указателя, а маркер `ctx._arcClasses.get(base)?.arc` — bare `X *`
+  также именует nullable value-class поля #359 (tsc_malloc-блоки без
+  refcount-заголовка; первая версия гейтилась только «value class не heap/
+  pool» и переключила nullable-присваивания на tsc_arc_alloc — поймано
+  регрессом 07 nullable-field-*, 4 c-compare). Плюс отсечки: @heap/arena
+  (свои #361-ветки), pool (BSS-слоты), Weak-only (нет сильной ссылки).
+- **Arc-ветки в ensure-механике**: `_ensureArrayStruct` (free+push макросы для
+  `Node__`), `_ensureArrayFreeMacro` drop = `if (slot) { X_free(slot);
+  tsc_arc_release(slot); }` (NULL-гард: release-макрос разыменовывает),
+  `_ensureArraySetCheckedMacro` releaseOld тот же (#404-путь).
+- **new-expr arc-ветка** (new-expr.ts): срабатывает при
+  `_isArcPtrType(ctx, ctx._expectedType) === cname` — поэтому push-путь
+  (method-dispatch) и append-идиома (array-index-assign) ставят
+  `_expectedType = etC` ДО `argsToC`/`exprToC` (single-evaluation контракт).
+  Эмиссия: `_tsc_arc_N = tsc_arc_alloc(...)` + ctor `X_new(argsC)` или
+  `(X){...}` literal + `_refcount = 1`. E301 на static-аллокаторе, E415 при
+  ctor-аргах у класса без конструктора.
+- **Push-контракт**: fresh `new T(...)` — move rc=1 (без retain); заёмный
+  Ident — NULL-safe обёртка `(x && tsc_arc_retain(x), x)` (короткое
+  замыкание; гейт `_isArcPtrType(etC) && pushSym?.isArc` — НЕ `_pushArcElem`,
+  тот только для New-аргов). set_checked/append: borrow-RHS retain, fresh нет.
+- **КРАШ-ФИКС `_refcount = 1` restore**: `X_new` возвращает `{0}`-struct —
+  `*blk = X_new(...)` затирает префикс, поставленный `tsc_arc_alloc` (p[0]=1).
+  Три сайта копирования: vardecl (`let x: Arc<T> = new T(...)`), arc-helpers
+  (`_tryArcFieldAssign` ctor-ветка), new-expr (push-темп). Без restore
+  одиночный владелец умирал «по счастью» (rc 0 → release −1 → free, баланс
+  live_arcs сходится), шаринг — UAF: retain от лжи, ранний release освобождает
+  блок, второй владелец смотрит в freed. Зелёные до сих пор arc-тесты не
+  ловили, потому что качали только rc=1→release. `_weakcount` восстанавливать
+  не нужно — {0}-копия уже нулевая.
+- **`_arcClasses` pre-scan**: TypeRef-ветка расширена с Weak-only до Arc+Weak —
+  ловит `Arc<T>` в typeArgs аннотаций (`kids: Array<Arc<Node>>`) → класс-элемент
+  получает refcount-префикс даже без явного `new Arc<T>()`. `_userClassPre`
+  info дополнен isPool (pool-класс, объявленный позже, не примется за arc).
+
+Тесты (+5, 08:291→296, всего по прогонам 2784, все 16 секций + book зелёные):
+arc-elem-push-read [R] (push fresh/borrow + `->`-чтение + live_arcs/strings
+зонды), arc-elem-index-assign [R] (set_checked replace + retain borrow),
+arc-elem-field-array [R] (Box_free-каскад `Arc<Node>[]`-поля), arc-elem-oob-write
+[F] (E405 panic-путь), err-arc-elem-push-static [E E301]. Переснапшоты
+(легитимный сдвиг `_refcount = 1;`): 04 arc-new-ctor-args, field-arc-ctor,
+field-arc-heap-class, field-arc-nullable-assign.
+
+Лакуна (отдельный issue, НЕ #405): method call на receiver `arr[i]` / `obj.f[i]`
+(`kids[0].describe()`) — class-method dispatch требует Ident-класс из
+`classSym`; эмитит `kids.data[0].describe()` invalid C. Одинаково сломано для
+@heap с #361 и для Arc (method-dispatch.ts ~1064, комментарий ~1107).
+
+Спека: 08-arrays-ownership.md — раздел «Массивы Arc-хэндлов: `Array<Arc<T>>` /
+`Arc<T>[]` (#405)» (идент-пара vs @heap, refcount-префикс класса, `_refcount=1`
+инвариант, push/set/free контракты, -> чтение, лакуна методов).
+
+Follow-up из §69: #407 (concat fresh-RHS течёт), #408 (push двойное
+вычисление), #406 (W-диагностика третьей лакуны) + новый issue про
+method-on-element receiver.

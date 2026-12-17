@@ -373,6 +373,14 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
           // #397: _isHeapClassName answers for classes declared later too
           // (pre-scan), keeping indexing order-safe inside early methods.
           if (_isHeapClassName(ctx, etIdent)) return `${etIdent} *`;
+          // #405: Arc<T> elements keep the pointer form in their ident
+          // (`Node__`) — indexing hands back the handle `Node *`, so member
+          // access emits `arr.data[i]->field` and method/string routing sees
+          // the real class. Same pre-scan fallback for order safety.
+          if (etIdent.endsWith('__')) {
+            const cls = etIdent.slice(0, -2);
+            if (ctx.classes.has(cls) || ctx._userClassPre?.has(cls)) return `${cls} *`;
+          }
           return etIdent;
         }
         // T * → T  (pointer element type)

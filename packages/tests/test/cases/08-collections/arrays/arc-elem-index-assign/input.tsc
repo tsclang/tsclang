@@ -1,0 +1,20 @@
+// [R] #405: запись arr[i]=v на Arc-элементах через tsc_array_set_checked —
+// fill-forward растит length, replace освобождает старый хэндл
+// (X_free + tsc_arc_release), заёмный RHS retains; пробы баланса.
+class Node {
+    name: string;
+    constructor(n: string) { this.name = n; }
+}
+function probe(): void {
+    let arr = new Array<Arc<Node>>(4);
+    arr[0] = new Node("a");
+    arr[1] = new Node("b");
+    let extra: Arc<Node> = new Node("c");
+    arr[0] = extra;
+    console.log(arr.length);
+    console.log(arr[0].name);
+    console.log(extra.name);
+}
+native "(void)printf(\"before_arcs=%u before_strs=%u\n\", (unsigned)tsc_debug_live_arcs(), (unsigned)tsc_debug_live_strings());";
+probe();
+native "(void)printf(\"after_arcs=%u after_strs=%u\n\", (unsigned)tsc_debug_live_arcs(), (unsigned)tsc_debug_live_strings());";

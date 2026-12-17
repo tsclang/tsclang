@@ -18,6 +18,7 @@ static Owner Owner_new(void) {
     Owner self = {0};
     { Inner *_tsc_arc_0 = tsc_arc_alloc(sizeof(Inner));
       *_tsc_arc_0 = Inner_new(STR_LIT("hello"));
+      _tsc_arc_0->_refcount = 1;
       if (self.inner != NULL) { Inner_free(self.inner); tsc_arc_release(self.inner); };
       self.inner = _tsc_arc_0; }
     return self;

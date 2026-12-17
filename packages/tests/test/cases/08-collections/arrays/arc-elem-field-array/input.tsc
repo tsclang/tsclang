@@ -1,0 +1,23 @@
+// [R] #405: массив-поле Arc<Node>[] — push на поле (Member-база),
+// индексная запись в поле, чтение поля элемента; X_free каскад
+// освобождает Arc-элементы; пробы баланса.
+class Node {
+    name: string;
+    constructor(n: string) { this.name = n; }
+}
+class Box {
+    kids: Arc<Node>[];
+    constructor() { this.kids = []; }
+}
+function probe(): void {
+    let b = new Box();
+    b.kids.push(new Node("a"));
+    b.kids.push(new Node("b"));
+    b.kids[0] = new Node("c");
+    console.log(b.kids.length);
+    console.log(b.kids[0].name);
+    console.log(b.kids[1].name);
+}
+native "(void)printf(\"before_arcs=%u before_strs=%u\n\", (unsigned)tsc_debug_live_arcs(), (unsigned)tsc_debug_live_strings());";
+probe();
+native "(void)printf(\"after_arcs=%u after_strs=%u\n\", (unsigned)tsc_debug_live_arcs(), (unsigned)tsc_debug_live_strings());";

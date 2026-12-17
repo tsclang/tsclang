@@ -1,6 +1,7 @@
 import type { Assign, Expression } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import { resolveDecimalBase } from '../types/decimal.js';
+import { _isArcPtrType } from '../types/helpers.js';
 
 // #404: element write `arr[i] = v` into an owning Array_ — this interceptor
 // owns the whole statement for every element type. Before it, the write fell
@@ -50,8 +51,10 @@ export function _tryArrayIndexAssign(
     && _sameExpr(idx.object as Expression, base);
   ctx._ensureArrayStruct(arrName, et);
   // User-class elements have no runtime.h free/push macros — both are
-  // generated (the method path ensures free only for decimal/closure)
-  if (ctx.classes.get(elemIdent) || elemIdent.startsWith('Array_')) {
+  // generated (the method path ensures free only for decimal/closure).
+  // #405: Arc elements — the pointer-form ident (`Node__`) is absent from
+  // ctx.classes, the arc pointer form gates instead.
+  if (ctx.classes.get(elemIdent) || elemIdent.startsWith('Array_') || _isArcPtrType(ctx, et)) {
     ctx._ensureArrayFreeMacro(elemIdent, arrName, et);
   }
   _registerElemWriteCleanup(ctx, arrSym, base, elemIdent);
@@ -64,9 +67,18 @@ export function _tryArrayIndexAssign(
     if (et === 'String' && ctx._isHeapStringInit(node.right)) {
       ctx._warnTransientStringStore(node.right, base.kind === 'Ident' ? base.name : 'array');
     }
-    const pushVal = ctx.exprToC(node.right!, lines, depth);
     const pushSym = node.right?.kind === 'Ident' ? ctx.lookup(node.right.name) : null;
-    lines.push(`${I}tsc_array_push_${elemIdent}(&${arrL}, ${ctx._derefStrPtr(pushSym, pushVal)});`);
+    // #405: arc elements — the New RHS needs the handle expectation for the
+    // arc-alloc block; an Ident borrow shares (the array retains its own
+    // ref, NULL-safe short-circuit), a fresh RHS moves its single ref in.
+    const _arcAppend405 = _isArcPtrType(ctx, et);
+    const _prevET_append = ctx._expectedType;
+    if (_arcAppend405) ctx._expectedType = et;
+    const pushArgC = ctx.exprToC(node.right!, lines, depth);
+    if (_arcAppend405) ctx._expectedType = _prevET_append;
+    const pushWrapped = _arcAppend405 && pushSym?.isArc
+      ? `(${pushArgC} && tsc_arc_retain(${pushArgC}), ${pushArgC})` : pushArgC;
+    lines.push(`${I}tsc_array_push_${elemIdent}(&${arrL}, ${ctx._derefStrPtr(pushSym, pushWrapped)});`);
     return true;
   }
 
@@ -105,6 +117,12 @@ export function _tryArrayIndexAssign(
   } else if (ctx.classes.has(et)) {
     const retains = ctx._classRetainCalls(et, '_tsc_tmp');
     if (retains.length > 0 && ctx._rhsIsBorrow(node.right!)) retainC = retains.join(' ') + ' ';
+  } else if (_isArcPtrType(ctx, et)) {
+    // #405: a borrowed Arc handle RHS shares the ref — the array retains its
+    // own (NULL-safe: tsc_arc_retain dereferences the header). A fresh RHS
+    // (the New temp from the arc-alloc block, a call result) already owns
+    // its single ref — retaining it would leak.
+    if (ctx._rhsIsBorrow(node.right!)) retainC = 'if (_tsc_tmp) tsc_arc_retain(_tsc_tmp); ';
   }
   lines.push(`${I}{ ${et} _tsc_tmp = ${r}; ${retainC}tsc_array_set_checked_${elemIdent}(&${arrL}, ${idxC}, _tsc_tmp); }`);
   return true;

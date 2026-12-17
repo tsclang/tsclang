@@ -62,13 +62,17 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
         };
         _checkTypeAnn(nd.typeAnn as TypeAnn | null | undefined);
       }
-      // Also scan TypeRef fields for Weak<T>
-      if (nd.kind === 'TypeRef' && nd.name === 'Weak') {
+      // Also scan bare TypeRef positions for Arc<T>/Weak<T> — nested inside
+      // other generics' typeArgs (#405: `Arc<T>[]` spells the annotation as
+      // Array<Arc<T>>, the VarDecl/Field check above sees only the top-level
+      // Array). A class named as Arc/Weak anywhere needs the refcount prefix.
+      if (nd.kind === 'TypeRef' && (nd.name === 'Arc' || nd.name === 'Weak')) {
         const tArg = (nd.typeArgs as Record<string, unknown>[] | undefined)?.[0];
         if (tArg?.kind === 'TypeRef') {
           const tName = tArg.name as string;
           const info = ctx._arcClasses.get(tName) ?? {};
-          info.weak = true; if (!info.hasOwnProperty('refFirst')) info.refFirst = true;
+          if (nd.name === 'Arc') info.arc = true; else info.weak = true;
+          if (!info.hasOwnProperty('refFirst')) info.refFirst = true;
           ctx._arcClasses.set(tName, info);
         }
       }
@@ -754,7 +758,13 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
         // declared LATER in the source (mutual recursion) before Phase A
         // registers them. Keyed by source name and cname alike.
         if (!(n.typeParams as unknown[])?.length) {
-          const info = { cname: prefix + n.name, isHeap: ctx._isPtrAlloc(n.decorators) };
+          // #405: isPool rides along so pointer-form lookups (_isArcPtrType)
+          // can exclude pool classes BEFORE Phase A registers them — a pool
+          // ref is `X *` too but has no refcount header to retain/release.
+          // @alloc(pool) desugars the same way as in class.ts.
+          const isPool = !!(n.decorators as { name: string; args?: unknown[] }[] | undefined)?.some(
+            (d) => d.name === 'pool' || (d.name === 'alloc' && ctx._allocStrategy(d as never) === 'pool'));
+          const info = { cname: prefix + n.name, isHeap: ctx._isPtrAlloc(n.decorators), isPool };
           ctx._userClassPre.set(n.name, info);
           ctx._userClassPre.set(prefix + n.name, info);
         }

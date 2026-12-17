@@ -1,0 +1,22 @@
+// [R] #405: Arc<T>[] — push свежего new-выражения (arc_alloc блок),
+// push заёмного хэндла (retain), чтение arr[i].field через ->
+// (метод на элементе массива — отдельная лакуна и для @heap, не #405);
+// пробы Arc/String-баланса вокруг probe().
+class Node {
+    name: string;
+    constructor(n: string) { this.name = n; }
+}
+function probe(): void {
+    let solo: Arc<Node> = new Node("ctrl");
+    let kids: Arc<Node>[] = [];
+    kids.push(new Node("a"));
+    let second: Arc<Node> = new Node("b");
+    kids.push(second);
+    console.log(kids[0].name);
+    console.log(kids[1].name);
+    console.log(second.name);
+    console.log(kids.length);
+}
+native "(void)printf(\"before_arcs=%u before_strs=%u\n\", (unsigned)tsc_debug_live_arcs(), (unsigned)tsc_debug_live_strings());";
+probe();
+native "(void)printf(\"after_arcs=%u after_strs=%u\n\", (unsigned)tsc_debug_live_arcs(), (unsigned)tsc_debug_live_strings());";

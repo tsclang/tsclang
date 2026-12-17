@@ -1,0 +1,11 @@
+// [F] #405: индексная запись за capacity на Arc-элементах — checked set
+// (паника E405 для write) с release старого хэндла в макросе.
+class Node {
+    name: string;
+    constructor(n: string) { this.name = n; }
+}
+function main(): void {
+    let kids: Arc<Node>[] = [];
+    kids.push(new Node("a"));
+    kids[9] = new Node("b");
+}

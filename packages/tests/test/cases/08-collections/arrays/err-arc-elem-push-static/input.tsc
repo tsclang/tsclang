@@ -1,0 +1,7 @@
+// [E] #405: push new-выражения в Arc<T>[] под static-аллокатором — ARC
+// требует heap (E301), зеркально локальному/полевому Arc<T>.
+class Node { value: i32; constructor(v: i32) { this.value = v; } }
+function main(): void {
+    let kids: Arc<Node>[] = [];
+    kids.push(new Node(1));
+}

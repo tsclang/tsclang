@@ -860,6 +860,9 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
             if (directNew && hasCtor) {
               const argsC = (init.args ?? []).map((a: Argument) => ctx.exprToC(a.expr ?? a, lines, depth)).join(', ');
               p(`*${name} = ${innerType}_new(${argsC});`);
+              // #405: X_new's {0}-based return wipes the block's _refcount=1 —
+              // restore it, or a shared handle frees early (rc must be exact).
+              p(`${name}->_refcount = 1;`);
             } else {
               emitArcFieldInits(name, innerType);
             }

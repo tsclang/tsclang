@@ -123,6 +123,9 @@ export function _tryArcFieldAssign(
     if (rhs.name === innerType && hasCtor) {
       const argsC = (rhs.args ?? []).map((a: Argument) => ctx.exprToC(a.expr ?? a, lines, depth)).join(', ');
       p(`  *${blk} = ${innerType}_new(${argsC});`);
+      // #405: X_new's {0}-based return wipes the block's _refcount=1 —
+      // restore it, or a shared handle frees early (rc must be exact).
+      p(`  ${blk}->_refcount = 1;`);
     } else {
       _emitArcFieldInits(ctx, (s) => p(`  ${s.replace(/^\s*/, '')}`), blk, innerType, lines, depth);
     }

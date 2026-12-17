@@ -701,7 +701,7 @@ class Context {
   /** #359 item 1: name-level pre-registration of user classes (source AND
    * cname keys), collected before Phase A — nullable field types (X | null →
    * X*) must see classes declared later in the source (mutual recursion). */
-  _userClassPre!: Map<string, { cname: string; isHeap: boolean }>;
+  _userClassPre!: Map<string, { cname: string; isHeap: boolean; isPool?: boolean }>;
   // Lazy function emission (#295 v2a): top-level functions not yet processed,
   // keyed by name. A forward call pulls the declaration on demand so its C
   // definition lands before the caller's (which is addTop'ed after its body).

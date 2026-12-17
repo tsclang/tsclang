@@ -29,6 +29,7 @@ void probe(void) {
     Owner o = Owner_new();
     { Inner *_tsc_arc_0 = tsc_arc_alloc(sizeof(Inner));
       *_tsc_arc_0 = Inner_new(STR_LIT("hello"));
+      _tsc_arc_0->_refcount = 1;
       if (o.inner != NULL) { Inner_free(o.inner); tsc_arc_release(o.inner); };
       o.inner = _tsc_arc_0; }
     Inner *got = o.inner;

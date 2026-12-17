@@ -6,6 +6,7 @@ import { resolveDecimalBase, decimalScale } from '../types/decimal.js';
 import { escapeCString } from '../expr/literals.js';
 import { _moveZeroableC } from '../stmt/vardecl.js';
 import { _ensureStaticMapFn } from './embedded-collections.js';
+import { _isArcPtrType } from '../types/helpers.js';
 
 // #385: the receiver of a move method is an owned value passed by value —
 // mark it moved (E002 on reuse) and zero the C slot so the caller's own
@@ -185,7 +186,20 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
     // args; those receivers are arrays/promises, so _mpt is null there).
     const _mpt = _methodParamTypes(ctx, baseObject, sym, prop);
     const _mptForC = _mpt && argsForC !== args ? _mpt.slice(args.length - argsForC.length) : _mpt;
+    // #405: an Arc<T>[] push takes a `T *` handle — a New argument must run
+    // through the arc-alloc block (newToC reads _expectedType), and argsToC
+    // is the single-evaluation site for arguments (its temps land in lines
+    // exactly once), so the element expectation must be visible BEFORE it —
+    // the push case below sets it too late for the argument itself.
+    let _pushArcElem: string | null = null;
+    if (isArrayObj && prop === 'push' && argsForC.length === 1 && !argsForC[0].spread
+        && argsForC[0].expr.kind === 'New') {
+      _pushArcElem = _isArcPtrType(ctx, etC);
+    }
+    const _prevET_pushpre = ctx._expectedType;
+    if (_pushArcElem) ctx._expectedType = etC;
     const argsC = ctx.argsToC(argsForC, lines, depth, _mptForC);
+    if (_pushArcElem) ctx._expectedType = _prevET_pushpre;
     if (isArrayObj) {
       switch (prop) {
         case 'push': {
@@ -218,7 +232,9 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           // A field push on `Box { kids: Node[] }` declared before Node
           // reached no macro site: the call referenced an undefined macro.
           // Ensure both macros at the push site for class elements too.
-          if (_pushDecBase || ctx.classes.has(et)) {
+          // #405: Arc elements — et is the pointer-form ident (`Node__`),
+          // absent from ctx.classes, so the arc pointer form gates instead.
+          if (_pushDecBase || ctx.classes.has(et) || _isArcPtrType(ctx, etC)) {
             ctx._ensureArrayFreeMacro(et, _pushArrName, etC);
             ctx._ensureArrayPushMacro(et, _pushArrName, etC);
           }
@@ -296,6 +312,16 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
             // would otherwise leave the stored copy dangling.
             if (et === 'tsc_closure' && _pushArgSym?.ctype === 'tsc_closure') {
               elemC = `(tsc_env_retain(${elemC}.env), ${elemC})`;
+            }
+            // #405: pushing an Arc handle SHARES it — the array retains its
+            // own ref (short-circuit guard: tsc_arc_retain dereferences, a
+            // nullable handle must skip), the source keeps living, unlike
+            // the value-class move above. A fresh RHS (New temp / call
+            // result) already owns its single ref — no wrap, or it leaks.
+            // Gated on the element form directly: _pushArcElem above is only
+            // set for New arguments (the pre-argsToC expectation hint).
+            if (_isArcPtrType(ctx, etC) && _pushArgSym?.isArc) {
+              elemC = `(${elemC} && tsc_arc_retain(${elemC}), ${elemC})`;
             }
           }
           return `tsc_array_push_${et}(&${objC}, ${elemC})`;
