@@ -5,6 +5,7 @@ import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
 import { basename, extname, dirname, join, resolve } from 'path';
 import { PACKAGE_FILE, PACKAGES_DIR } from '@tsclang/shared';
 import { createHash } from 'crypto';
+import { createRequire } from 'module';
 import { homedir } from 'os';
 import { lex } from './lexer.js';
 import { parse } from './parser.js';
@@ -15,6 +16,19 @@ import type { SymbolInfo } from '@tsclang/ast';
 import { optimize } from './optimizer.js';
 
 const CACHE_DIR = process.env.TSCLANG_CACHE_DIR || join(homedir(), '.tsclang', 'cache');
+
+// The cache is global (~/.tsclang/cache), shared across tsclang upgrades.
+// The compiler version pins every key: entries written by an older version
+// must not be reused after an update — the key changes, the entry is simply
+// never hit again (#249). Resolved from package.json so src (tsx) and dist
+// agree on the same version.
+export const COMPILER_VERSION: string = (() => {
+  try {
+    return createRequire(import.meta.url)('../../package.json').version as string;
+  } catch {
+    return '0.0.0-unknown';
+  }
+})();
 
 // ---------------------------------------------------------------------------
 // Type definitions
@@ -62,9 +76,9 @@ export interface CompileResult {
 // Incremental compilation cache
 // ---------------------------------------------------------------------------
 
-export function _cacheKey(src: string, modulePrefix: string, depKeys: [string, string][]): string {
+export function _cacheKey(src: string, modulePrefix: string, depKeys: [string, string][], version: string = COMPILER_VERSION): string {
   const depStr = depKeys.map(([p, k]: [string, string]) => `${p}:${k}`).sort().join('\n');
-  return createHash('sha256').update(`${src}\n${modulePrefix}\n${depStr}`).digest('hex').slice(0, 24);
+  return createHash('sha256').update(`${version}\n${src}\n${modulePrefix}\n${depStr}`).digest('hex').slice(0, 24);
 }
 
 export function _cacheGet(key: string): CachedModule | null {
