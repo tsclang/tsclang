@@ -1,0 +1,9 @@
+// [E] #412: pushing the same class-typed Ident twice — the second argument
+// is a use of the value the first argument already moved.
+class P { x: i32; constructor(v: i32) { this.x = v; } }
+function probe(): void {
+    let a: P[] = [];
+    let p = new P(1);
+    a.push(p, p);
+}
+probe();

@@ -1,0 +1,14 @@
+// [R] #412: multi-arg push moves EVERY class-typed Ident argument — each
+// source is marked moved and zeroed after the statement, each element is
+// readable through the array.
+class P { x: i32; constructor(v: i32) { this.x = v; } }
+function probe(): void {
+    let a: P[] = [];
+    let p = new P(1);
+    let q = new P(2);
+    a.push(p, q);
+    console.log(a.length);
+    console.log(a[0].x);
+    console.log(a[1].x);
+}
+probe();

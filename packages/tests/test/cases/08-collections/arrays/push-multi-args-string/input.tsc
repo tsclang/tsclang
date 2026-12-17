@@ -1,0 +1,19 @@
+// [R] #412: multi-arg push on string elements — every argument gets the
+// single-arg contract: a borrowed lvalue is cloned (#411), a fresh
+// heap-string temp hands its single ref to the array (#408 move mode),
+// a literal is rodata. The source stays readable after the push and the
+// live-string balance returns to zero.
+function mk(s: string): string { return s + "!"; }
+function probe(): void {
+    let s = "ab";
+    let a: string[] = [];
+    a.push(s, mk("c"), "lit");
+    console.log(a.length);
+    console.log(a[0]);
+    console.log(a[1]);
+    console.log(a[2]);
+    console.log(s);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+probe();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

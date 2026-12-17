@@ -197,14 +197,16 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
     // expectation visible (the hint the re-emit path used to apply) and in
     // move mode: the stored element is released by the array's free macro,
     // so a fresh heap-string temp must not also get a post-stmt release.
-    let _pushArcElem: string | null = null;
     const _pushSingleArg = isArrayObj && prop === 'push' && argsForC.length === 1 && !argsForC[0].spread;
-    if (_pushSingleArg && argsForC[0].expr.kind === 'New') {
-      _pushArcElem = _isArcPtrType(ctx, etC);
-    }
+    // #412: a multi-argument push (no spread) evaluates its arguments in the
+    // push case itself — one argsToC call per item, in move mode. The shared
+    // call below would evaluate them once and throw the result away (dead
+    // temps, side effects the emitted chain never uses), so it runs with an
+    // empty list for that shape.
+    const _pushMultiArg = isArrayObj && prop === 'push' && argsForC.length > 1 && argsForC.every(a => !a.spread);
     const _prevET_pushpre = ctx._expectedType;
     if (_pushSingleArg) ctx._expectedType = resolveDecimalBase(ctx, etC) ?? etC;
-    const argsC = ctx.argsToC(argsForC, lines, depth, _mptForC, { moveResult: _pushSingleArg });
+    const argsC = ctx.argsToC(_pushMultiArg ? [] : argsForC, lines, depth, _mptForC, { moveResult: _pushSingleArg });
     if (_pushSingleArg) ctx._expectedType = _prevET_pushpre;
     if (isArrayObj) {
       switch (prop) {
@@ -214,28 +216,44 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           const _prevET_push = ctx._expectedType;
           const _pushDecBase = resolveDecimalBase(ctx, etC);
           ctx._expectedType = _pushDecBase ?? etC;
-          // #361: a New argument has already emitted its temp declaration into
-          // `lines` via argsToC above — re-evaluating the expression would
-          // emit a second declaration and reference an undeclared temp
-          // (`_heap_0` declared, `_heap_1` used). argsToC joins the parts into
-          // one string, so this reuse is only safe for a single argument.
-          // #408: the same applies to every single-argument push — the
-          // re-emit ran the expression a second time (side effects twice,
-          // mk() called twice; refcounts happened to balance because the
-          // re-emit's fresh result owns the stored ref while the argsToC
-          // temp is released, so leak probes stayed silent). The element
-          // expectation was applied pre-argsToC (see _pushSingleArg above).
-          let elemC = '0';
-          if (args[0] && argsForC.length === 1 && !args[0].spread) {
-            elemC = argsC;
-          } else if (args[0]) {
-            ctx._expectedType = _pushDecBase ?? etC;
-            elemC = ctx.exprToC(args[0].expr, [], depth);
+          // #361/#408: an argument evaluated by argsToC has already emitted
+          // its temp declaration into `lines` — re-evaluating the expression
+          // would emit a second declaration and reference an undeclared temp
+          // (`_heap_0` declared, `_heap_1` used), and pre-#408 the re-emit
+          // also ran side effects twice (mk() called twice). So the
+          // evaluated form is REUSED: a single-argument push takes the
+          // shared argsToC result; a multi-argument push (#412) evaluates
+          // each item itself, one argsToC call per argument in move mode
+          // (the stored element is released by the array's free macro, so a
+          // fresh heap-string temp must not also get a post-stmt release).
+          // #412: JS push(...items) stores every argument; the macro is a
+          // statement (do/while, no value), so N>1 items become a statement
+          // chain — pushes 1..N-1 go into `lines` and the last is the
+          // returned expression. Each argument is evaluated exactly once,
+          // right before its own push (so a later argument observes the
+          // pushes before it — JS evaluates all items first, but freezing
+          // every argument into a temp would tax the common case).
+          const _pushClean = argsForC.length > 0 && argsForC.every(a => !a.spread);
+          const _pushItems: number[] = _pushClean
+            ? argsForC.map((_a, i) => i)
+            : (args[0] ? [0] : []); // spread shape keeps the pre-#412 first-arg-only form
+          const _pushElems: string[] = [];
+          for (const _pi of _pushItems) {
+            if (_pushClean && argsForC.length === 1) {
+              _pushElems.push(argsC);
+            } else if (_pushClean) {
+              _pushElems.push(ctx.argsToC([argsForC[_pi]], lines, depth,
+                _mptForC ? _mptForC.slice(_pi, _pi + 1) : null, { moveResult: true }));
+            } else {
+              _pushElems.push(ctx.exprToC(argsForC[_pi].expr, [], depth));
+            }
           }
           ctx._expectedType = _prevET_push;
           // #352 (W017): array elements are long-lived storage
-          if (args[0] && (et === 'string' || etC === 'String') && ctx._isHeapStringInit(args[0].expr)) {
-            ctx._warnTransientStringStore(args[0].expr, baseObject.kind === 'Ident' ? baseObject.name : 'array');
+          for (const _pi of _pushItems) {
+            if ((et === 'string' || etC === 'String') && ctx._isHeapStringInit(argsForC[_pi].expr)) {
+              ctx._warnTransientStringStore(argsForC[_pi].expr, baseObject.kind === 'Ident' ? baseObject.name : 'array');
+            }
           }
           const _pushArrName = `Array_${et}`;
           // #388 bug 1: class-element macros used to be ensured only by
@@ -249,51 +267,6 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           if (_pushDecBase || ctx.classes.has(et) || _isArcPtrType(ctx, etC)) {
             ctx._ensureArrayFreeMacro(et, _pushArrName, etC);
             ctx._ensureArrayPushMacro(et, _pushArrName, etC);
-          }
-          if (et === 'tsc_unknown' && args[0]) {
-            const _argType = ctx.inferType(args[0].expr);
-            if (_argType !== 'tsc_unknown') {
-              ctx._ensureUnknownStruct();
-              const _packer = ctx._unknownPackerFor(_argType);
-              elemC = `${_packer}(${elemC})`;
-            }
-          }
-          if (ctx._isOptType(etC) && args[0]) {
-            elemC = ctx._wrapOptValue(elemC, args[0].expr, etC);
-          }
-          if (args[0] && args[0].expr.kind === 'Ident') {
-            const _pushCls = ctx.classes.get(et);
-            const _pushIsArr = et.startsWith('Array_');
-            if ((_pushCls?.fields || _pushIsArr)) {
-              const _pushSym = ctx.lookup(args[0].expr.name);
-              if (_pushSym) {
-                if (_pushSym.varKind === 'const' && _pushCls && !_pushIsArr) {
-                  // #355 item 10: push moves the value — a const source is a
-                  // borrow, mirroring plain call-argument moves (E003, or
-                  // W008 under strict when the source is zeroable).
-                  if (ctx._strictRules?.size && _moveZeroableC(ctx, _pushSym.ctype ?? ''))
-                    ctx.warnCode('W008', args[0].expr, { name: args[0].expr.name });
-                  else
-                    throw ctx.errorCode('E003', args[0].expr);
-                }
-                if (_pushSym._moved)
-                  throw ctx.errorCode('E002', args[0].expr, { name: args[0].expr.name });
-                _pushSym._moved = true;
-                _pushSym._movedLine = args[0].expr.line;
-                _pushSym._movedSourceNode = args[0].expr;
-                // #355 item 10: honor the move in C — zero the class-typed
-                // source after the push statement, or the source's cleanup
-                // and the array's element free release the same payload.
-                if (_pushCls && !_pushIsArr
-                  && (_pushSym.varKind === 'let'
-                    || (_pushSym.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, _pushSym.ctype ?? '')))) {
-                  // #361: @heap pointer elements zero to NULL (struct init
-                  // `{0}` does not apply to a pointer source).
-                  const _zeroC = etC.endsWith(' *') ? 'NULL' : `(${etC}){0}`;
-                  ctx._pushPostStmtCleanup(`${' '.repeat(ctx.indent * depth)}${args[0].expr.name} = ${_zeroC};`);
-                }
-              }
-            }
           }
           if (et === 'tsc_closure') {
             // Closure-element arrays get generated push/free macros (the
@@ -315,43 +288,97 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
             }
             if (sym) sym.arraySize = undefined;
           }
-          if (args[0]?.expr.kind === 'Ident') {
-            const _pushArgSym = ctx.lookup(args[0].expr.name);
-            elemC = ctx._derefStrPtr(_pushArgSym, elemC);
-            // #298 s4: pushing an lvalue closure copies the struct into the
-            // array — the array co-owns the env now (its free macro releases
-            // each element), so retain here: the local's scope-exit release
-            // would otherwise leave the stored copy dangling.
-            if (et === 'tsc_closure' && _pushArgSym?.ctype === 'tsc_closure') {
-              elemC = `(tsc_env_retain(${elemC}.env), ${elemC})`;
+          for (let _k = 0; _k < _pushItems.length; _k++) {
+            const _pa = argsForC[_pushItems[_k]];
+            let elemC = _pushElems[_k];
+            if (et === 'tsc_unknown') {
+              const _argType = ctx.inferType(_pa.expr);
+              if (_argType !== 'tsc_unknown') {
+                ctx._ensureUnknownStruct();
+                const _packer = ctx._unknownPackerFor(_argType);
+                elemC = `${_packer}(${elemC})`;
+              }
             }
-            // #405: pushing an Arc handle SHARES it — the array retains its
-            // own ref (short-circuit guard: tsc_arc_retain dereferences, a
-            // nullable handle must skip), the source keeps living, unlike
-            // the value-class move above. A fresh RHS (New temp / call
-            // result) already owns its single ref — no wrap, or it leaks.
-            // Gated on the element form directly: _pushArcElem above is only
-            // set for New arguments (the pre-argsToC expectation hint).
-            if (_isArcPtrType(ctx, etC) && _pushArgSym?.isArc) {
-              elemC = `(${elemC} && tsc_arc_retain(${elemC}), ${elemC})`;
+            if (ctx._isOptType(etC)) {
+              elemC = ctx._wrapOptValue(elemC, _pa.expr, etC);
             }
+            if (_pa.expr.kind === 'Ident') {
+              const _pushCls = ctx.classes.get(et);
+              const _pushIsArr = et.startsWith('Array_');
+              if ((_pushCls?.fields || _pushIsArr)) {
+                const _pushSrcSym = ctx.lookup(_pa.expr.name);
+                if (_pushSrcSym) {
+                  if (_pushSrcSym.varKind === 'const' && _pushCls && !_pushIsArr) {
+                    // #355 item 10: push moves the value — a const source is a
+                    // borrow, mirroring plain call-argument moves (E003, or
+                    // W008 under strict when the source is zeroable).
+                    if (ctx._strictRules?.size && _moveZeroableC(ctx, _pushSrcSym.ctype ?? ''))
+                      ctx.warnCode('W008', _pa.expr, { name: _pa.expr.name });
+                    else
+                      throw ctx.errorCode('E003', _pa.expr);
+                  }
+                  if (_pushSrcSym._moved)
+                    throw ctx.errorCode('E002', _pa.expr, { name: _pa.expr.name });
+                  _pushSrcSym._moved = true;
+                  _pushSrcSym._movedLine = _pa.expr.line;
+                  _pushSrcSym._movedSourceNode = _pa.expr;
+                  // #355 item 10: honor the move in C — zero the class-typed
+                  // source after the push statement, or the source's cleanup
+                  // and the array's element free release the same payload.
+                  if (_pushCls && !_pushIsArr
+                    && (_pushSrcSym.varKind === 'let'
+                      || (_pushSrcSym.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, _pushSrcSym.ctype ?? '')))) {
+                    // #361: @heap pointer elements zero to NULL (struct init
+                    // `{0}` does not apply to a pointer source).
+                    const _zeroC = etC.endsWith(' *') ? 'NULL' : `(${etC}){0}`;
+                    ctx._pushPostStmtCleanup(`${' '.repeat(ctx.indent * depth)}${_pa.expr.name} = ${_zeroC};`);
+                  }
+                }
+              }
+              const _pushArgSym = ctx.lookup(_pa.expr.name);
+              elemC = ctx._derefStrPtr(_pushArgSym, elemC);
+              // #298 s4: pushing an lvalue closure copies the struct into the
+              // array — the array co-owns the env now (its free macro releases
+              // each element), so retain here: the local's scope-exit release
+              // would otherwise leave the stored copy dangling.
+              if (et === 'tsc_closure' && _pushArgSym?.ctype === 'tsc_closure') {
+                elemC = `(tsc_env_retain(${elemC}.env), ${elemC})`;
+              }
+              // #405: pushing an Arc handle SHARES it — the array retains its
+              // own ref (short-circuit guard: tsc_arc_retain dereferences, a
+              // nullable handle must skip), the source keeps living, unlike
+              // the value-class move above. A fresh RHS (New temp / call
+              // result) already owns its single ref — no wrap, or it leaks.
+              if (_isArcPtrType(ctx, etC) && _pushArgSym?.isArc) {
+                elemC = `(${elemC} && tsc_arc_retain(${elemC}), ${elemC})`;
+              }
+            }
+            // #411: a borrowed String lvalue (Ident / Member / Index read)
+            // structural-copies its _refcount cell into the element — the
+            // array's free macro and the source's own release would
+            // double-decrement the same cell (rc 1→0 → free → UAF decrement).
+            // Clone (value-form retain, same contract as the #298 closure env
+            // and #405 Arc retains above) divides ownership: the source keeps
+            // its stake, the element owns its own. A fresh RHS (heap-string
+            // init temp under moveResult, #408) hands its single ref to the
+            // array — no wrap, or it leaks; literals are rodata (NULL
+            // refcount — clone would be a no-op noise). Per-item since #412.
+            if (etC === 'String' && !_pa.spread
+              && ['Ident', 'Member', 'Index'].includes(_pa.expr.kind)) {
+              elemC = `tsc_string_clone(${elemC})`;
+            }
+            _pushElems[_k] = elemC;
           }
-          // #411: a borrowed String lvalue (Ident / Member / Index read)
-          // structural-copies its _refcount cell into the element — the
-          // array's free macro and the source's own release would
-          // double-decrement the same cell (rc 1→0 → free → UAF decrement).
-          // Clone (value-form retain, same contract as the #298 closure env
-          // and #405 Arc retains above) divides ownership: the source keeps
-          // its stake, the element owns its own. A fresh RHS (heap-string
-          // init temp under moveResult, #408) hands its single ref to the
-          // array — no wrap, or it leaks; literals are rodata (NULL
-          // refcount — clone would be a no-op noise). Single-argument gate:
-          // multi-arg push is #412 territory.
-          if (etC === 'String' && args[0] && !args[0].spread && argsForC.length === 1
-            && ['Ident', 'Member', 'Index'].includes(args[0].expr.kind)) {
-            elemC = `tsc_string_clone(${elemC})`;
+          // #412: zero-argument push() stores nothing (JS returns the
+          // length; the macro has no value, so emit the length expression).
+          if (_pushElems.length === 0) {
+            return `(${objC}).length`;
           }
-          return `tsc_array_push_${et}(&${objC}, ${elemC})`;
+          const _pushI = ' '.repeat(ctx.indent * depth);
+          for (let _k = 0; _k + 1 < _pushElems.length; _k++) {
+            lines.push(`${_pushI}tsc_array_push_${et}(&${objC}, ${_pushElems[_k]});`);
+          }
+          return `tsc_array_push_${et}(&${objC}, ${_pushElems[_pushElems.length - 1]})`;
         }
         case 'pop': {
           if ((sym?._refBorrowCount || 0) > 0)

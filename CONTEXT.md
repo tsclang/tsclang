@@ -2121,3 +2121,35 @@ C mismatch. (в) `tsc_string_retain` возвращает void — в expression
 push(mk-темпа t), чтение s после push, live_strings before/after=0. Спека:
 08-arrays-ownership.md, параграф за #408 («Заёмная heap-строка
 клонируется»).
+
+76. **#412 — multi-arg push хранит каждый аргумент**. Push-макрос —
+стейтмент (`do {} while(0)`, без значения) → N>1 аргументов НЕ комма-цепочка,
+а цепочка стейтментов: пуши 1..N−1 в `lines`, последний — возвращаемое
+выражение. Push-кейс method-dispatch переструктурирован в per-item конвейер:
+eval-цикл (single-arg реюзит общий argsC как до фикса; multi — по одному
+`argsToC([arg], ..., {moveResult:true})` на аргумент; общий pre-eval для
+multi СКИПАЕТСЯ через `argsToC([])` — иначе мёртвые темпы + двойные побочные
+эффекты) → W017-цикл → ensure-макросов/cleanup once → wrap-цикл
+(packer/opt/move-mark/deref/retains/#411-clone — всё per-item). Порядок
+обеспечений/очисток сохранён относительно старого кода (single-arg выход
+байт-в-байт идентичен): move-mark теперь В wrap-цикле ПОСЛЕ cleanup-reg —
+ок, т.к. postStmtCleanup и registerSymCleanup разные очереди; closure-macro
+ensure поднят выше — ок, et-типы closure/unknown/opt взаимоисключающие,
+ensure-порядок между ними невозможен.
+
+Gotchas: (а) порядок вычисления: аргумент вычисляется перед СВОИМ пушем —
+`a.push(1, a.length)` видит предыдущие пуши (JS вычисляет все items первыми);
+заморозка в темпы отвергнута ради читаемого C, расхождение задокументировано
+в спеке. (б) zero-arg `a.push()` теперь no-op `(${objC}).length` — раньше
+ложился фантомный элемент `0` (length+1). (в) spread-push `a.push(x, ...b)`
+по-прежнему теряет spread — filed #415, спека фиксирует ограничение.
+(г) `a.push(p, p)` класс-элементов → E002 на втором аргументе (move-mark
+per-item, порядок: eval → mark). (д) мёртвый `_pushArcElem` (write-only
+остаток #405) удалён при реструктуризации.
+
+Тесты: push-multi-args [R] (числа + zero-arg), push-multi-args-string [R]
+(clone на заёме + moveResult-темп + литерал + live_strings), 
+push-multi-args-class [R] (move + зануление обоих источников),
+err-push-multi-args-same-moved [E] (E002). Спека: 08-arrays-ownership.md,
+параграф «Multi-arg push хранит каждый аргумент (#412)» + правки
+устаревших «старый путь» в #408/#411 параграфах.

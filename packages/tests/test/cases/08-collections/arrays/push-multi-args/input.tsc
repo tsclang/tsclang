@@ -1,0 +1,20 @@
+// [R] #412: push(...items) stores every argument left-to-right (JS
+// semantics) — the old path emitted one macro for args[0] and silently
+// dropped the rest. Zero-arg push() is a no-op that changes nothing
+// (JS returns the length; here it emits the length expression).
+function probe(): void {
+    let a: i32[] = [];
+    a.push(1, 2, 3);
+    console.log(a.length);
+    console.log(a[0]);
+    console.log(a[1]);
+    console.log(a[2]);
+    let n = 10;
+    a.push(n, n + 1);
+    console.log(a.length);
+    console.log(a[3]);
+    console.log(a[4]);
+    a.push();
+    console.log(a.length);
+}
+probe();
