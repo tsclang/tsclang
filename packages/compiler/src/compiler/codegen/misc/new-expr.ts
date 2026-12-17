@@ -416,10 +416,15 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
       if (cls._decoratorInits?.length) ctx._pendingDecoratorInits = cls._decoratorInits;
       // #357: a ctor-less class outside the throws contract has no function
       // to receive arguments — they used to be silently dropped by the {0}
-      // initializer (TS: "Expected 0 arguments, but got N"). @struct is the
-      // documented aggregate-literal escape hatch (#235).
-      if ((node.args?.length ?? 0) > 0 && !cls._isInline) {
-        throw ctx.errorCode('E415', node, { detail: `TypeError: class '${name}' has no constructor: 'new ${name}(...)' with arguments has nowhere to go — declare a constructor or a 'throws' signature (Expected 0 arguments, but got ${node.args!.length})` });
+      // initializer (TS: "Expected 0 arguments, but got N").
+      // #235: @struct gets the same error (an earlier #357 exemption hoped
+      // for aggregate-literal init, which never shipped — args kept being
+      // silently zero-dropped).
+      if ((node.args?.length ?? 0) > 0) {
+        const remedy = cls._isInline
+          ? `declare a constructor or assign fields after 'new ${name}()'`
+          : `declare a constructor or a 'throws' signature`;
+        throw ctx.errorCode('E415', node, { detail: `TypeError: ${cls._isInline ? '@struct ' : ''}class '${name}' has no constructor: 'new ${name}(...)' with arguments has nowhere to go — ${remedy} (Expected 0 arguments, but got ${node.args!.length})` });
       }
       // Field defaults (plain, readonly modifier or @readonly decorator) →
       // designated initializer literal; `{0}` when no field has a default.

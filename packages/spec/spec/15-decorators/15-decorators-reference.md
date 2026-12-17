@@ -140,6 +140,8 @@ let v = new Vec2();                       // → Vec2 v = {0}; (стек)
 function shift(p: Vec2, dx: i32): Vec2 { ... }  // pass by value
 ```
 
+Без объявленного `constructor` аргументы в `new` запрещены: `new Vec2(1, 2)` → `E415` (присваивайте поля после `new Vec2()`, #235).
+
 **Без декоратора** — value type на стеке (default), но с методами и constructor:
 
 ```typescript

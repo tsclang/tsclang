@@ -1,0 +1,5 @@
+// [E] #235: @struct new-with-args must not silently drop the arguments
+// ({0} zero-init) — TS rejects it ("Expected 0 arguments, but got 2")
+@struct class Point { x: i32; y: i32; }
+let p = new Point(10, 20);
+console.log(p.x);

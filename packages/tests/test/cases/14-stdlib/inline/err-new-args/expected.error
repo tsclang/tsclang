@@ -1,0 +1,2 @@
+error[E415]
+error[E415]: TypeError: @struct class 'Point' has no constructor: 'new Point(...)' with arguments has nowhere to go — declare a constructor or assign fields after 'new Point()' (Expected 0 arguments, but got 2)
