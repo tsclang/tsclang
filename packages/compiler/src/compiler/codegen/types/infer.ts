@@ -574,7 +574,16 @@ export function _inferCall(ctx: CodeGenContext, node: Call): string {
         const inner = lookupType.slice(0, -2);
         if (ctx.classes.get(inner)?._isPool) lookupType = inner;
       }
-      const cls2 = ctx.classes.get(lookupType);
+      // #410: pointer-shaped receivers (@heap class values are `X *`, Arc
+      // idents are `X__`) must resolve to the class before the method map
+      // lookup — mirroring the strip in the Member-branch fallback above.
+      // Without this a method's return type misinferred as int32_t and, say,
+      // console.log(n.describe()) routed to tsc_out_i32 with a String arg.
+      let cls2 = ctx.classes.get(lookupType);
+      if (!cls2 && typeof lookupType === 'string') {
+        const stripped = lookupType.replace(/^(const |mutable )/, '').replace(/ \*$/, '');
+        cls2 = ctx.classes.get(stripped) ?? (stripped.endsWith('__') ? ctx.classes.get(stripped.slice(0, -2)) : undefined);
+      }
       if (cls2?.methods) {
         const m2 = cls2.methods.find((m) => m.name === callee.prop);
         if (m2?.returnType) return ctx.resolveType(m2.returnType);

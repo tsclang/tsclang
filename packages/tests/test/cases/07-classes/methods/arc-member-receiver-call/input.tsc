@@ -1,0 +1,26 @@
+// [R] #410: метод на Member-ресивере (heap-поле → Node *) и на
+// Index-ресивере поверх Member-базы (Arc-элементы → Node *,
+// Arc<T> на обычном классе, как в #405). Сломанное до фикса поведение:
+// dot-on-pointer `h.node.describe()` / `h.kids.data[0].describe()`.
+@heap class Node {
+    name: string;
+    constructor(n: string) { this.name = n; }
+    describe(): string { return this.name; }
+}
+class ArcNode {
+    name: string;
+    constructor(n: string) { this.name = n; }
+    describe(): string { return this.name; }
+}
+class Holder {
+    kids: Arc<ArcNode>[];
+    node: Node;
+    constructor(n: string) {
+        this.kids = [];
+        this.kids.push(new ArcNode(n));
+        this.node = new Node(n + "-f");
+    }
+}
+let h = new Holder("b");
+console.log(h.kids[0].describe());
+console.log(h.node.describe());

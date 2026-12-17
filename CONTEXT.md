@@ -2064,3 +2064,36 @@ for-цикле; expected.c содержит `_tsc_arr_data_alloc` внутри �
 §52 дословно); RED = Missing warning[W018] (fix не меняет C-вывод —
 expected.c генерился до фикса). GREEN: 16:63 (+1). Спека:
 13-platform-capabilities.md — W018 дописан в строку `allocator: "static"`.
+
+74. **#410 — метод на не-Ident ресивере (arr[i].m(), h.node.m(), h.kids[i].m())**.
+method-dispatch (calls/method-dispatch.ts) резолвил класс ТОЛЬКО через
+`classSym` (Ident) → Index/Member-ресиверы падали в blind dot fallback и
+эмитили dot-on-pointer (`kids.data[0].describe()` — invalid C). Фикс: при
+`!classSym` резолвим класс из C-типа ресивера — Index: `inferType(object)`
+→ `Array_X...` → slice(6) → `_arrIdentToCType` (heap `Node` → `Node *`,
+Arc `Node__` → `Node *`); Member: `inferType(baseObject)` напрямую. `X *`
+→ `X_m(obj)`, value → `X_m(&obj)`. Move-методы: Index → E009, Member →
+E007 (как Ident-guard). explicitMut/E013 — остался Ident-scoped (нужен
+varKind биндинга).
+
+**Sibling-баг (тоже #410): вывод return-типа вызова метода на
+pointer-образном ресивере.** `_inferCall` member-ветка (types/infer.ts):
+`classes.get(lookupType)` промахивался на `X *` (heap value / heap-поле /
+Index-элемент) и `X__` (Arc) → int32_t → `console.log(n.describe())` на
+@heap Ident и даже `new Node().describe()` эмитили `tsc_out_i32(String)`.
+Фикс: strip `const |mutable ` + ` *`, затем `__` (зеркалит Member-fallback
+inferType:247). Корпус этого не покрывал (print строковых методов на
+pointer-ресиверах не было) — все секции зелёные.
+
+Gotchas: (а) `Array_Node` = heap-элементы, `Array_Node__` = Arc-элементы
+(НЕ-heap класс), `Array_Node____` = Arc над @heap — двойная непрямость,
+ломкий непокрытый случай → #413 (не чинить в #410-скоупе). (б) Метод на
+Arc-Ident (`let a: Arc<T>; a.m()`) всё ещё dot-fallback — classSym не null,
+ctype `T__` мимо `classes.has` → #414. (в) Реген expected.c обязателен
+после инференс-фикса: routing `tsc_out_i32`→`tsc_out_string` меняет C.
+
+Тесты: elem-receiver-call [R] (heap-элемент `Node_describe(kids.data[0])`,
+value `Pt_add(&ps.data[0], 5)`), arc-member-receiver-call [R]
+(`ArcNode_describe(h.kids.data[0])`, `Node_describe(h.node)` — Node для
+Arc-части НЕ @heap, как в каноне #405). Спека: 08-arrays-ownership.md
+(лакуна → контракт #410), 07-classes-ownership.md:101 (формы вызова).

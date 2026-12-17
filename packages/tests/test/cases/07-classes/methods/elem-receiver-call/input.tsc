@@ -1,0 +1,19 @@
+// [R] #410: метод на Index-ресивере — @heap-элемент (Node *) и
+// value-элемент (Pt по значению). Сломанное до фикса поведение:
+// dot-on-pointer `kids.data[0].describe()` / `ps.data[0].add(5)`.
+@heap class Node {
+    name: string;
+    constructor(n: string) { this.name = n; }
+    describe(): string { return this.name; }
+}
+class Pt {
+    x: i32;
+    constructor(v: i32) { this.x = v; }
+    add(n: i32): i32 { return this.x + n; }
+}
+let kids: Node[] = [];
+kids.push(new Node("a"));
+console.log(kids[0].describe());
+let ps: Pt[] = [];
+ps.push(new Pt(7));
+console.log(ps[0].add(5));

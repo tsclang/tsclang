@@ -1157,6 +1157,56 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
       }
     }
 
+    // #410: Index/Member receivers — classSym resolves Ident names only, so a
+    // method on an array element (`kids[0].m()`) or a nested field
+    // (`h.node.m()`) fell through to the blind dot fallback and emitted
+    // dot-on-pointer C ("request for member ... in something not a structure
+    // or union"). Resolve the class from the receiver's C type instead: heap
+    // and Arc elements/fields are `X *` (call through the pointer), value-class
+    // elements are `X` (take the address, like the Ident path). explicitMut/E013
+    // stays Ident-scoped — it needs the binding's varKind, which an element or
+    // field does not have; that gate is a separate decision, not a regression.
+    if (!classSym) {
+      let recvCType: string | null = null;
+      if (baseObject.kind === 'Index') {
+        const arrT = ctx.inferType(baseObject.object as never);
+        if (typeof arrT === 'string' && arrT.startsWith('Array_')) {
+          recvCType = ctx._arrIdentToCType(arrT.slice(6));
+        }
+      } else {
+        const t = ctx.inferType(baseObject);
+        if (typeof t === 'string' && !t.startsWith('Array_')) recvCType = t;
+      }
+      if (recvCType) {
+        const isPtr = recvCType.endsWith(' *');
+        const clsName = isPtr ? recvCType.slice(0, -2) : recvCType;
+        const clsDef = ctx.classes.get(clsName);
+        const mi = clsDef?._userClass ? clsDef._methodNames?.get(prop) : null;
+        if (mi) {
+          if (mi.isMoveMethod) {
+            // #385/#410: a move method consumes its receiver — a field or
+            // element is not a whole owned binding. The Ident-adjacent guard
+            // above misses Arc elements (its Index lookup uses the bare
+            // array ident, not the Arc one), so re-check here; the message
+            // mirrors that guard.
+            if (baseObject.kind === 'Index') throw ctx.errorCode('E009', baseObject);
+            const segs: string[] = [];
+            let cur: Expression | null | undefined = baseObject;
+            while (cur && cur.kind === 'Member') { segs.unshift(String(cur.prop)); cur = cur.object as Expression | null | undefined; }
+            const root = cur?.kind === 'Ident' ? cur.name : '<expr>';
+            throw ctx.errorCode('E007', baseObject, { field: `${root}.${segs.join('.')}` });
+          }
+          if (mi.isAsync) {
+            throw ctx.errorCode('E415', callee, { detail: `TypeError: async method '${clsName}.${prop}' must be awaited — 'await obj.${prop}()'; calling an async method without await is not supported` });
+          }
+          ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, mi.params), lines, depth);
+          return isPtr
+            ? `${clsName}_${prop}(${objC}${argsC ? ', ' + argsC : ''})`
+            : `${clsName}_${prop}(&${objC}${argsC ? ', ' + argsC : ''})`;
+        }
+      }
+    }
+
     if (ctx._extensions) {
       const objType = ctx.inferType(baseObject);
       if (objType) {
