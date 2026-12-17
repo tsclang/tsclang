@@ -191,15 +191,21 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
     // is the single-evaluation site for arguments (its temps land in lines
     // exactly once), so the element expectation must be visible BEFORE it —
     // the push case below sets it too late for the argument itself.
+    // #408: the same contract covers every single-argument push — the case
+    // below reuses the evaluated form (argsC) instead of re-emitting the
+    // expression, so the argument must be evaluated here with the element
+    // expectation visible (the hint the re-emit path used to apply) and in
+    // move mode: the stored element is released by the array's free macro,
+    // so a fresh heap-string temp must not also get a post-stmt release.
     let _pushArcElem: string | null = null;
-    if (isArrayObj && prop === 'push' && argsForC.length === 1 && !argsForC[0].spread
-        && argsForC[0].expr.kind === 'New') {
+    const _pushSingleArg = isArrayObj && prop === 'push' && argsForC.length === 1 && !argsForC[0].spread;
+    if (_pushSingleArg && argsForC[0].expr.kind === 'New') {
       _pushArcElem = _isArcPtrType(ctx, etC);
     }
     const _prevET_pushpre = ctx._expectedType;
-    if (_pushArcElem) ctx._expectedType = etC;
-    const argsC = ctx.argsToC(argsForC, lines, depth, _mptForC);
-    if (_pushArcElem) ctx._expectedType = _prevET_pushpre;
+    if (_pushSingleArg) ctx._expectedType = resolveDecimalBase(ctx, etC) ?? etC;
+    const argsC = ctx.argsToC(argsForC, lines, depth, _mptForC, { moveResult: _pushSingleArg });
+    if (_pushSingleArg) ctx._expectedType = _prevET_pushpre;
     if (isArrayObj) {
       switch (prop) {
         case 'push': {
@@ -213,8 +219,14 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           // emit a second declaration and reference an undeclared temp
           // (`_heap_0` declared, `_heap_1` used). argsToC joins the parts into
           // one string, so this reuse is only safe for a single argument.
+          // #408: the same applies to every single-argument push — the
+          // re-emit ran the expression a second time (side effects twice,
+          // mk() called twice; refcounts happened to balance because the
+          // re-emit's fresh result owns the stored ref while the argsToC
+          // temp is released, so leak probes stayed silent). The element
+          // expectation was applied pre-argsToC (see _pushSingleArg above).
           let elemC = '0';
-          if (args[0] && args[0].expr.kind === 'New' && argsForC.length === 1 && !args[0].spread) {
+          if (args[0] && argsForC.length === 1 && !args[0].spread) {
             elemC = argsC;
           } else if (args[0]) {
             ctx._expectedType = _pushDecBase ?? etC;
@@ -1263,7 +1275,7 @@ function _methodParamTypes(ctx: CodeGenContext, baseObject: Expression, sym: Sym
 // `args` by index; null = no hint). Lets literals pick up the declared types
 // the same way the plain-function call site does (call-dispatch.ts sets
 // ctx._expectedType from each param before emitting the arg).
-export function argsToC(ctx: CodeGenContext, args: Argument[], lines: string[], depth: number, paramTypes?: (string | null | undefined)[] | null) {
+export function argsToC(ctx: CodeGenContext, args: Argument[], lines: string[], depth: number, paramTypes?: (string | null | undefined)[] | null, opts?: { moveResult?: boolean }) {
     const parts: string[] = [];
     const I = ' '.repeat(ctx.indent * depth);
     let _argIdx = 0;
@@ -1291,7 +1303,11 @@ export function argsToC(ctx: CodeGenContext, args: Argument[], lines: string[], 
         if (ctx._isHeapStringInit(a.expr)) {
           const tmp = `_arg_${ctx.tempCount++}`;
           lines.push(`${I}String ${tmp} = ${c};`);
-          ctx._pushPostStmtCleanup(`${I}tsc_string_release(${tmp});`);
+          // #408: a moving consumer (array push) takes ownership of the
+          // fresh temp — the stored element is released by the array's own
+          // free macro, so a post-stmt release here would free the data out
+          // from under it (the plain-call default stays: caller releases).
+          if (!opts?.moveResult) ctx._pushPostStmtCleanup(`${I}tsc_string_release(${tmp});`);
           c = tmp;
         }
         parts.push(c);

@@ -4,8 +4,7 @@ static Array_string tags = {.data = NULL, .length = 0, .capacity = 0};
 
 void add_string(String s) {
     String _arg_0 = tsc_string_concat(STR_LIT("tag: "), s);
-    tsc_array_push_string(&tags, tsc_string_concat(STR_LIT("tag: "), s));
-    tsc_string_release(_arg_0);
+    tsc_array_push_string(&tags, _arg_0);
 }
 
 void _tsc_main(void) {

@@ -2004,3 +2004,33 @@ tsc_i32_to_string(x))` инлайн. Лик-зонд: `tsc_debug_live_strings()`
 Спека: 03-strings.md — расширен раздел темпов: контракт fresh-строковых
 операндов симметричен числовым и цепочке; смешанный тернарник = консервативный
 заём. Статус: unverified · #205, #407.
+
+## §72. #408 — push: однократное вычисление аргумента (2026-12-17)
+
+`a.push(mk("a"))` компилировался в ДВА вызова mk: `argsToC` темпировал
+fresh-строковый аргумент (`String _arg_0 = mk_string(...)` + post-stmt
+release), а push-кейс ре-эммитил выражение инлайн в макрос —
+`tsc_array_push_string(&a, mk_string(...))`. Побочный эффект ×2, лишняя
+аллокация; балансы refcount сходились (re-emit'ный fresh результат владеет
+элементом, темп освобождается), поэтому лик-зонд молчал.
+
+Фикс (method-dispatch.ts): (1) `argsToC` получил `opts.moveResult` — в move-
+режиме fresh-heap-string temp НЕ получает post-stmt release (элементом
+владеет массив, освобождает `tsc_array_free_T`; обычные вызовы сохраняют
+caller-release); (2) pre-hook `_pushSingleArg` (single non-spread push)
+выставляет ET `resolveDecimalBase ?? etC` ДО argsToC (тот же хинт, что
+применял ре-эмит — decimal/arc-New формы не дрейфуют) и передаёт
+moveResult; (3) push-кейс реюзит `argsC` для любого single-арга (раньше —
+только New, #361). ctx.argsToC-обёртка (codegen.ts) проксирует opts.
+
+Побочные находки (отдельные issues): heap-заём `a.push(s)` с heap-строкой —
+struct copy ДЕЛИТ refcount cell с s → `tsc_array_free_string` release
+элемента + `tsc_string_release(s)` → двойной release (после free rc-ячейки
+UB, live-счётчик может уйти в −1; corpus не ловит — литералы/нет зонда).
+Multi-arg push `a.push(1, 2)` молча ДРОПАЕТ второй аргумент (эммитится один
+push). П2: TS разрешает оба сценария.
+
+Тесты (+1 [R], 08:296): push-single-eval — счётчик вызовов mk (red: 2, green:
+1) + лик-зонд. Переснапшоты: append-at-length-string, warn-array-push (W017
+форма сохранена). Спека: 08-arrays-ownership.md «Однократное вычисление
+аргумента (#408)».

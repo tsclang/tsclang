@@ -1,0 +1,16 @@
+// [R] #408: .push(v) обязан вычислять аргумент ОДИН раз — раньше путь
+// методного вызова темпировал fresh-арг (_arg_N) в argsToC, а push-кейс
+// ре-эммитил выражение инлайн: функция с побочным эффектом вызывалась
+// дважды (счётчик 2 вместо 1), аллокация лишняя. Владение сбалансировано
+// в обоих вариантах (fresh результат владеет rc=1, элемент освобождает
+// tsc_array_free_string), поэтому лик-зонд ничего не ловил.
+let calls = 0;
+function mk(s: string): string { calls++; return s + "!"; }
+function probe(): void {
+    let a: string[] = [];
+    a.push(mk("a"));
+    console.log(calls);
+    console.log(a[0]);
+}
+probe();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

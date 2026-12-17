@@ -17,8 +17,7 @@ String mk_string(String s) {
 void probe(void) {
     Array_string arr = {.data = NULL, .length = 0, .capacity = 0};
     String _arg_0 = mk_string(STR_LIT("a"));
-    tsc_array_push_string(&arr, mk_string(STR_LIT("a")));
-    tsc_string_release(_arg_0);
+    tsc_array_push_string(&arr, _arg_0);
     { String _tsc_tmp = mk_string(STR_LIT("b")); tsc_array_set_checked_string(&arr, 0, _tsc_tmp); }
     tsc_out_u64((uint64_t)arr.length);
     tsc_out_ch('\n');

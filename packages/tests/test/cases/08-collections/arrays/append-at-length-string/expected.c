@@ -9,8 +9,7 @@ String mk_string(String s) {
 void probe(void) {
     Array_string a = {.data = NULL, .length = 0, .capacity = 0};
     String _arg_0 = mk_string(STR_LIT("a"));
-    tsc_array_push_string(&a, mk_string(STR_LIT("a")));
-    tsc_string_release(_arg_0);
+    tsc_array_push_string(&a, _arg_0);
     tsc_array_push_string(&a, mk_string(STR_LIT("b")));
     tsc_out_u64((uint64_t)a.length);
     tsc_out_ch('\n');
