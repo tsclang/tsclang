@@ -3,7 +3,10 @@
 typedef struct { double *data; size_t length; size_t capacity; } Array_f64;
 
 static String _lambda_0_string(void *_env, String acc, int32_t x) {
-    return tsc_string_concat(acc, tsc_i32_to_string(x));
+    String _tsc_cat_2 = tsc_i32_to_string(x);
+    String _ret_3 = tsc_string_concat(acc, _tsc_cat_2);
+    tsc_string_release(_tsc_cat_2);
+    return _ret_3;
 }
 
 static String _lambda_0_string_adapter(String _p0, int32_t _p1) {

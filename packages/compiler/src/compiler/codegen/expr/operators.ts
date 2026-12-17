@@ -470,6 +470,15 @@ export function binaryToC(ctx: CodeGenContext, node: Binary, lines: string[], de
         lines.push(`${I}String ${tmp} = tsc_${etIdent}_to_string(${l});`);
         ctx._pushPostStmtCleanup(`${I}tsc_string_release(${tmp});`);
         ld = tmp;
+      } else if (ctx._isHeapStringInit(node.left)) {
+        // #407: a String-typed fresh operand (toString, concat call, heap-string
+        // fn, ...) is an owned allocation — spill it to a temp and release it
+        // after the statement, exactly like _stringConcatChain does for chains.
+        const I = ' '.repeat(ctx.indent * depth);
+        const tmp = `_tsc_cat_${ctx.tempCount++}`;
+        lines.push(`${I}String ${tmp} = ${ctx._derefStringPtr(node.left, l)};`);
+        ctx._pushPostStmtCleanup(`${I}tsc_string_release(${tmp});`);
+        ld = tmp;
       } else {
         ld = ctx._derefStringPtr(node.left, l);
       }
@@ -479,6 +488,13 @@ export function binaryToC(ctx: CodeGenContext, node: Binary, lines: string[], de
         const I = ' '.repeat(ctx.indent * depth);
         const tmp = `_tsc_cat_${ctx.tempCount++}`;
         lines.push(`${I}String ${tmp} = tsc_${etIdent}_to_string(${r});`);
+        ctx._pushPostStmtCleanup(`${I}tsc_string_release(${tmp});`);
+        rd_c = tmp;
+      } else if (ctx._isHeapStringInit(node.right)) {
+        // #407: same fresh-operand contract for the right side.
+        const I = ' '.repeat(ctx.indent * depth);
+        const tmp = `_tsc_cat_${ctx.tempCount++}`;
+        lines.push(`${I}String ${tmp} = ${ctx._derefStringPtr(node.right, r)};`);
         ctx._pushPostStmtCleanup(`${I}tsc_string_release(${tmp});`);
         rd_c = tmp;
       } else {

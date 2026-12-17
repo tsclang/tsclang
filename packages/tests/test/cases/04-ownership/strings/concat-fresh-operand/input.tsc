@@ -1,0 +1,14 @@
+function mk(): string {
+    return "a" + "b";
+}
+function use(n: i32): void {
+    let s = "st";
+    let a = s + n.toString();
+    console.log(a);
+    let b = n.toString() + s;
+    console.log(b);
+    let c = mk() + s;
+    console.log(c);
+}
+use(3);
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

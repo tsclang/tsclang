@@ -2,7 +2,9 @@
 #include "runtime.h"
 
 void _tsc_main(void) {
-    String s = tsc_string_concat(tsc_f64_to_string(1), STR_LIT(" android"));
+    String _tsc_cat_0 = tsc_f64_to_string(1);
+    String s = tsc_string_concat(_tsc_cat_0, STR_LIT(" android"));
+    tsc_string_release(_tsc_cat_0);
     tsc_out_string(s);
     tsc_out_ch('\n');
     tsc_string_release(s);

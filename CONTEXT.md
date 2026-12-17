@@ -1968,3 +1968,39 @@ field-arc-heap-class, field-arc-nullable-assign.
 Follow-up из §69: #407 (concat fresh-RHS течёт), #408 (push двойное
 вычисление), #406 (W-диагностика третьей лакуны) + новый issue про
 method-on-element receiver.
+
+## §71. #407 — String binary `+`: fresh-операнды в темпы (2026-12-17)
+
+Асимметрия: цепочка 3+ операндов (`_stringConcatChain`, operators.ts) издавна
+темпировала ЧИСЛОВЫЕ и fresh-строковые операнды (`_isHeapStringInit`) с
+post-stmt release, а бинарная ветка `+` (там же, ~460) — только числовые
+(`tsc_i32_to_string` → `_tsc_cat_N`). Строковые fresh-операнды (результат
+`toString()`, вызов heap-string функции, вложенный конкат) уходили инлайн в
+`tsc_string_concat(...)` без release → утечка rc=1 на каждый операнд.
+
+Фикс: в обеих else-ветках бинарного пути тот же гейт, что в цепочке:
+`else if (ctx._isHeapStringInit(node.left/right))` → `String _tsc_cat_N =
+<deref>; _pushPostStmtCleanup(release)`. Детектор `_isHeapStringInit`
+(arrays.ts) уже покрывает: Binary+ на String, TemplateLit с expr, String()
+/fromCharCode/JSON.stringify, `_heapStringFuncs` (функции, у которых `return`
+в теле содержит heap-op — populated в func.ts по lines-скану), String-методы
+(toLowerCase/trim/replace/…), toString на не-String. НЕ fresh: литералы
+(immortal rodata, release no-op — темп бессмыслен), заёмы Ident/Member/Index,
+тернарник (консервативный заём как #396 — release снял бы ссылку занятой
+ветки; задокументировано в спеке).
+
+Return-позиция: Return-обработчик (control-flow.ts) во всех путях
+(`_ret_N` temp + flush post-stmt cleanups) корректно освобождает темпы ДО
+`return` — тест concat-fresh-return фиксирует `_ret_1 = concat(...); release
+(_tsc_cat_0); return _ret_1`.
+
+Тесты (+2 [R], 04:236→238): concat-fresh-operand (stmt: fresh RHS/LHS/оба —
+`mk()` из `_heapStringFuncs` + `n.toString()`; red давал after=3),
+concat-fresh-return (return-позиция через wrapper-use; red давал after=1).
+Переснапшоты (легитимный сдвиг на темпы): 06 overloads/by-type,
+08 arrays/reduce-diff-type — оба были `return tsc_string_concat(acc,
+tsc_i32_to_string(x))` инлайн. Лик-зонд: `tsc_debug_live_strings()`.
+
+Спека: 03-strings.md — расширен раздел темпов: контракт fresh-строковых
+операндов симметричен числовым и цепочке; смешанный тернарник = консервативный
+заём. Статус: unverified · #205, #407.
