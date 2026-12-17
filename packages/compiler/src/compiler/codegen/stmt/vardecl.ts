@@ -212,7 +212,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
     {
         const { varKind, name, typeAnn, init } = node;
 
-        // Generator instantiation: const g = genFn(args) С‚Р–Рў genFn_state g = {0};
+        // Generator instantiation: const g = genFn(args) → genFn_state g = {0};
         if (init?.kind === 'Call' && init.callee?.kind === 'Ident') {
           const gi = ctx._generatorFuncs?.get(init.callee.name);
           if (gi) {
@@ -225,7 +225,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           }
         }
 
-        // Generator .next() result: let r = g.next() С‚Р–Рў genFn_result r = genFn_next(&g, args);
+        // Generator .next() result: let r = g.next() → genFn_result r = genFn_next(&g, args);
         if (init?.kind === 'Call' && init.callee?.kind === 'Member' && init.callee.prop === 'next') {
           const objName = init.callee.object?.kind === 'Ident' ? init.callee.object.name : undefined;
           const sym = objName ? ctx.lookup(objName) : null;
@@ -270,7 +270,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // select({key: ch.receive(), ...}) С‚Р–Рў tagged-union SelectResult
+        // select({key: ch.receive(), ...}) → tagged-union SelectResult
         if (init?.kind === 'Call' && init.callee?.kind === 'Ident' && init.callee.name === 'select') {
           ctx.emitSelectVarDecl(node, lines, depth);
           return;
@@ -282,7 +282,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // Object.fromEntries<{a: T, b: U}>(array) С‚Р–Рў compile-time struct init
+        // Object.fromEntries<{a: T, b: U}>(array) → compile-time struct init
         if (init?.kind === 'Call' &&
             init.callee?.kind === 'Member' &&
             init.callee?.object?.kind === 'Ident' && init.callee?.object?.name === 'Object' &&
@@ -334,14 +334,14 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // If consumed by fromEntries (Ident arg), defer all processing С‚РђР¤ no C emit, no typedefs yet
+        // If consumed by fromEntries (Ident arg), defer all processing — no C emit, no typedefs yet
         if (ctx._fromEntriesConsumed?.has(name) && typeAnn?.kind === 'TypeArray') {
           ctx._fromEntriesConsumed.set(name, { typeAnn, init });
           ctx.define(name, { ctype: 'void', isArray: true, varKind, initNode: init });
           return;
         }
 
-        // String.split() С‚Р–Рў special multi-statement form: String *parts; int32_t parts_len; tsc_string_split(...)
+        // String.split() → special multi-statement form: String *parts; int32_t parts_len; tsc_string_split(...)
         if (!typeAnn && init?.kind === 'Call' &&
             init.callee?.kind === 'Member' && init.callee?.prop === 'split') {
           const splitObjType = ctx.inferType(init.callee.object);
@@ -358,7 +358,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           }
         }
 
-        // new Atomic<T>(val) С‚Р–Рў Atomic_T typedef + {.value = val}
+        // new Atomic<T>(val) → Atomic_T typedef + {.value = val}
         if (init?.kind === 'New' && init.name === 'Atomic') {
           const tArg = init.typeArgs?.[0];
           const innerCtype = tArg ? ctx.resolveType(tArg) : 'int32_t';
@@ -369,7 +369,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new Readonly(val) or new Readonly<T>(val) С‚Р–Рў const T name = val
+        // new Readonly(val) or new Readonly<T>(val) → const T name = val
         if (init?.kind === 'New' && init.name === 'Readonly') {
           const valArg = init.args?.[0];
           const valC = valArg ? ctx.exprToC(valArg.expr ?? valArg, lines, depth) : '{0}';
@@ -386,7 +386,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new AtomicArray<T>(N) С‚Р–Рў AtomicArray_T typedef + calloc
+        // new AtomicArray<T>(N) → AtomicArray_T typedef + calloc
         if (init?.kind === 'New' && init.name === 'AtomicArray') {
           const tArg = init.typeArgs?.[0];
           const innerCtype = tArg ? ctx.resolveType(tArg) : 'int32_t';
@@ -405,7 +405,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new Arc<Atomic<T>>(val) С‚Р–Рў Atomic_T_shared typedef + arc alloc + atomic_init
+        // new Arc<Atomic<T>>(val) → Atomic_T_shared typedef + arc alloc + atomic_init
         if (init?.kind === 'New' && init.name === 'Arc' && init.typeArgs?.[0]?.kind === 'TypeRef' && init.typeArgs?.[0]?.name === 'Atomic') {
           const tArg = init.typeArgs[0].typeArgs?.[0];
           const innerCtype = tArg ? ctx.resolveType(tArg) : 'int32_t';
@@ -425,7 +425,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new Signal<T>(val) С‚Р–Рў Signal_T struct + tsc_signal_create_T
+        // new Signal<T>(val) → Signal_T struct + tsc_signal_create_T
         if (init?.kind === 'New' && init.name === 'Signal' && ctx._stdReactiveImported) {
           const tArg = init.typeArgs?.[0];
           const et = tArg ? ctx.resolveType(tArg) : 'int32_t';
@@ -437,7 +437,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new StaticMap({ "key": val, ... }) С‚Р–Рў compile-time hash lookup function
+        // new StaticMap({ "key": val, ... }) → compile-time hash lookup function
         if (init?.kind === 'New' && init.name === 'StaticMap' && ctx._stdEmbeddedImported) {
           ctx.includes.add('#include "std/embedded.h"');
           const objArg = init.args?.[0]?.expr;
@@ -460,7 +460,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new HttpServer({ port: N }) С‚Р–Рў TscHttpServer server = tsc_http_server_create(N)
+        // new HttpServer({ port: N }) → TscHttpServer server = tsc_http_server_create(N)
         if (init?.kind === 'New' && init.name === 'HttpServer' && ctx._stdNetImported) {
           const optsArg = init.args?.[0]?.expr;
           let portC = '8080';
@@ -473,7 +473,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new WebSocket("url") С‚Р–Рў TscWebSocket ws = tsc_ws_connect(STR_LIT("url"))
+        // new WebSocket("url") → TscWebSocket ws = tsc_ws_connect(STR_LIT("url"))
         if (init?.kind === 'New' && init.name === 'WebSocket' && ctx._stdWsImported) {
           const urlC = init.args?.[0] ? ctx.exprToC(init.args[0].expr, lines, depth) : 'STR_LIT("")';
           p(`TscWebSocket ${name} = tsc_ws_connect(${urlC});`);
@@ -481,21 +481,21 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new WebSocketServer() С‚Р–Рў TscWebSocketServer server = tsc_ws_server_create()
+        // new WebSocketServer() → TscWebSocketServer server = tsc_ws_server_create()
         if (init?.kind === 'New' && init.name === 'WebSocketServer' && ctx._stdWsImported) {
           p(`TscWebSocketServer ${name} = tsc_ws_server_create();`);
           ctx.define(name, { ctype: 'TscWebSocketServer', varKind, _isWsServer: true });
           return;
         }
 
-        // new UDPSocket() С‚Р–Рў TscUdpSocket udp = tsc_udp_create()
+        // new UDPSocket() → TscUdpSocket udp = tsc_udp_create()
         if (init?.kind === 'New' && init.name === 'UDPSocket' && ctx._stdNetImported) {
           p(`TscUdpSocket ${name} = tsc_udp_create();`);
           ctx.define(name, { ctype: 'TscUdpSocket', varKind, _isUdpSocket: true });
           return;
         }
 
-        // new Tasks<N>() С‚Р–Рў Tasks_N typedef + cooperative scheduler support
+        // new Tasks<N>() → Tasks_N typedef + cooperative scheduler support
         if (init?.kind === 'New' && init.name === 'Tasks') {
           if (ctx._cap('async') === 'libuv') {
             throw ctx.errorCode('E304', null, { detail: "'std/embedded' requires an embedded platform target or explicit @[embedded] annotation" });
@@ -519,7 +519,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new Buffer(n) С‚Р–Рў stack-allocated uint8_t array + Buffer struct (stdlib, not user class)
+        // new Buffer(n) → stack-allocated uint8_t array + Buffer struct (stdlib, not user class)
         if (init?.kind === 'New' && init.name === 'Buffer' && !ctx.classes.has('Buffer')) {
           if (!ctx._emittedBufferTypeDef) {
             ctx._emittedBufferTypeDef = true;
@@ -537,7 +537,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new DataView(buf) С‚Р–Рў DataView struct pointing to buf's data
+        // new DataView(buf) → DataView struct pointing to buf's data
         if (init?.kind === 'New' && init.name === 'DataView') {
           if (!ctx._emittedBufferTypeDef) {
             ctx._emittedBufferTypeDef = true;
@@ -559,7 +559,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new HashMap<K,V>(cap) С‚Р–Рў HashMap_K_V typedef + {.capacity = cap}
+        // new HashMap<K,V>(cap) → HashMap_K_V typedef + {.capacity = cap}
         if (init?.kind === 'New' && init.name === 'HashMap') {
           // Capacity overflow takes priority over platform error (detected by pre-scan)
           const _capViol = ctx._hmCapViolations?.get(name);
@@ -604,7 +604,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new Set<T>() / new Set<T>([...]) С‚Р–Рў TscSet_SUFFIX
+        // new Set<T>() / new Set<T>([...]) → TscSet_SUFFIX
         if (init?.kind === 'New' && init.name === 'Set') {
           if (ctx._strictRules?.has('no-dynamic-alloc')) {
             throw ctx.errorCode('E206', init, { detail: 'Set requires heap allocation' });
@@ -613,7 +613,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           const elemCType = tArg ? ctx.resolveType(tArg) : 'int32_t';
           const suffix = ctx.cTypeToIdent(elemCType);
           const setType = `TscSet_${suffix}`;
-          // never const in C С‚РђР¤ Set is a mutable struct
+          // never const in C — Set is a mutable struct
           p(`${setType} ${name} = tsc_set_create_${suffix}();`);
           const initArr = init.args?.[0]?.expr;
           if (initArr?.kind === 'ArrayLit') {
@@ -626,9 +626,9 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new Blob([...]) С‚Р–Рў two variants:
-        //   [int literals] С‚Р–Рў simple inline struct Blob {data, size, ?type}
-        //   [bufVar], {type:...} С‚Р–Рў TscBlob via tsc_blob_create
+        // new Blob([...]) → two variants:
+        //   [int literals] → simple inline struct Blob {data, size, ?type}
+        //   [bufVar], {type:...} → TscBlob via tsc_blob_create
         if (init?.kind === 'New' && init.name === 'Blob') {
           const firstArg = init.args?.[0]?.expr; // the array arg
           const secondArg = init.args?.[1]?.expr; // optional type arg
@@ -684,7 +684,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new URL(str) or new URL(path, base) С‚Р–Рў TscURL + tsc_url_parse / tsc_url_parse_relative
+        // new URL(str) or new URL(path, base) → TscURL + tsc_url_parse / tsc_url_parse_relative
         if (init?.kind === 'New' && init.name === 'URL') {
           ctx.includes.add('#include "std/url.h"');
           const firstArg = init.args?.[0] ? ctx.exprToC(init.args[0].expr, lines, depth) : 'STR_LIT("")';
@@ -699,7 +699,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new URLSearchParams(str) С‚Р–Рў TscURLSearchParams + tsc_search_params_parse
+        // new URLSearchParams(str) → TscURLSearchParams + tsc_search_params_parse
         if (init?.kind === 'New' && init.name === 'URLSearchParams') {
           ctx.includes.add('#include "std/url.h"');
           const strArg = init.args?.[0] ? ctx.exprToC(init.args[0].expr, lines, depth) : 'STR_LIT("")';
@@ -709,7 +709,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new Regex(pattern) С‚Р–Рў TscRegex + tsc_regex_compile
+        // new Regex(pattern) → TscRegex + tsc_regex_compile
         if (init?.kind === 'New' && init.name === 'Regex') {
           ctx.includes.add('#include "std/regex.h"');
           const patternC = init.args?.[0] ? ctx.exprToC(init.args[0].expr, lines, depth) : 'STR_LIT("")';
@@ -719,7 +719,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new Random(seed) С‚Р–Рў tsc_random_seed (TscRandom typedef is in runtime.h)
+        // new Random(seed) → tsc_random_seed (TscRandom typedef is in runtime.h)
         if (init?.kind === 'New' && init.name === 'Random') {
           const seedC = init.args?.[0] ? ctx.exprToC(init.args[0].expr, lines, depth) : '0';
           p(`TscRandom ${name} = tsc_random_seed(${seedC});`);
@@ -727,7 +727,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new SecureRandom() С‚Р–Рў error on embedded targets
+        // new SecureRandom() → error on embedded targets
         if (init?.kind === 'New' && init.name === 'SecureRandom') {
           if (ctx._cap('os') === false) {
             throw ctx.errorCode('E300', null, { detail: '"SecureRandom" is not available on embedded targets' });
@@ -742,14 +742,14 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new AsyncMutex() С‚Р–Рў TscAsyncMutex
+        // new AsyncMutex() → TscAsyncMutex
         if (init?.kind === 'New' && init.name === 'AsyncMutex') {
           p(`TscAsyncMutex ${name} = tsc_async_mutex_create();`);
           ctx.define(name, { ctype: 'TscAsyncMutex', varKind });
           return;
         }
 
-        // new AbortController() С‚Р–Рў TscAbortController
+        // new AbortController() → TscAbortController
         if (init?.kind === 'New' && init.name === 'AbortController') {
           p(`TscAbortController ${name} = tsc_abort_controller_create();`);
           ctx.define(name, { ctype: 'TscAbortController', varKind });
@@ -757,7 +757,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // new Channel<T>(cap) С‚Р–Рў Channel_T typedef + tsc_channel_create_T
+        // new Channel<T>(cap) → Channel_T typedef + tsc_channel_create_T
         if (init?.kind === 'New' && init.name === 'Channel') {
           const tArg = init.typeArgs?.[0];
           const innerCtype = tArg ? ctx.resolveType(tArg) : 'int32_t';
@@ -814,7 +814,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           }
         }
 
-        // new Weak<T>(src) С‚Р–Рў weak create
+        // new Weak<T>(src) → weak create
         if (!typeAnn && init?.kind === 'New' && init.name === 'Weak') {
           const tArg = init.typeArgs?.[0];
           if (tArg?.kind === 'TypeRef') {
@@ -827,7 +827,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           }
         }
 
-        // let w: Weak<T>; without init в†’ NULL-init weak pointer
+        // let w: Weak<T>; without init → NULL-init weak pointer
         if (typeAnn?.kind === 'TypeRef' && typeAnn.name === 'Weak' && !init) {
           const tArg = typeAnn.typeArgs?.[0];
           if (tArg?.kind === 'TypeRef') {
@@ -875,7 +875,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           }
         }
 
-        // w.upgrade() С‚Р–Рў weak upgrade (result needs arc_release inside null-check)
+        // w.upgrade() → weak upgrade (result needs arc_release inside null-check)
         if (!typeAnn && init?.kind === 'Call' &&
             init.callee?.kind === 'Member' && init.callee.prop === 'upgrade') {
           const weakSym2 = init.callee.object?.kind === 'Ident' ? ctx.lookup(init.callee.object.name) : null;
@@ -890,7 +890,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           }
         }
 
-        // let b = a where a is Arc С‚Р–Рў arc retain
+        // let b = a where a is Arc → arc retain
         // #414: an explicit `let b: Arc<T> = a` annotation takes the same
         // path — the !typeAnn gate used to drop it to a bare pointer copy
         // with no retain, no isArc flag and no scope release (the inferred
@@ -974,7 +974,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           const innerInit = (init?.kind === 'Cast' &&
             init.castType?.kind === 'TypeRef' && init.castType.name === ifaceName)
             ? init.expr : init;
-          // new Foo() С‚Р–Рў create temp var, then fat-ptr
+          // new Foo() → create temp var, then fat-ptr
           if (innerInit?.kind === 'New' && ctx.classes.has(innerInit.name) && !ctx.interfaces.has(innerInit.name)) {
             const className = innerInit.name;
             const classDef = ctx.classes.get(className);
@@ -995,7 +995,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
         // Fat-pointer assignment: let x: Interface = concreteVar  OR  let x: Interface = (concreteVar as Interface)
         if (typeAnn?.kind === 'TypeRef' && ctx.interfaces.has(typeAnn.name)) {
           const ifaceName = typeAnn.name;
-          // Unwrap cast: (concreteVar as Interface) С‚Р–Рў concreteVar
+          // Unwrap cast: (concreteVar as Interface) → concreteVar
           const innerInit2 = (init?.kind === 'Cast' && init.castType?.kind === 'TypeRef' && init.castType.name === ifaceName) ? init.expr : init;
           if (innerInit2?.kind !== 'Ident') { /* fall through */ }
           else {
@@ -1040,7 +1040,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
         if (!typeAnn && init && init.kind === 'Literal' && init.litType === 'number') {
           ctype = ctx._tsNameToCType(ctx._defaultNumber);
         }
-        // ObjLit with named fields and no type annotation С‚Р–Рў defer as individual consts (expanded at destructuring)
+        // ObjLit with named fields and no type annotation → defer as individual consts (expanded at destructuring)
         if (!typeAnn && init?.kind === 'ObjLit' && init.props?.length > 0 && init.props.every((p) => !p.spread && !p.computed)) {
           for (const p of init.props) {
             if (p.value) ctx._checkNoBareThrows(p.value);
@@ -1054,7 +1054,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
             // _ensureClassFree on a generic param backed by this shape).
             return { name: typeof p.key === 'string' ? p.key : '', typeAnn: { kind: 'TypeRef' as const, name: ft, typeArgs: [], _internal: true }, _ctype: ft };
           });
-          // Defer emission: don't create typedef or variable yet С‚РђР¤ expand at destructuring time
+          // Defer emission: don't create typedef or variable yet — expand at destructuring time
           ctx._deferredAnons.set(name, { fields, init });
           ctx.define(name, { ctype: anonName, varKind, initNode: init, deferredAnon: true });
           ctx.classes.set(anonName, { isStruct: true, fields });
@@ -1236,7 +1236,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // String literal union: handle string literal init С‚Р–Рў enum value
+        // String literal union: handle string literal init → enum value
         if (enumDef2?.isStringLiteralUnion && init?.kind === 'Literal' && init.litType === 'string') {
           const val = init.value;
           if (!(enumDef2.members as string[] | undefined)?.includes(val)) {
@@ -1257,14 +1257,14 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           }
         }
 
-        // TypeFixedArray С‚Р–Рў C stack array: int32_t arr[N] = {elems}
+        // TypeFixedArray → C stack array: int32_t arr[N] = {elems}
         if (typeAnn?.kind === 'TypeFixedArray') {
           const et = ctx.resolveType(typeAnn.element);
           const size = typeAnn.size;
           if (init?.kind === 'ArrayLit') {
             const elems = ctx.arrayLitToC(init, et, lines, depth);
             if (elems.length === 1) {
-              // Single-element: C fill/zero-init shorthand (e.g. [0] С‚Р–Рў {0})
+              // Single-element: C fill/zero-init shorthand (e.g. [0] → {0})
               p(`${et} ${name}[${size}] = {${elems[0]}};`);
             } else if (elems.length !== size) {
               throw ctx.errorCode('E113', null, { detail: `array literal has ${elems.length} elements but type ${ctx.ctypeToTsName(et)}[${size}] requires exactly ${size}` });
@@ -1397,7 +1397,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
             ctx.define(name, { ctype, varKind });
             return;
           }
-          const elemIdent = ctype.slice(6); // Array_i32 С‚Р–Рў i32
+          const elemIdent = ctype.slice(6); // Array_i32 → i32
           const etC2 = ctx._arrIdentToCType(elemIdent);
           ctx._ensureArrayStruct(ctype, etC2);
           // #384 A3: `let b = arr2[0]` (nested owned array) never reaches
@@ -1445,7 +1445,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           return;
         }
 
-        // Tuple init: let pair: [i32, string] = [1, "hello"] С‚Р–Рў struct init
+        // Tuple init: let pair: [i32, string] = [1, "hello"] → struct init
         {
           const tupleDef1 = ctx.classes.get(ctype);
           if (tupleDef1?.isTuple && init?.kind === 'ArrayLit') {
@@ -1454,7 +1454,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
             let fieldIdx = 0;
             for (const el of init.elems) {
               if (el.spread) {
-                // spread: [...p] С‚Р–Рў copy all fields
+                // spread: [...p] → copy all fields
                 const spreadSrc = ctx.exprToC(el.expr, lines, depth);
                 const srcType = ctx.inferType(el.expr);
                 const srcDef = ctx.classes.get(srcType);
@@ -1479,7 +1479,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                 const tailVals = tailElems.map((e: { expr: Expression }) => ctx.exprToC(e.expr, lines, depth)).join(', ');
                 lines.push(`${field.elemType} ${tailVar}[] = {${tailVals}};`);
                 initParts.push(`.${field.name} = ${tailVar}`);
-                // Skip tail_len field С‚РђР¤ add length directly
+                // Skip tail_len field — add length directly
                 fieldIdx++; // skip _tail_len field
                 initParts.push(`._tail_len = ${tailElems.length}`);
                 break; // rest consumes all remaining elements
@@ -1766,7 +1766,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
               ctx._registerCleanup(`tsc_env_release(${name}.env)`);
             }
           } else if (init.kind === 'ObjLit' && enumDef2?.isPartial) {
-            // Partial<T> ObjLit: expand { name: "Alice" } С‚Р–Рў { .has_name = true, .name = ..., .has_age = false }
+            // Partial<T> ObjLit: expand { name: "Alice" } → { .has_name = true, .name = ..., .has_age = false }
             const provided = new Map();
             for (const prop of init.props) {
               if (!prop.spread && !prop.computed) {
@@ -1866,14 +1866,14 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
             }
             let initC: string;
             ctx._checkLiteralFitsType(init, ctype);
-            // Float literal with fractional part в†’ integer type: error
+            // Float literal with fractional part → integer type: error
             if (typeAnn && init.kind === 'Literal' && init.litType === 'number') {
               const fval = parseFloat(init.value.replace(/_/g, ''));
               if (!Number.isInteger(fval)) {
                 const di = ctx._numericTypeInfo(ctype);
                 if (di && di.kind === 'int') {
                   const dstTs = ctx.ctypeToTsName(ctype);
-                  throw ctx.errorCode('E100', null, { detail: `float literal ${init.value} assigned to integer type ${dstTs} вЂ” fractional part will be lost\nhint: use '${init.value} as ${dstTs}' for explicit truncation, or Math.trunc(${init.value})` });}
+                  throw ctx.errorCode('E100', null, { detail: `float literal ${init.value} assigned to integer type ${dstTs} — fractional part will be lost\nhint: use '${init.value} as ${dstTs}' for explicit truncation, or Math.trunc(${init.value})` });}
               }
             }
             if (init.kind === 'Literal' && (init.litType === 'number' || init.litType === 'char' || init.litType === 'bigint')) {
@@ -1939,13 +1939,13 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                     throw ctx.errorCode('E100', null, { detail: `cannot implicitly convert ${srcTs} to ${dstTs}: use "as ${dstTs}"` });
                   }
                 }
-                // C-level widening cast for size_t в†’ int64_t
+                // C-level widening cast for size_t → int64_t
                 if (ctype === 'int64_t' && srcType === 'size_t') {
                   initC = `(int64_t)${initC}`;
                 }
               }
             }
-            // computed() в†’ Signal_T var (Signal is the result type, not raw T)
+            // computed() → Signal_T var (Signal is the result type, not raw T)
             if (ctx._lastComputedSigType) {
               const _sigType = ctx._lastComputedSigType;
               const _sigElemIdent = ctx._lastComputedElemType;
@@ -1987,7 +1987,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
               }
               ctx._registerCleanup(`tsc_string_release(${name})`);
             } else {
-              // Detect Ref/Mut return before effQual вЂ” Mut return suppresses const qualifier
+              // Detect Ref/Mut return before effQual — Mut return suppresses const qualifier
               let _retBorrowMode: string | null = null;
               if (init?.kind === 'Call' && init.callee?.kind === 'Ident') {
                 const _fnSym = ctx.lookup(init.callee.name);
@@ -2001,7 +2001,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
               const effQual = (ctx._lastArrayElemReturn || ctx._lastSuppressConst || _retBorrowMode === 'Mut') ? '' : qualifier;
               ctx._lastArrayElemReturn = undefined;
               ctx._lastSuppressConst = undefined;
-              // D6: Conservative lifetime binding вЂ” borrow all Ref/Mut arguments
+              // D6: Conservative lifetime binding — borrow all Ref/Mut arguments
               if (_retBorrowMode) {
                 ctx._trackBorrowForRefReturn(init as unknown as Call, name, _retBorrowMode);
               }
@@ -2151,7 +2151,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                   }
                 }
               } else if (init.kind === 'Member' && init.object.kind === 'Ident') {
-                // Field move: let d = obj.field в†’ mark field as moved
+                // Field move: let d = obj.field → mark field as moved
                 const objSym = ctx.lookup(init.object.name);
                 const objDef = objSym?.ctype ? ctx.classes.get(objSym.ctype) : null;
                 const fieldType = objDef?.fields?.find((f) => f.name === init.prop);

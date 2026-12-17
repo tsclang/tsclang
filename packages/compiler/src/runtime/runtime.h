@@ -12,32 +12,32 @@
 
 /*
 
- * TSClang runtime РІР‚вЂќ header-only
+ * TSClang runtime — header-only
  * Included by all generated C files: gcc -I src/runtime
  *
- * Type mapping (TSClang РІвЂ вЂ™ C):
- *   i8РІвЂ вЂ™int8_t   i16РІвЂ вЂ™int16_t   i32РІвЂ вЂ™int32_t   i64РІвЂ вЂ™int64_t
- *   u8РІвЂ вЂ™uint8_t  u16РІвЂ вЂ™uint16_t  u32РІвЂ вЂ™uint32_t  u64РІвЂ вЂ™uint64_t
- *   f32РІвЂ вЂ™float   f64РІвЂ вЂ™double    boolРІвЂ вЂ™bool      usizeРІвЂ вЂ™size_t
- *   stringРІвЂ вЂ™String
+ * Type mapping (TSClang → C):
+ *   i8→int8_t   i16→int16_t   i32→int32_t   i64→int64_t
+ *   u8→uint8_t  u16→uint16_t  u32→uint32_t  u64→uint64_t
+ *   f32→float   f64→double    bool→bool      usize→size_t
+ *   string→String
  *
  * console.log(x) rules (see codegen/calls/console.js):
- *   string literal  РІвЂ вЂ™ printf("...\n")
- *   i32             РІвЂ вЂ™ printf("%d\n", v)
- *   i16/i8          РІвЂ вЂ™ printf("%d\n", (int)v)
- *   u32             РІвЂ вЂ™ printf("%u\n", v)
- *   u16/u8          РІвЂ вЂ™ printf("%u\n", (unsigned)v)
- *   i64             РІвЂ вЂ™ printf("%lld\n", (long long)v)
- *   u64             РІвЂ вЂ™ printf("%llu\n", (unsigned long long)v)
- *   f64             РІвЂ вЂ™ tsc_dtoa(v) РІвЂ вЂ™ printf("%s\n", ...)
- *   f32             РІвЂ вЂ™ tsc_dtoa((double)v) РІвЂ вЂ™ printf("%s\n", ...)
- *   bool            РІвЂ вЂ™ printf("%s\n", v ? "true" : "false")
- *   char            РІвЂ вЂ™ printf("%c\n", v)
- *   size_t          РІвЂ вЂ™ printf("%u\n", (unsigned)v)
- *   String          РІвЂ вЂ™ printf("%s\n", v.data)  (%.*s for string refs)
- *   String* (deref) РІвЂ вЂ™ printf("%s\n", v->data)
- *   multi-arg       РІвЂ вЂ™ single printf with merged format string
- * console.error/warn/debug РІвЂ вЂ™ fprintf(stderr, ...)
+ *   string literal  → printf("...\n")
+ *   i32             → printf("%d\n", v)
+ *   i16/i8          → printf("%d\n", (int)v)
+ *   u32             → printf("%u\n", v)
+ *   u16/u8          → printf("%u\n", (unsigned)v)
+ *   i64             → printf("%lld\n", (long long)v)
+ *   u64             → printf("%llu\n", (unsigned long long)v)
+ *   f64             → tsc_dtoa(v) → printf("%s\n", ...)
+ *   f32             → tsc_dtoa((double)v) → printf("%s\n", ...)
+ *   bool            → printf("%s\n", v ? "true" : "false")
+ *   char            → printf("%c\n", v)
+ *   size_t          → printf("%u\n", (unsigned)v)
+ *   String          → printf("%s\n", v.data)  (%.*s for string refs)
+ *   String* (deref) → printf("%s\n", v->data)
+ *   multi-arg       → single printf with merged format string
+ * console.error/warn/debug → fprintf(stderr, ...)
  */
 
 #pragma once
@@ -93,7 +93,7 @@
 #endif
 #endif
 
-/* Math constants РІР‚вЂќ POSIX extensions, not guaranteed by C99 */
+/* Math constants — POSIX extensions, not guaranteed by C99 */
 #ifndef M_E
 #define M_E        2.718281828459045235360
 #endif
@@ -242,7 +242,7 @@ static inline d64_t tsc_div_d64(d64_t a, d64_t b) {
 }
 
 /* -------------------------------------------------------------------------
- * Allocation helpers РІР‚вЂќ fail-fast on OOM
+ * Allocation helpers — fail-fast on OOM
  * All heap allocations in the runtime go through these wrappers.
  * If malloc/realloc returns NULL, a panic is emitted instead of a segfault.
  * ------------------------------------------------------------------------- */
@@ -348,7 +348,7 @@ static inline void tsc_arena_reset(Arena *a) { a->_cursor = 0; }
 static inline size_t tsc_arena_used(const Arena *a) { return a->_cursor; }
 
 /* -------------------------------------------------------------------------
- * String РІР‚вЂќ immutable, ARC on desktop, rodata-only on embedded
+ * String — immutable, ARC on desktop, rodata-only on embedded
  * ------------------------------------------------------------------------- */
 #ifdef TSC_EMBEDDED
 typedef struct {
@@ -440,9 +440,9 @@ static inline void tsc_string_release(String s) {
 static inline String tsc_string_clone(String s) { tsc_string_retain(s); return s; }
 
 /* -------------------------------------------------------------------------
- * TSC_STRING_GET_CHAR РІР‚вЂќ PROGMEM-aware single-char read
+ * TSC_STRING_GET_CHAR — PROGMEM-aware single-char read
  * On AVR, strings with capacity==0 are in PROGMEM (flash).
- * On desktop, all strings are in RAM РІР‚вЂќ direct access.
+ * On desktop, all strings are in RAM — direct access.
  * Used by the compiler for s[i] string indexing.
  * ------------------------------------------------------------------------- */
 #ifdef __AVR__
@@ -642,7 +642,7 @@ static inline void tsc_env_release(void *env) {
 }
 
 /* -------------------------------------------------------------------------
- * Error (stub РІР‚вЂќ proper heap allocation added in Phase 3)
+ * Error (stub — proper heap allocation added in Phase 3)
  * ------------------------------------------------------------------------- */
 typedef struct TscError {
     String message;
@@ -654,7 +654,7 @@ typedef struct MathError {
 } MathError;
 
 /* -------------------------------------------------------------------------
- * performance.now() РІР‚вЂќ milliseconds since program start
+ * performance.now() — milliseconds since program start
  * _tsc_t0 is set in TSC_INIT() which the compiler inserts at top of main()
  * ------------------------------------------------------------------------- */
 static double _tsc_t0 = 0.0;
@@ -734,7 +734,7 @@ static inline TscPerfEntry tsc_performance_measure(String name, String startMark
     return (TscPerfEntry){name, _en - _st, _st};
 }
 
-/* Console UART init РІР‚вЂќ hardware UART setup on embedded targets. The stdout/
+/* Console UART init — hardware UART setup on embedded targets. The stdout/
  * stderr FILE binding stays (PLAN-IO 7.1): it serves *user* calls to printf
  * and stdio from std/libc. The runtime's own emission goes through the
  * tsc_out and tsc_err Writer family below (PLAN-IO 7.2, #326). */
@@ -775,7 +775,7 @@ static inline void _tsc_console_init(void) {}
 #define TSC_INIT() do { _tsc_init(); _tsc_console_init(); } while(0)
 
 /* -------------------------------------------------------------------------
- * Date РІР‚вЂќ legacy JS-compatible date/time type (ms since Unix epoch)
+ * Date — legacy JS-compatible date/time type (ms since Unix epoch)
  * ------------------------------------------------------------------------- */
 typedef struct { int64_t ms; } Date;
 
@@ -935,7 +935,7 @@ static inline String tsc_date_to_string(Date d) {
  * diagnostics emit through the bound err Writer, printf-free. */
 
 /* -------------------------------------------------------------------------
- * TscRandom РІР‚вЂќ xorshift64 PRNG
+ * TscRandom — xorshift64 PRNG
  * ------------------------------------------------------------------------- */
 typedef struct { uint64_t state; } TscRandom;
 static inline TscRandom tsc_random_seed(uint64_t seed) {
@@ -983,7 +983,7 @@ static inline TscRandom tsc_random_default(void) {
  * ------------------------------------------------------------------------- */
 
 /* -------------------------------------------------------------------------
- * ARC РІР‚вЂќ Atomic Reference Counting
+ * ARC — Atomic Reference Counting
  * All Arc<T> structs have int32_t _refcount as their first field.
  * Weak<T> structs also have int32_t _weakcount as their second field.
  * tsc_arc_alloc sets _refcount = 1; all other fields are zero-initialized.
@@ -1027,7 +1027,7 @@ static inline opt_u8 tsc_string_at(String s, int32_t idx) {
 }
 
 /* -------------------------------------------------------------------------
- * TscMap РІР‚вЂќ simple array-backed stringРІвЂ вЂ™value map (up to 64 entries)
+ * TscMap — simple array-backed string→value map (up to 64 entries)
  * ------------------------------------------------------------------------- */
 #define TSC_MAP_CAP 64
 
@@ -1053,7 +1053,7 @@ static inline void tsc_map_delete_impl_##SUFFIX(TscMap_##SUFFIX *m, K key) { \
             m->size--; return; } } } \
 static inline void tsc_map_clear_##SUFFIX(TscMap_##SUFFIX *m) { m->size = 0; }
 
-/* get returns opt_V РІР‚вЂќ expanded at call site where opt_V is already typedef'd */
+/* get returns opt_V — expanded at call site where opt_V is already typedef'd */
 #define tsc_map_get_string_i32(_m_, _key_) ({ \
     const TscMap_string_i32 *_mm_ = (_m_); \
     String _kk_ = (_key_); \
@@ -1135,7 +1135,7 @@ TSC_MAP_DECL(String, String, string_string)
 #define tsc_map_free_string_string(m) ((void)(m))
 
 /* -------------------------------------------------------------------------
- * Map.groupBy / Object.groupBy РІР‚вЂќ group array elements by key into Map<K, T[]>
+ * Map.groupBy / Object.groupBy — group array elements by key into Map<K, T[]>
  * Struct typedef (TscMap_string_array_<T>) emitted by codegen.
  * ------------------------------------------------------------------------- */
 
@@ -1188,7 +1188,7 @@ TSC_MAP_DECL(String, String, string_string)
     _r_; })
 
 /* -------------------------------------------------------------------------
- * TscSet РІР‚вЂќ simple array-backed set (up to 64 entries)
+ * TscSet — simple array-backed set (up to 64 entries)
  * ------------------------------------------------------------------------- */
 #define TSC_SET_CAP 64
 
@@ -1474,7 +1474,7 @@ static inline void tsc_set_clear_string(TscSet_string *_s) { _s->size = 0; }
  * goes to the bound err Writer (byte-identical, printf-free). _Noreturn
  * guard for cc65 (TSC_NES) travels with them. */
 
-/* tsc_capture_stack РІР‚вЂќ capture call stack as string (stub for desktop) */
+/* tsc_capture_stack — capture call stack as string (stub for desktop) */
 static inline String tsc_capture_stack(void) {
     static const char _tsc_stack_stub[] = "(stack trace not available)";
     return _tsc_str_make(_tsc_stack_stub, sizeof(_tsc_stack_stub) - 1, 0);
@@ -1682,7 +1682,7 @@ static inline bool tsc_string_eq(String a, String b) {
     return _tsc_str_eq(a, b);
 }
 
-/* Concatenate two strings РІвЂ вЂ™ new heap String */
+/* Concatenate two strings → new heap String */
 static inline String tsc_string_concat(String a, String b) {
     size_t len = a.length + b.length;
     char *buf = _tsc_str_malloc(len + 1);
@@ -1692,7 +1692,7 @@ static inline String tsc_string_concat(String a, String b) {
     return _tsc_str_make(buf, len, len + 1);
 }
 
-/* Concatenate N strings РІвЂ вЂ™ single heap allocation (avoids intermediate leaks) */
+/* Concatenate N strings → single heap allocation (avoids intermediate leaks) */
 static inline String tsc_string_concat_n(const String *parts, size_t n) {
     size_t total = 0;
     for (size_t i = 0; i < n; i++) total += parts[i].length;
@@ -1706,7 +1706,7 @@ static inline String tsc_string_concat_n(const String *parts, size_t n) {
     return _tsc_str_make(buf, total, total + 1);
 }
 
-/* Format string РІвЂ вЂ™ new heap String (like sprintf) */
+/* Format string → new heap String (like sprintf) */
 #ifdef __AVR__
 static size_t _tsc_format_impl(char *buf, const char *fmt, va_list ap) {
     size_t len = 0;
@@ -1814,7 +1814,7 @@ static inline String tsc_string_format(const char *fmt, ...) {
 #endif
 
 /* -------------------------------------------------------------------------
- * String query methods (return primitive types РІР‚вЂќ no heap issue)
+ * String query methods (return primitive types — no heap issue)
  * ------------------------------------------------------------------------- */
 
 static inline bool tsc_string_includes(String s, String sub) {
@@ -2110,7 +2110,7 @@ static inline int _tsc_parse_prefixed_i64(const char *b, int64_t *out) {
         if (e == s || *e != '\0') return 0;
         *out = (int64_t)v; return 1;
     }
-    /* decimal: allow float-like input (parseInt("3.14") РІвЂ вЂ™ 3), truncate fraction */
+    /* decimal: allow float-like input (parseInt("3.14") → 3), truncate fraction */
     char *e; double dv = strtod(b, &e);
     if (e == b) return 0;
     *out = (int64_t)dv; return 1;
@@ -2336,7 +2336,7 @@ typedef struct { uint8_t *data; size_t length; size_t capacity; } Array_u8;
 
 typedef struct { bool has_value; String value; } opt_string;
 
-/* process.env.get(key) РІвЂ вЂ™ opt_string  (key must be null-terminated РІР‚вЂќ string literals are) */
+/* process.env.get(key) → opt_string  (key must be null-terminated — string literals are) */
 static inline opt_string tsc_env_get(String key) {
     const char *v = getenv(key.data);
     if (!v) return (opt_string){false, _tsc_str_make(NULL, 0, 0)};
@@ -2356,7 +2356,7 @@ static inline Array_string tsc_make_argv(int argc, char **argv) {
 }
 
 /* -------------------------------------------------------------------------
- * Array functions РІР‚вЂќ GCC statement-expression macros so they can reference
+ * Array functions — GCC statement-expression macros so they can reference
  * Array_T and opt_T types defined AFTER #include "runtime.h".
  * -------------------------------------------------------------------------
  */
@@ -3610,7 +3610,7 @@ static inline int _tsc_cmp_string_asc(const void *a, const void *b) {
 } while(0)
 
 /* -------------------------------------------------------------------------
- * Map<string, string> РІР‚вЂќ keys, values, entries, forEach
+ * Map<string, string> — keys, values, entries, forEach
  * ------------------------------------------------------------------------- */
 
 #define tsc_map_keys_string_string(_m_) ({ \
@@ -3719,7 +3719,7 @@ static inline bool tsc_graphemes_next(TscGraphemeIter *it, String *out) {
 }
 
 /* -------------------------------------------------------------------------
- * UTF-8 encode/decode (work on any Array_u8-compatible struct РІР‚вЂќ use macros)
+ * UTF-8 encode/decode (work on any Array_u8-compatible struct — use macros)
  * Array_u8 is defined by codegen; these macros expand at call site.
  * ------------------------------------------------------------------------- */
 #define tsc_encode_utf8(_tsc_str) ({ \
@@ -3781,7 +3781,7 @@ static inline void tsc_abort_controller_free(TscAbortController *ctrl) {
 }
 
 /* -------------------------------------------------------------------------
- * AsyncMutex РІР‚вЂќ non-blocking mutex for async coordination on event loop
+ * AsyncMutex — non-blocking mutex for async coordination on event loop
  * Simple boolean lock; in a real event loop the waiter queue would be
  * implemented with callbacks, but for single-threaded async state machines
  * a plain bool is sufficient.
@@ -3809,7 +3809,7 @@ static inline bool tsc_async_mutex_is_locked(TscAsyncMutex *m) {
 }
 
 /* -------------------------------------------------------------------------
- * Thread runtime РІР‚вЂќ tsc_thread_t, tsc_thread_spawn, tsc_thread_join
+ * Thread runtime — tsc_thread_t, tsc_thread_spawn, tsc_thread_join
  * Uses Win32 threads on Windows, pthreads elsewhere.
  * ------------------------------------------------------------------------- */
 #ifndef TSC_EMBEDDED
@@ -4168,7 +4168,7 @@ static inline bool tsc_event_available_KeyEvent(EventReader_KeyEvent *er) {
 #define tsc_event_poll_KeyEvent(er) tsc_channel_try_receive_KeyEvent((er)->_inner)
 
 /* -------------------------------------------------------------------------
- * Async event loop РІР‚вЂќ simple synchronous stub for desktop targets
+ * Async event loop — simple synchronous stub for desktop targets
  * ------------------------------------------------------------------------- */
 #ifndef TSC_EMBEDDED
 
@@ -4180,7 +4180,7 @@ typedef void (*_TscPollFn)(void *);
     while (!_sm._done) (poll_fn)(&_sm); \
 } while (0)
 
-/* Timer stubs: synchronous РІР‚вЂќ callbacks fire immediately, intervals fire once */
+/* Timer stubs: synchronous — callbacks fire immediately, intervals fire once */
 typedef int32_t _TscTimerId;
 
 static inline _TscTimerId tsc_set_timeout(void (*fn)(void), int32_t ms) {
@@ -4198,11 +4198,11 @@ static inline _TscTimerId tsc_set_interval(void (*fn)(void), int32_t ms) {
 static inline void tsc_clear_timeout(_TscTimerId id) { (void)id; }
 static inline void tsc_clear_interval(_TscTimerId id) { (void)id; }
 
-/* Sleep awaitable РІР‚вЂќ real wall-clock timing (#398 Ш1). The awaitable
+/* Sleep awaitable — real wall-clock timing (#398 Ш1). The awaitable
  * records its start time; the poll contract depends on the scheduler:
- *   cooperative (default): block out the remaining delay, then mark done РІР‚вЂќ
+ *   cooperative (default): block out the remaining delay, then mark done —
  *     the single driving loop has nothing else to do while waiting;
- *   TSC_SCHEDULER_LIBUV: non-blocking elapsed check РІР‚вЂќ the uv idle handle
+ *   TSC_SCHEDULER_LIBUV: non-blocking elapsed check — the uv idle handle
  *     re-polls, so other loop work keeps running between checks.
  * Platforms with no clock (TSC_NO_POSIX and not _WIN32) keep the historical
  * immediate-done stub: tsc_performance_now() is a constant 0.0 there. */
@@ -4244,7 +4244,7 @@ static inline void tsc_sleep_poll(TscSleepAwaitable *self) {
 #endif /* TSC_EMBEDDED */
 
 /* -------------------------------------------------------------------------
- * TSC_RUN_ASYNC РІР‚вЂќ drive async main state machine to completion.
+ * TSC_RUN_ASYNC — drive async main state machine to completion.
  * Default (cooperative): busy spin.  With TSC_SCHEDULER_LIBUV: uv_idle_t.
  * ------------------------------------------------------------------------- */
 #ifndef TSC_EMBEDDED

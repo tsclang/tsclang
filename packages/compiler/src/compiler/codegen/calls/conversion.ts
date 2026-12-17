@@ -12,7 +12,7 @@ export function _dispatchConversion(ctx: CodeGenContext, node: Call, lines: stri
           return `STR_LIT_RUNTIME(${objSym!.ctype}_values[(int)${objC}]).data`;
         }
       }
-      // EnumMember.toString() вЂ” callee.object is Member (Dir.North), prop is 'toString'
+      // EnumMember.toString() — callee.object is Member (Dir.North), prop is 'toString'
       if (callee.prop === 'toString' && callee.object.kind === 'Member') {
         const enumName = callee.object.object.kind === 'Ident' ? callee.object.object.name : null;
         const enumDef = enumName ? ctx.classes.get(enumName) : null;
@@ -33,7 +33,7 @@ export function _dispatchConversion(ctx: CodeGenContext, node: Call, lines: stri
           return `${enumDef._cname ?? callee.object.name}_values`;
         }
       }
-      // Enum.fromValue(n) вЂ” needs helper function emitted at top
+      // Enum.fromValue(n) — needs helper function emitted at top
       if (callee.prop === 'fromValue' && callee.object.kind === 'Ident') {
         const enumName = callee.object.name;
         const enumDef = ctx.classes.get(enumName);
@@ -273,7 +273,7 @@ export function _dispatchConversion(ctx: CodeGenContext, node: Call, lines: stri
       _setOptIsNullHint(args[0]?.expr);
       return `tsc_try_parse_i32(${ctx.exprToC(args[0].expr, lines, depth)})`;
     }
-    // Number(s) в†’ alias for parseFloat(s) в†’ f64 | null
+    // Number(s) → alias for parseFloat(s) → f64 | null
     if (callee.kind === 'Ident' && callee.name === 'Number' && args.length === 1) {
       ctx._ensureOptStruct('opt_f64', 'double');
       _setOptIsNullHint(args[0]?.expr);
@@ -330,7 +330,7 @@ export function _dispatchConversion(ctx: CodeGenContext, node: Call, lines: stri
       return `(${argType})(${argC})`;
     }
 
-    // String(n) constructor в†’ tsc_T_to_string(n)
+    // String(n) constructor → tsc_T_to_string(n)
     if (callee.kind === 'Ident' && callee.name === 'String' && args.length === 1) {
       const argNode = args[0].expr;
       const argType = ctx.inferType(argNode);

@@ -90,7 +90,7 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
       return `(${target}){ ._done = true, ._ok = false, ._error = ${argC} }`;
     }
 
-    // Namespace import: Lib.someFunc(...) в†’ desugar to Ident call
+    // Namespace import: Lib.someFunc(...) → desugar to Ident call
     if (callee.kind === 'Member' && callee.object?.kind === 'Ident') {
       const nsSym = ctx.lookup(callee.object.name);
       if (nsSym?._isNamespace) {
@@ -104,7 +104,7 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
       }
     }
 
-    // Generator .next() call: gen.next() в†’ genFn_next(&gen, ...storedArgs)
+    // Generator .next() call: gen.next() → genFn_next(&gen, ...storedArgs)
     if (callee.kind === 'Member' && callee.prop === 'next') {
       const objName = callee.object?.kind === 'Ident' ? callee.object.name : null;
       const sym = typeof objName === 'string' ? ctx.lookup(objName) : null;
@@ -172,7 +172,7 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
       }
     }
 
-    // super(args) in constructor в†’ initialize base struct
+    // super(args) in constructor → initialize base struct
     if (callee.kind === 'Ident' && callee.name === 'super') {
       const selfSym = ctx.lookup('self');
       const cls = selfSym ? ctx.classes.get(selfSym.ctype!) : null;
@@ -191,7 +191,7 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
         }
         return `self._base.message = ${msgC}`;
       } else if (superClass) {
-        // super(args) в†’ self._base = BaseClass_new(args)
+        // super(args) → self._base = BaseClass_new(args)
         const argsC = ctx.argsToC(args, lines, depth);
         return `self._base = ${superClass}_new(${argsC})`;
       }
@@ -247,7 +247,7 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
       return `${fnName}(((void *)0)${argsC ? ', ' + argsC : ''})`;
     }
 
-    // Plain function call вЂ” look up mangled name in scope
+    // Plain function call — look up mangled name in scope
     let calleeC;
     let sym: SymbolInfo | null = null;
     if (callee.kind === 'Ident') {
@@ -370,7 +370,7 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
     if (sym?._isLibcVariadic || sym?._isScalarVariadic) {
       const _libcVmap: Record<string, string> = { printf: 'vprintf', fprintf: 'vfprintf', sprintf: 'vsprintf', snprintf: 'vsnprintf', scanf: 'vscanf', sscanf: 'vsscanf', fscanf: 'vfscanf' };
       const _toRawArg = (a: Argument): { isVaList?: boolean; vaListName?: string; raw?: string } => {
-        // Spread of a va_list в†’ va_list variable name (for v-variant forwarding)
+        // Spread of a va_list → va_list variable name (for v-variant forwarding)
         if (a.spread) {
           const spreadSym = a.expr?.kind === 'Ident' ? ctx.lookup(a.expr.name) : null;
           if (spreadSym?._isVaList) return { isVaList: true, vaListName: spreadSym._vaListName };
@@ -410,7 +410,7 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
       }
     }
 
-    // Check if callee has a rest param вЂ” if so, bundle variadic args into a temp array
+    // Check if callee has a rest param — if so, bundle variadic args into a temp array
     const symParams = sym?.params;
     const restIdx = symParams ? symParams.findIndex((p: { rest?: boolean }) => p.rest) : -1;
     if (restIdx >= 0) {
@@ -445,7 +445,7 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
     }
 
     // If we have symParams, coerce string literals to enum values for string-literal-union params
-    // (only when no spread args вЂ” spread needs argsToC expansion)
+    // (only when no spread args — spread needs argsToC expansion)
     const hasSpreadArgs = args.some((a: { spread?: boolean }) => a.spread);
     if (symParams && !hasSpreadArgs) {
       const I = ' '.repeat(ctx.indent * depth);
@@ -511,7 +511,7 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
           }
         }
         // Interface param (or Mut<Interface>): wrap concrete class arg in fat pointer
-        // Also handle `c as Shape` cast вЂ” unwrap to the inner ident
+        // Also handle `c as Shape` cast — unwrap to the inner ident
         const ifaceName = ctx._getIfaceParamName(param.typeAnn);
         const rawArgExpr = (ifaceName && a.expr.kind === 'Cast' &&
           a.expr.castType?.kind === 'TypeRef' && a.expr.castType.name === ifaceName)

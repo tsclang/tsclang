@@ -237,7 +237,7 @@ export function _dispatchStdUrl(ctx: CodeGenContext, node: Call, lines: string[]
     const { callee, args } = node;
     // URL / URLSearchParams method calls
     if (ctx._stdUrlImported && callee.kind === 'Member') {
-      // u.searchParams.get/set/delete вЂ” callee.object is Member (u.searchParams)
+      // u.searchParams.get/set/delete — callee.object is Member (u.searchParams)
       if (callee.object.kind === 'Member' && callee.object.prop === 'searchParams') {
         const urlObj = callee.object.object;
         const urlSym = urlObj.kind === 'Ident' ? ctx.lookup(urlObj.name) : null;
@@ -262,7 +262,7 @@ export function _dispatchStdUrl(ctx: CodeGenContext, node: Call, lines: string[]
           }
         }
       }
-      // p.get(key) вЂ” URLSearchParams standalone
+      // p.get(key) — URLSearchParams standalone
       if (callee.object.kind === 'Ident') {
         const _spSym = ctx.lookup(callee.object.name);
         if (_spSym?._isURLSearchParams) {
@@ -356,7 +356,7 @@ export function _dispatchStdSignal(ctx: CodeGenContext, node: Call, lines: strin
         walkFreeVars(arrow.body);
 
         // Emit env struct and static captured:
-        // if topLevel has global statics already в†’ append there; else use typedefs (stays adjacent to Signal typedef)
+        // if topLevel has global statics already → append there; else use typedefs (stays adjacent to Signal typedef)
         let _envInTopLevel = false;
         if (capturedSignals.size > 0) {
           const envName = `_closure_${n}_env`;

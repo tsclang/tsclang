@@ -275,7 +275,7 @@ export function _dispatchConcurrency(ctx: CodeGenContext, node: Call, lines: str
       }
     }
 
-    // Thread.spawn(lambda) вЂ” handled in VarDecl; here for stmt-level call
+    // Thread.spawn(lambda) — handled in VarDecl; here for stmt-level call
     if (callee.kind === 'Member' &&
         callee.object?.kind === 'Ident' && callee.object.name === 'Thread' &&
         callee.prop === 'spawn') {
