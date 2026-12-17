@@ -1115,6 +1115,39 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
         }
       }
     }
+    // #414: Arc<T> Ident receiver — `let a: Arc<T> = new T()` keeps the handle
+    // `T *` as the binding's C type (the same shape pool refs use above), so
+    // the call goes through the pointer: X_m(a), no `&`. The value branch
+    // below expects the bare class name in classSym.ctype and the #410
+    // !classSym branch never sees an Ident, so without this branch the call
+    // fell to the blind dot fallback (a.m() — invalid C). A move method is
+    // rejected with E016: the handle is a borrowed shared reference, and
+    // consuming it by value would break the refcount contract (#385 — same
+    // rationale as pool refs above). Weak<T> stays out: Weak-only classes
+    // are not arc-marked (_isArcPtrType contract), weak access goes through
+    // the upgrade protocol instead.
+    const _arcIdentCls = _isArcPtrType(ctx, classSym?.ctype);
+    if (_arcIdentCls) {
+      const arcCls = ctx.classes.get(_arcIdentCls);
+      const methodInfo = arcCls?._methodNames?.get(prop);
+      if (methodInfo?.isMoveMethod) {
+        throw ctx.errorCode('E016', callee, { borrow_type: 'Arc<T>', name: baseObject.kind === 'Ident' ? baseObject.name : '?' });
+      }
+      if (methodInfo?.isExplicitMut && classSym?.varKind === 'const') {
+        throw ctx.errorCode('E013');
+      }
+      // #382 Ф4: async method — state machine, not a C function (see above)
+      if (methodInfo?.isAsync) {
+        throw ctx.errorCode('E415', callee, { detail: `TypeError: async method '${_arcIdentCls}.${prop}' must be awaited — 'await obj.${prop}()'; calling an async method without await is not supported` });
+      }
+      if (methodInfo) {
+        ctx._moveMarkOwnedArgs(args, _resolveMarkableParams(ctx, methodInfo.params), lines, depth);
+        return `${_arcIdentCls}_${prop}(${objC}${argsC ? ', ' + argsC : ''})`;
+      }
+      // A user-written clone() is a regular methodInfo above (borrowing
+      // self, handle passed through); the derived .clone() (no user method)
+      // falls through to the #387 p2 Arc branch below via inferType.
+    }
     if (classSym?.ctype && ctx.classes.has(classSym.ctype)) {
       const classDef2 = ctx.classes.get(classSym.ctype);
       const methodInfo2 = classDef2?._methodNames?.get(prop);

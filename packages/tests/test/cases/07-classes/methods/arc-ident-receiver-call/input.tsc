@@ -1,0 +1,16 @@
+// [R] #414: метод на Arc-Ident-ресивере — let a: Arc<T> = new T(); a.m().
+// Сломанное до фикса: blind dot-fallback `a.describe()` — invalid C (value-
+// ветка ждёт classes.has('T *') — false; #410-ветка ждёт !classSym — Ident
+// её не проходит). Теперь: Node_describe(a) — ручка Arc<T> это T *.
+class Node {
+    name: string;
+    constructor(n: string) { this.name = n; }
+    describe(): string { return this.name; }
+    greet(other: string): string { return this.name + "+" + other; }
+}
+let a: Arc<Node> = new Node("a");
+let b: Arc<Node> = a;
+console.log(a.describe());
+console.log(b.greet("x"));
+console.log(a.describe());
+native "(void)printf(\"live=%u\n\", (unsigned)tsc_debug_live_arcs());";

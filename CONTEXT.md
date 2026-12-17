@@ -2190,3 +2190,43 @@ Gotchas: (а) `Ref<@heap T>`/`Mut<@heap T>` строят ту же двойну�
 Тесты: err-arc-heap-class [E] (репро из issue), err-weak-pool-class [E]
 (Weak над @pool(4)). Спека: 04-arc-weak.md, Ограничения — новый пункт
 E106 + «почему» + указание на plain-класс путь (#405).
+
+## 78. #414 — метод на Arc-Ident-ресивере + retain аннотированной Arc-копии
+
+Проблема 1 (issue): `let a: Arc<T> = new T(); a.m()` → blind dot-fallback
+`a.m()` (invalid C). Причины: value-ветка method-dispatch ждёт
+`classes.has(classSym.ctype)` — для Arc-биндинга ctype `T *` (мимо); #410-ветка
+ждёт `!classSym` — Ident её не проходит. Маршрутизация типа результата уже
+работала (#410 infer.ts) → `tsc_out_string(a.m())`: валидный wrapper вокруг
+невалидного вызова.
+
+Фикс 1: новый Arc-Ident-бранш в method-dispatch (после pool-ветки, до
+value-ветки): `_isArcPtrType(ctx, classSym?.ctype)` → resolve `X`, emit
+`X_m(a)` (ручка = `X *`, self — `const X *`, без `&`). Контракты в ветке:
+move-метод → E016 borrow_type 'Arc<T>' (симметрично `_markMoveMethodReceiver`,
+который уже кидал E016 для sym.isArc); isExplicitMut + const → E013; async →
+E415. Weak-only классы не попадают (Weak не arc-marked, доступ через
+upgrade). Пользовательский clone() — обычный methodInfo (заём self); derived
+.clone() проваливается в #387 p2 ветку ниже.
+
+Проблема 2 (найдена тестом, П6): аннотированная копия `let b: Arc<Node> = a`
+шла МИМО retain-ветки vardecl (гейт `!typeAnn`) → голый `Node *b = a;` без
+retain, без isArc-флага, без cleanup — нарушение контракта спеки (таблица
+retain в 04-arc-weak.md; #391 «инферред наравне с аннотированными»).
+Инферред-форма работала, аннотированная — нет; покрытие корпуса нулевое.
+
+Фикс 2: гейт расширен до `!typeAnn || (typeAnn.TypeRef && name === 'Arc')`;
+источник типа — initSym.derefType (как раньше), non-Arc аннотации идут мимо.
+
+Gotchas: (а) tsc эмитит dist даже при type-error (нет noEmitOnError) —
+«pnpm build >/dev/null 2>&1 && ...» маскирует провал сборки: зонд показывал
+fresh output при упавшем build. Проверять build явно (tail вывода), не
+только exit chain. (б) TS18047: TS не сужает classSym через
+`_isArcPtrType(ctx, classSym?.ctype)` — в новой ветке `classSym?.varKind`.
+(в) Дот-фаllback для неизвестных методов на plain Ident-классах —
+предсуществующая дыра (не #414): methodInfo undefined → invalid C молча.
+
+Тесты: arc-ident-receiver-call [R] (описание+арг-метод, retain-копия,
+live=1, двойной вызов после копии), err-arc-move-method [E] (E016
+Arc<T>). Спека: 07-classes-ownership.md (предложение #410 расширено),
+04-arc-weak.md (таблица retain: обе формы записи).

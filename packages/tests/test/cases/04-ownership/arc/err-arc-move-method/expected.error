@@ -1,0 +1,2 @@
+cannot pass Arc<T> 'a' as owned parameter
+error[E016]

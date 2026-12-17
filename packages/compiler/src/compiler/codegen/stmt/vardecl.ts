@@ -891,7 +891,13 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
         }
 
         // let b = a where a is Arc С‚Р–Рў arc retain
-        if (!typeAnn && init?.kind === 'Ident') {
+        // #414: an explicit `let b: Arc<T> = a` annotation takes the same
+        // path — the !typeAnn gate used to drop it to a bare pointer copy
+        // with no retain, no isArc flag and no scope release (the inferred
+        // form above was the only one retaining). The source symbol stays
+        // the type authority (derefType); non-Arc annotations still fall
+        // through untouched.
+        if ((!typeAnn || (typeAnn.kind === 'TypeRef' && typeAnn.name === 'Arc')) && init?.kind === 'Ident') {
           const initSym3 = ctx.lookup(init.name);
           if (initSym3?.isArc) {
             const innerType3 = initSym3.derefType;

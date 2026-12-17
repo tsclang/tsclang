@@ -14,8 +14,8 @@ let node: Arc<Node> = new Node();  // refcount = 1
 
 | Паттерн | Семантика | C-вывод |
 |---------|-----------|---------|
-| `let b = a` | ARC Retain | `Node *b = tsc_arc_retain(a);` + cleanup: `tsc_arc_release(b);` |
-| `const b = a` | ARC Retain | `Node *b = tsc_arc_retain(a);` + cleanup: `tsc_arc_release(b);` |
+| `let b = a` / `let b: Arc<T> = a` (#414) | ARC Retain | `Node *b = tsc_arc_retain(a);` + cleanup: `tsc_arc_release(b);` |
+| `const b = a` / `const b: Arc<T> = a` (#414) | ARC Retain | `Node *b = tsc_arc_retain(a);` + cleanup: `tsc_arc_release(b);` |
 | `b = a` (reassign) | ARC Retain | retain new + release old + assign |
 | `a.clone()` / `structuredClone(a)` | **Deep copy** — новый Arc, не retain (#387) | `Counter *b = Counter_clone(a);` — `tsc_arc_alloc` + копия полей, `refcount = 1`; требует `implements Clone` (см. [04-clone.md](04-clone.md)) |
 

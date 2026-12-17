@@ -1,0 +1,11 @@
+// [E] #414: move-метод на Arc-Ident-ресивере. Ручка Arc<T> — заимствованная
+// ссылка (shared ownership): потребление её по значению нарушило бы
+// refcount-контракт (callee освободил бы поля и занулочил ручку) — E016,
+// как для Ref<T>/Mut<T> (#385).
+class P {
+    v: i32;
+    constructor() { this.v = 7; }
+    move consume(): i32 { return this.v; }
+}
+let a: Arc<P> = new P();
+console.log(a.consume());
