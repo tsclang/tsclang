@@ -62,9 +62,8 @@ export function collectManifestDiagnostics(config: Record<string, unknown>): str
     err(`'type' must be one of: ${PACKAGE_TYPE_VALUES.join(', ')}; got '${type}'`);
   }
 
-  if (type === 'library' && config.main) {
-    err(`library projects must not have a 'main' entry point`);
-  }
+  // 'main' for a library is optional but allowed (npm model, #253): when a
+  // library sets it, the package-import resolver honors it as the entry.
   if (type === 'executable' && !config.main) {
     err(`executable project requires 'main' field`);
   }

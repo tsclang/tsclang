@@ -1435,9 +1435,9 @@ describe("13-build/cli — collectManifestDiagnostics (#259)", () => {
     expect(d.length).toBe(0)
   })
 
-  test("library с main → ошибка как в validate-config", () => {
+  test("library с main → валиден: main опционален, но разрешён — npm-модель (#253)", () => {
     const d = collectManifestDiagnostics({ name: "l", version: "0.1.0", type: "library", main: "index.tsc" })
-    expect(d.join("\n")).toContain("ConfigError: tsc.package.json: library projects must not have a 'main' entry point")
+    expect(d.length).toBe(0)
   })
 })
 
@@ -1585,14 +1585,13 @@ describe("13-build/cli — doctor (#259)", () => {
     expect(out(r)).toContain("Project: no tsc.package.json")
   })
 
-  test("doctor: битый манифест (library + main) — диагностика + exit 1", async () => {
+  test("doctor: library с main — не конфиг-ошибка (npm-модель #253)", async () => {
     const dir = mkTmp()
     writeFileSync(join(dir, "tsc.package.json"), JSON.stringify({
       name: "l", version: "0.1.0", type: "library", main: "index.tsc",
     }))
     const r = await runCli(["doctor"], { cwd: dir, env: noUpdate })
-    expect(r.code).toBe(1)
-    expect(out(r)).toContain("library projects must not have a 'main' entry point")
+    expect(out(r)).not.toContain("must not have a 'main'")
   })
 
   test("doctor: executable без scripts — [!] предупреждение + manual-подсказка + exit 1", async () => {

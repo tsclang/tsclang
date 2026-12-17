@@ -161,13 +161,21 @@ export function resolvePackageImport(pkgName: string, fromDir: string): string |
     if (existsSync(pkgDir)) {
       const manifestPath = join(pkgDir, PACKAGE_FILE);
       if (existsSync(manifestPath)) {
+        let manifest: { main?: string } | null = null;
         try {
-          const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-          if (manifest.main) {
-            const mainPath = resolve(pkgDir, manifest.main);
-            if (existsSync(mainPath)) return mainPath;
-          }
+          manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
         } catch {}
+        if (manifest?.main) {
+          const mainPath = resolve(pkgDir, manifest.main);
+          if (existsSync(mainPath)) return mainPath;
+          // #253: 'main' is authoritative (npm model) — a broken entry
+          // point is an explicit error, not a silent fallback to the
+          // index.tsc candidates below.
+          const msg = `cannot resolve import '${pkgName}': 'main' ('${manifest.main}') from its ${PACKAGE_FILE} does not exist (${mainPath})`;
+          throw Object.assign(new Error(msg), { isTscErrorBag: true, errors: [
+            Object.assign(new Error(msg), { isTscError: true, filename: basename(manifestPath), line: null, col: null, endCol: null, src: null, label: null, spans: [], help: [`fix the 'main' field in ${manifestPath} or restore the file`], notes: [], code: null, kind: 'error' })
+          ]});
+        }
       }
       // Code first, declarations second: a package shipping both resolves to
       // its implementation; declaration-only packages (ambient types, platform

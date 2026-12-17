@@ -368,7 +368,7 @@ int main(void) {
   - Для `.tsc` модулей без исходников (бинарные пакеты)
   - Сообщество публикует `.d.tsc` для популярных C-либ в реестре
 - **Declaration-only пакеты** — пакет без `index.tsc`, только с `index.d.tsc`:
-  - Резолв-цепочка entry пакета: `manifest.main` → `index.tsc` → `index.d.tsc` → `src/main.tsc` — реализация всегда выигрывает у деклараций
+  - Резолв-цепочка entry пакета: `manifest.main` → `index.tsc` → `index.d.tsc` → `src/main.tsc` — реализация всегда выигрывает у деклараций. `main` авторитетен (npm-модель, #253): если он задан, а файла нет — явная ошибка `cannot resolve import '<имя>': 'main' … does not exist`, без тихого фолбэка на `index.tsc`
   - `.d.tsc`-модуль — ambient-модуль (семантика TS `.d.ts`): **каждое top-level объявление неявно экспортировано** — `export declare function` не нужен
   - `declare function` генерирует `extern`-прототип в C; реализацию предоставляет C-wrapper пакет (`.h`/`.c`) или runtime платформы
   ```typescript
