@@ -336,6 +336,21 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
               elemC = `(${elemC} && tsc_arc_retain(${elemC}), ${elemC})`;
             }
           }
+          // #411: a borrowed String lvalue (Ident / Member / Index read)
+          // structural-copies its _refcount cell into the element — the
+          // array's free macro and the source's own release would
+          // double-decrement the same cell (rc 1→0 → free → UAF decrement).
+          // Clone (value-form retain, same contract as the #298 closure env
+          // and #405 Arc retains above) divides ownership: the source keeps
+          // its stake, the element owns its own. A fresh RHS (heap-string
+          // init temp under moveResult, #408) hands its single ref to the
+          // array — no wrap, or it leaks; literals are rodata (NULL
+          // refcount — clone would be a no-op noise). Single-argument gate:
+          // multi-arg push is #412 territory.
+          if (etC === 'String' && args[0] && !args[0].spread && argsForC.length === 1
+            && ['Ident', 'Member', 'Index'].includes(args[0].expr.kind)) {
+            elemC = `tsc_string_clone(${elemC})`;
+          }
           return `tsc_array_push_${et}(&${objC}, ${elemC})`;
         }
         case 'pop': {

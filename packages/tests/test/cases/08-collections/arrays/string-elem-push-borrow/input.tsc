@@ -1,0 +1,22 @@
+// [R] #411: push заёмной heap-строки — push-макрос структурно копирует
+// String, деля _refcount-ячейку с источником: tsc_array_free_string и
+// tsc_string_release локали декрементировали ОДНУ ячейку дважды
+// (rc 1→0 → free → UAF-декремент освобождённой памяти). Фикс: push
+// клонирует заём (tsc_string_clone — value-retain), владение делится,
+// оба release корректны; источник читается после push. Fresh-аргумент
+// (#408 moveResult) не клонируется — массив забирает единственную ссылку.
+function mk(s: string): string { return s + "!"; }
+function probe(): void {
+    let s = "a" + "b";
+    let t = mk("c");
+    let a: string[] = [];
+    a.push(s);
+    a.push(t);
+    console.log(a.length);
+    console.log(a[0]);
+    console.log(a[1]);
+    console.log(s);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+probe();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

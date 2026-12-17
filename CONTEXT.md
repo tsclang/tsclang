@@ -2097,3 +2097,27 @@ value `Pt_add(&ps.data[0], 5)`), arc-member-receiver-call [R]
 (`ArcNode_describe(h.kids.data[0])`, `Node_describe(h.node)` — Node для
 Arc-части НЕ @heap, как в каноне #405). Спека: 08-arrays-ownership.md
 (лакуна → контракт #410), 07-classes-ownership.md:101 (формы вызова).
+
+75. **#411 — push заёмной heap-строки делит refcount-ячейку (UAF)**.
+Desktop String = `{data, length, capacity, uint32_t *_refcount}` — rc-ячейка
+в heap, структурная копия делит УКАЗАТЕЛЬ на неё. `a.push(s)` (заём): макрос
+`String _v_ = (s)` + `tsc_array_free_string` (rc 1→0 → free) + scope-release
+`s` (декремент освобождённой ячейки — UAF, «молчит» из-за tcache). Фикс:
+push-кейс method-dispatch — заёмный String-lvalue (Ident/Member/Index,
+single-arg) оборачивается `tsc_string_clone(...)` (value-retain; контракт
+тот же, что #298 closure-env retain и #405 Arc-retain). Fresh RHS НЕ
+клонируется: moveResult-temp (#408) уже отдал единственную ссылку массиву —
+retain дал бы leak. Литералы (rodata) не оборачиваются.
+
+Gotchas: (а) #394 Ф2 heapify-копия уже делала retain-цикл «по контракту
+push-макроса» — но сам push контракта не выполнял; теперь выполняет.
+(б) UAF-«молчун»: red НЕ ловится runtime-зондом (after=0 и со сломанным
+кодом — tcache перезаписывает ячейку до декремента) — контракт пинится
+c-compare: expected.c с `tsc_string_clone` написан руками до фикса, RED =
+C mismatch. (в) `tsc_string_retain` возвращает void — в expression-позиции
+только `tsc_string_clone` (или comma-оператор как у #405).
+
+Тест: string-elem-push-borrow [R] (08-collections/arrays) — push(s),
+push(mk-темпа t), чтение s после push, live_strings before/after=0. Спека:
+08-arrays-ownership.md, параграф за #408 («Заёмная heap-строка
+клонируется»).
