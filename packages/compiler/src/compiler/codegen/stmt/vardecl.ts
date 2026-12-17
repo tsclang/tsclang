@@ -1117,7 +1117,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           ctx._expectedType = et.startsWith('Array_') ? et : null;
           const elems = ctx.arrayLitToC(init, et, lines, depth);
           ctx._expectedType = null;
-          const initC = heapArrayLitStore(ctx, elems, et, p);
+          const initC = heapArrayLitStore(ctx, elems, et, p, init);
           if (ctx._gotoCleanupPreDecls?.has(name)) {
             // Pre-declared as {0} at fn top (goto-cleanup pattern): assign,
             // don't redeclare.
@@ -1321,7 +1321,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
             const elems = ctx.arrayLitToC(init, et, lines, depth);
             ctx._expectedType = null;
             ctx._ensureArrayFreeMacro(elemIdent, arrName, et);
-            const initC = heapArrayLitStore(ctx, elems, et, p);
+            const initC = heapArrayLitStore(ctx, elems, et, p, init);
             if (ctx._gotoCleanupPreDecls?.has(name)) {
               // Pre-declared at fn top (goto-cleanup pattern): assign a compound literal
               p(`${name} = (${arrName})${initC};`);
@@ -1615,7 +1615,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
             // heap data) — the free macro releases each env and the store,
             // so the array is a plain owner like every other declaration.
             const { elemsC, elemBorrowed } = closureArrayLitElems(ctx, init, lines, depth);
-            const initC = heapArrayLitStore(ctx, elemsC, 'tsc_closure', p);
+            const initC = heapArrayLitStore(ctx, elemsC, 'tsc_closure', p, init);
             p(`${qualifier}${arrCtype} ${name} = ${initC};`);
             // ARC env: the array owns its elements — retain the ones copied
             // from closure vars; the free macro releases them at scope exit

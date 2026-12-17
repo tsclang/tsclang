@@ -2034,3 +2034,33 @@ push). П2: TS разрешает оба сценария.
 1) + лик-зонд. Переснапшоты: append-at-length-string, warn-array-push (W017
 форма сохранена). Спека: 08-arrays-ownership.md «Однократное вычисление
 аргумента (#408)».
+
+## §73. #406 — W018: heap-литерал в теле цикла при allocator:"static" (2026-12-17)
+
+Диагностика-удобство (не баг): heap-backed литерал (array literal, `Array.of`,
+`Object.keys`) в теле цикла на static-аллокаторе аллоцирует backing store из
+ring pool на каждой итерации и освобождает в конце итерации. Семантика TS
+корректна (утечки нет, каждая итерация видит свой store) — но churn растёт с
+числом итераций, пул фрагментируется. Gotcha §52.
+
+Фикс: `_warnHeapLiteralInLoop(node, what)` (codegen.ts, рядом с
+`_warnTransientStringStore`) — gate `_allocatorName === 'static' && _loopDepth
+> 0` → `warnCode('W018', ...)`. Единая точка — `heapArrayLitStore`
+(misc/arrays.ts) получил optional `node` и вызывает warn; все 6 вызовов
+передают node (Array.of/Object.keys — call-dispatch, vardecl ×3, expr
+литерал). Два спец-пути мимо heapArrayLitStore (async top-level helper
+`_arrlit_N()` и hoisted-lambda store в expr/dispatch.ts) предупреждают явно —
+alloc в хелпере, но вызов (и аллокация) на позиции литерала; hoisted-lambda
+генерируется в синтаксической позиции → `_loopDepth` корректен. False
+negatives допустимы (W017-стиль): литерал вне цикла, вызываемый в цикле,
+молчит. `new T[n]` — НЕ литерал, не покрыт.
+
+W018 (diagnostics.ts): `heap literal in loop body: {what} allocates on every
+iteration (allocator 'static')` — help: hoist литерал в const вне цикла.
+Desktop heap — молчит (per-итерационный malloc/free — норма).
+
+Тест: warn-array-lit-loop [F] (profile avr) — `let parts = ["a", "b"]` в
+for-цикле; expected.c содержит `_tsc_arr_data_alloc` внутри цикла (gotcha
+§52 дословно); RED = Missing warning[W018] (fix не меняет C-вывод —
+expected.c генерился до фикса). GREEN: 16:63 (+1). Спека:
+13-platform-capabilities.md — W018 дописан в строку `allocator: "static"`.

@@ -59,7 +59,10 @@ export function arrayLitSize(ctx: CodeGenContext, node: ArrayLit) {
   // growth) may then free/realloc unconditionally. `emit` receives the
   // buffer/alloc/memcpy statements (caller controls indentation); the return
   // value is the Array_T handle initializer.
-export function heapArrayLitStore(ctx: CodeGenContext, elemsC: string[], et: string, emit: (s: string) => void): string {
+export function heapArrayLitStore(ctx: CodeGenContext, elemsC: string[], et: string, emit: (s: string) => void, node?: unknown): string {
+    // #406 (W018): every call allocates a fresh backing store — a literal in
+    // a loop body on the static allocator churns the ring pool per iteration.
+    ctx._warnHeapLiteralInLoop(node, 'array literal');
     const bufVar = `_lit_${ctx.tempCount++}`;
     const heapVar = `_d_${ctx.tempCount++}`;
     emit(`${et} ${bufVar}[] = {${elemsC.join(', ')}};`);

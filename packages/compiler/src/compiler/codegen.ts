@@ -1458,6 +1458,16 @@ class Context {
     else this.warnCode('W017', node, { dest });
   }
 
+  // #406 (W018): on allocator:'static' a heap-backed literal in a loop body
+  // allocates a fresh store from the pool on every iteration — churn grows
+  // with the trip count (no leak: the per-iteration store is freed, TS
+  // semantics are correct — this is a hoist-it-if-possible hint).
+  _warnHeapLiteralInLoop(node: unknown, what: string): void {
+    if (this._allocatorName !== 'static') return;
+    if (this._loopDepth === 0) return;
+    this.warnCode('W018', node, { what });
+  }
+
   // Build a panic tag string for embedding in generated C code.
   // Returns "[E401]: division by zero" — code + resolved message from registry.
   panicTag(code: DiagnosticCode, params?: Record<string, string | number>): string {

@@ -2105,6 +2105,52 @@ the owner's actual lifetime (conservative in the safe direction).
 The strict rule \`no-transient-string\` turns this into error[E421].
 `,
   },
+
+  W018: {
+    code: 'W018',
+    severity: 'warning',
+    title: 'heap literal in loop body',
+    message: `heap literal in loop body: {what} allocates on every iteration (allocator 'static')`,
+    help: [
+      `each iteration allocates a fresh store from the pool and frees it — churn grows with the trip count`,
+      `hoist the literal out of the loop (e.g. into a const) if its contents never change`,
+    ],
+    body: `
+On profiles with allocator 'static' a heap-backed literal (an array
+literal, Array.of(...), Object.keys(...)) inside a loop body allocates
+its backing store from the static pool on every iteration and frees it
+at the iteration's end. The semantics are correct — no leak, each
+iteration sees its own store — but for long loops this is pool churn:
+the allocation pattern repeats, and with other allocations interleaved
+the pool fragments.
+
+  function process(): usize {
+    let total: usize = 0;
+    for (let i = 0; i < 3; i++) {
+      let parts = ["a", "b"];   // warning[W018]: allocates per iteration
+      total = total + parts.length;
+    }
+    return total;
+  }
+
+Hoist the literal when it does not depend on loop variables:
+
+  const parts = ["a", "b"];     // allocated once
+  function process(): usize {
+    let total: usize = 0;
+    for (let i = 0; i < 3; i++) {
+      total = total + parts.length;
+    }
+    return total;
+  }
+
+The warning fires only on allocator 'static' — on the desktop heap
+allocator a per-iteration malloc/free is ordinary and harmless.
+Detection is heuristic: the literal's syntactic position decides, so a
+literal whose value depends on loop variables cannot be hoisted — the
+warning is a hint, not an error.
+`,
+  },
 } satisfies Record<string, DiagnosticEntry>;
 
 // Derive a union of all valid codes from the registry.

@@ -751,7 +751,7 @@ export function _dispatchArrayStatic(ctx: CodeGenContext, node: Call, lines: str
     // result handle can reach any death site (tsc_array_free at scope exit,
     // callee param free), and a stack buffer with capacity > 0 broke the
     // "capacity > 0 ⇒ heap data" invariant (_tsc_arr_data_free on stack).
-    const ofInit = heapArrayLitStore(ctx, itemTemps, etCType, (l: string) => lines.push(`${I}${l}`));
+    const ofInit = heapArrayLitStore(ctx, itemTemps, etCType, (l: string) => lines.push(`${I}${l}`), node);
     lines.push(`${I}${arrName} ${tmpArr} = ${ofInit};`);
     return `${tmpArr}`;
 }
@@ -780,7 +780,7 @@ export function _dispatchObjectStatic(ctx: CodeGenContext, node: Call, lines: st
         // must satisfy "capacity > 0 ⇒ heap data" for its scope free.
         const keysElems = fields.map((f: { name: string }) => `STR_LIT("${f.name}")`);
         const tmpArr = `_keys_${ctx.tempCount++}`;
-        const keysInit = heapArrayLitStore(ctx, keysElems, 'String', (l: string) => lines.push(`${I}${l}`));
+        const keysInit = heapArrayLitStore(ctx, keysElems, 'String', (l: string) => lines.push(`${I}${l}`), node);
         lines.push(`${I}Array_string ${tmpArr} = ${keysInit};`);
         return `${tmpArr}`;
     }

@@ -153,7 +153,7 @@ usize: "u64", max_align: 16, unaligned_access: true, os: true, posix: true, strt
 | Capability | Решение компилятора |
 |-----------|-------------------|
 | `fpu: false` | Запрещает `f32`/`f64` TypeRef и float-литералы (с точкой или экспонентой). `defaultNumber` должен быть integer или decimal (`d8`/`d16`/`d32`/`d64`). |
-| `allocator: "static"` | `new` только с compile-time capacity → BSS. `Arc<T>`, `Weak<T>` → compile error. Env замыканий — из static free-list pool (`TSC_ENV_POOL_SIZE`, см. [06-closures.md](../06-functions/06-closures.md) §6.2). Динамические String живут в ring pool: хранение в long-lived storage (глобал/поле/элемент массива/Map) → warning W017, strict `no-transient-string` → error E421 (см. [03-strings-ownership.md](../03-types/03-strings-ownership.md) § Transient-строки) |
+| `allocator: "static"` | `new` только с compile-time capacity → BSS. `Arc<T>`, `Weak<T>` → compile error. Env замыканий — из static free-list pool (`TSC_ENV_POOL_SIZE`, см. [06-closures.md](../06-functions/06-closures.md) §6.2). Динамические String живут в ring pool: хранение в long-lived storage (глобал/поле/элемент массива/Map) → warning W017, strict `no-transient-string` → error E421 (см. [03-strings-ownership.md](../03-types/03-strings-ownership.md) § Transient-строки). Heap-литерал (array literal, `Array.of`, `Object.keys`) в теле цикла → warning W018 — alloc/free от ring pool на каждой итерации, hint «hoist if possible» (#406) |
 | `allocator: "heap"` | Все виды `new`, `Arc<T>`, `Weak<T>` разрешены |
 | `allocator: "heap"` + `heap_size` | Как heap, но compile-time проверка BSS + heap_size + stack ≤ ram_size |
 | `async: "none"` | Запрещает `async function` |

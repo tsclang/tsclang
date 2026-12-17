@@ -684,6 +684,10 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
           // data" for push growth and death-site frees. Elements must be
           // pure expressions — the same constraint the static store already
           // had. Borrowed string/class slots get the #396/#388 retains.
+          // #406 (W018): the alloc lands in a top-level helper, but the call
+          // (and thus the allocation) happens at this literal's position —
+          // in a loop body that is ring-pool churn per iteration.
+          ctx._warnHeapLiteralInLoop(node, 'array literal');
           const fn = `_arrlit_${ctx.tempCount++}`;
           const n = items.length;
           ctx.topLevel.push(`static inline ${arrType} ${fn}(void) {`);
@@ -699,6 +703,9 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
         if (ctx._inHoistedLambda) {
           // #394: allocate through the fail-fast counting wrapper — the
           // store is freed by tsc_array_free (capacity > 0 ⇒ heap data).
+          // #406 (W018): the lambda is generated at its syntactic position,
+          // so _loopDepth reflects the declaration site.
+          ctx._warnHeapLiteralInLoop(node, 'array literal');
           lines.push(`${elemType} *${dataVar} = (${elemType}*)_tsc_arr_data_alloc(${elems.length} * sizeof(${elemType}));`);
           const assignItems = elems.map((e: { expr: Expression }, i: number) => {
             const c = ctx.exprToC(e.expr, lines, depth);
@@ -718,7 +725,7 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
         // here was UB at both ends (see expr-lit-arg-push). Borrowed elements
         // get the #396/#388 per-slot retain; the consumer's free macro
         // releases them back.
-        const comp = heapArrayLitStore(ctx, items, elemType, (l: string) => lines.push(l));
+        const comp = heapArrayLitStore(ctx, items, elemType, (l: string) => lines.push(l), node);
         const tmp = `_arrlit_${ctx.tempCount++}`;
         lines.push(`${arrType} ${tmp} = ${comp};`);
         borrowedElemRetains(ctx, node, elemType, tmp, (l: string) => lines.push(l));

@@ -1,0 +1,9 @@
+function process(): usize {
+    let total: usize = 0;
+    for (let i = 0; i < 3; i++) {
+        let parts = ["a", "b"];
+        total = total + parts.length;
+    }
+    return total;
+}
+console.log(process());
