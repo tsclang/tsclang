@@ -1552,7 +1552,7 @@ static inline int tsc_format_double(char *buf, size_t sz, double v) {
     if (v == (double)(long long)v && fabs(v) < 1e15)
         return snprintf(buf, sz, "%lld", (long long)v);
     int n = snprintf(buf, sz, "%.17g", v);
-    for (int prec = 1; prec < 17; prec++) {
+    for (int prec = 1; prec <= 17; prec++) {
         n = snprintf(buf, sz, "%.*g", prec, v);
         double parsed = strtod(buf, NULL);
         if (parsed == v) break;

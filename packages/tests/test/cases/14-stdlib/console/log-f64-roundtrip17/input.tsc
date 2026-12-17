@@ -1,0 +1,3 @@
+// [R] shortest round-trip (#214): values that need 17 significant digits
+// must print the 17-digit round-tripping form, not the stale 16-digit buffer
+console.log(1.23456789012345678e+89);
