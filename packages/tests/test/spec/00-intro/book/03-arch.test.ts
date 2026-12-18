@@ -1,6 +1,6 @@
 // Book coverage: packages/spec/book/00-intro/00.3-arch/ (7 chapters).
 // 00.3.1 CLI artifacts → the 13-build/cli dictionary suite (build behavior);
-// the 00.3.1 pipeline-order theses are not covered anywhere yet.
+// the 00.3.1 pipeline order is asserted against compile.ts below.
 // The `codegen()` signature thesis (00.3.5:79) is internal API — not tested.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs"
@@ -258,5 +258,34 @@ console.log(a.v)`)).toThrow(Error, "use of moved value")
     const numbered = cases.filter((d) => /^[01][0-9]-/.test(d))
     expect(numbered.length).toBeGreaterThan(14)
     expect(cases).toContain("book")
+  })
+
+  // 00.3.1:5-52 — pipeline order: Lexer → Parser → Optimizer (opt-in) →
+  // Semantics → Codegen; decorator pass and ownership/borrow checks run
+  // inline inside codegen. Source of truth: compile.ts (compileTsc) — the
+  // source-order of the phase calls is the pipeline order. There are no
+  // separate types/IR phases.
+  test("00.3.1 pipeline-порядок: lex → parse → [optimize] → checkSemantics → codegen", () => {
+    const src = readFileSync(join(ROOT, "packages", "compiler", "src", "compiler", "compile.ts"), "utf8")
+    const phases = [
+      "lex(src, filename)",
+      "parse(tokens, filename, src)",
+      "optimize(ast)",
+      "checkSemantics(ast, filename, src",
+      "codegen(ast, filename, src",
+    ].map((needle) => src.indexOf(needle))
+    expect(phases.every((i) => i >= 0)).toBe(true)
+    // monotonic source order == pipeline order
+    expect(phases.join(",")).toBe([...phases].sort((a, b) => a - b).join(","))
+    // the optimizer is opt-in ("опционально, по запросу" — 00.3.1:49)
+    expect(src).toContain("if (opts.optimize) ast = optimize(ast);")
+  })
+
+  // 00.3.1:47-51 — the phase files exist as listed in "Порядок в коде"
+  test("00.3.1 файлы фаз: lexer/parser/optimizer/semantics/codegen", () => {
+    const dir = join(ROOT, "packages", "compiler", "src", "compiler")
+    for (const f of ["lexer.ts", "parser.ts", "optimizer.ts", "semantics.ts", "codegen.ts"]) {
+      expect(existsSync(join(dir, f))).toBe(true)
+    }
   })
 })
