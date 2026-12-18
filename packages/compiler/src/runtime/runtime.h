@@ -2448,24 +2448,32 @@ static int _tsc_cmp_i32_user_adapter(const void *a, const void *b) {
     (Array_i32){ .data = _d_, .length = _n_, .capacity = _n_ }; \
 })
 
-#define tsc_array_fill_i32(arr, val, start, end_idx) do { \
+/* #421: fill/reverse/sort are GNU statement expressions (not do/while macros)
+ * returning the receiver, so they are usable in expression position —
+ * arr.sort().length, const r = arr.reverse(). Statement-position call sites
+ * stay valid unchanged. The element typedefs live in the generated program
+ * (after this include), so a static inline function cannot see them here. */
+#define tsc_array_fill_i32(arr, val, start, end_idx) ({ \
     Array_i32 *_a_ = (arr); int32_t _v_ = (val), _s_ = (start), _e_ = (end_idx); \
     if (_s_ < 0) _s_ = 0; if (_e_ > (int32_t)_a_->length) _e_ = (int32_t)_a_->length; \
     for (int32_t _i_ = _s_; _i_ < _e_; _i_++) _a_->data[_i_] = _v_; \
-} while(0)
+    *_a_; \
+})
 
-#define tsc_array_reverse_i32(arr) do { \
+#define tsc_array_reverse_i32(arr) ({ \
     Array_i32 *_a_ = (arr); \
     for (size_t _l_ = 0, _r_ = _a_->length; _l_ < _r_; ) { \
         _r_--; int32_t _t_ = _a_->data[_l_]; _a_->data[_l_++] = _a_->data[_r_]; _a_->data[_r_] = _t_; \
     } \
-} while(0)
+    *_a_; \
+})
 
-#define tsc_array_sort_i32(arr, cmp) do { \
+#define tsc_array_sort_i32(arr, cmp) ({ \
     Array_i32 *_a_ = (arr); \
     if ((cmp) == NULL) { qsort(_a_->data, _a_->length, sizeof(int32_t), _tsc_cmp_i32_asc); } \
     else { _tsc_cmp_i32_user = (cmp); qsort(_a_->data, _a_->length, sizeof(int32_t), _tsc_cmp_i32_user_adapter); } \
-} while(0)
+    *_a_; \
+})
 
 #define tsc_array_includes_i32(arr, val) ({ \
     Array_i32 _a_ = (arr); int32_t _v_ = (val); bool _f_ = false; \
@@ -2590,11 +2598,12 @@ static inline int _tsc_cmp_string_user_adapter(const void *a, const void *b) {
     return ((int(*)(String*, String*))_tsc_cmp_string_user)((String*)a, (String*)b);
 }
 
-#define tsc_array_sort_string(arr, cmp) do { \
+#define tsc_array_sort_string(arr, cmp) ({ \
     Array_string *_a_ = (arr); \
     if ((cmp) == NULL) { qsort(_a_->data, _a_->length, sizeof(String), _tsc_cmp_string_asc); } \
     else { _tsc_cmp_string_user = (void*)(cmp); qsort(_a_->data, _a_->length, sizeof(String), _tsc_cmp_string_user_adapter); } \
-} while(0)
+    *_a_; \
+})
 
 #define tsc_array_filter_i32(arr, pred) ({ \
     Array_i32 _a_ = (arr); \
@@ -3147,24 +3156,27 @@ static int _tsc_cmp_f64_user_adapter(const void *a, const void *b) {
     (Array_f64){ .data = _d_, .length = _n_, .capacity = _n_ }; \
 })
 
-#define tsc_array_fill_f64(arr, val, start, end_idx) do { \
+#define tsc_array_fill_f64(arr, val, start, end_idx) ({ \
     Array_f64 *_a_ = (arr); double _v_ = (val); int32_t _s_ = (start), _e_ = (end_idx); \
     if (_s_ < 0) _s_ = 0; if (_e_ > (int32_t)_a_->length) _e_ = (int32_t)_a_->length; \
     for (int32_t _i_ = _s_; _i_ < _e_; _i_++) _a_->data[_i_] = _v_; \
-} while(0)
+    *_a_; \
+})
 
-#define tsc_array_reverse_f64(arr) do { \
+#define tsc_array_reverse_f64(arr) ({ \
     Array_f64 *_a_ = (arr); \
     for (size_t _l_ = 0, _r_ = _a_->length; _l_ < _r_; ) { \
         _r_--; double _t_ = _a_->data[_l_]; _a_->data[_l_++] = _a_->data[_r_]; _a_->data[_r_] = _t_; \
     } \
-} while(0)
+    *_a_; \
+})
 
-#define tsc_array_sort_f64(arr, cmp) do { \
+#define tsc_array_sort_f64(arr, cmp) ({ \
     Array_f64 *_a_ = (arr); \
     if ((cmp) == NULL) { qsort(_a_->data, _a_->length, sizeof(double), _tsc_cmp_f64_asc); } \
     else { _tsc_cmp_f64_user = (cmp); qsort(_a_->data, _a_->length, sizeof(double), _tsc_cmp_f64_user_adapter); } \
-} while(0)
+    *_a_; \
+})
 
 #define tsc_array_includes_f64(arr, val) ({ \
     Array_f64 _a_ = (arr); double _v_ = (val); bool _f_ = false; \
@@ -3547,18 +3559,20 @@ static inline int _tsc_cmp_string_asc(const void *a, const void *b) {
     (Array_i32){ .data = _d_, .length = _n_, .capacity = _n_ }; \
 })
 
-#define tsc_array_fill_string(arr, val, start, end_idx) do { \
+#define tsc_array_fill_string(arr, val, start, end_idx) ({ \
     Array_string *_a_ = (arr); String _v_ = (val); int32_t _s_ = (start), _e_ = (end_idx); \
     if (_s_ < 0) _s_ = 0; if (_e_ > (int32_t)_a_->length) _e_ = (int32_t)_a_->length; \
     for (int32_t _i_ = _s_; _i_ < _e_; _i_++) { tsc_string_release(_a_->data[_i_]); _a_->data[_i_] = _v_; } \
-} while(0)
+    *_a_; \
+})
 
-#define tsc_array_reverse_string(arr) do { \
+#define tsc_array_reverse_string(arr) ({ \
     Array_string *_a_ = (arr); \
     for (size_t _l_ = 0, _r_ = _a_->length; _l_ < _r_; ) { \
         _r_--; String _t_ = _a_->data[_l_]; _a_->data[_l_++] = _a_->data[_r_]; _a_->data[_r_] = _t_; \
     } \
-} while(0)
+    *_a_; \
+})
 
 #define tsc_array_includes_string(arr, val) ({ \
     Array_string _a_ = (arr); String _v_ = (val); bool _f_ = false; \

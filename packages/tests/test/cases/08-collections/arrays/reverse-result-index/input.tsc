@@ -1,0 +1,3 @@
+const r = [1, 2, 3].reverse();
+console.log(r[0]);
+console.log(r[2]);

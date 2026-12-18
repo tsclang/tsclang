@@ -1054,6 +1054,9 @@ export function _inferMemberCall(ctx: CodeGenContext, node: Call): string | null
       if (prop === 'values') return objType;
       if (prop === 'keys') return objType;
       if (prop === 'entries') return `Array_Tuple_i32_${et}`;
+      // #421: in-place mutators return the receiver (TS semantics) — the
+      // result is usable in expression position (arr.sort().length).
+      if (prop === 'sort' || prop === 'reverse' || prop === 'fill') return objType;
       if (prop === 'toReversed' || prop === 'toSorted' || prop === 'toSpliced') return objType;
       if (prop === 'with') return objType;
       if (prop === 'splice') return objType;

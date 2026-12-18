@@ -1295,16 +1295,21 @@ export function _ensureArrayValuesMacro(ctx: CodeGenContext, et: string, etC: st
     ]);
 }
 
+// #421: fill/reverse emit as GNU statement expressions (not do/while macros)
+// returning the receiver, so they are usable in expression position —
+// arr.sort().length, const r = arr.reverse(). Statement call sites stay
+// valid unchanged. Mirrors the runtime.h conversions.
 export function _ensureArrayReverseMacro(ctx: CodeGenContext, et: string, etC: string) {
     if (_RUNTIME_ET.has(et)) return;
     const name = `tsc_array_reverse_${et}`;
     ctx._emitArrayMacro(name, [
-      `#define ${name}(arr) do { \\`,
-      `    Array_${et} *_a_ = (arr); \\`,
-      `    for (size_t _l_ = 0, _r_ = _a_->length; _l_ < _r_; ) { \\`,
-      `        _r_--; ${etC} _t_ = _a_->data[_l_]; _a_->data[_l_++] = _a_->data[_r_]; _a_->data[_r_] = _t_; \\`,
-      `    } \\`,
-      `} while(0)`,
+        `#define ${name}(arr) ({ \\`,
+        `    Array_${et} *_a_ = (arr); \\`,
+        `    for (size_t _l_ = 0, _r_ = _a_->length; _l_ < _r_; ) { \\`,
+        `        _r_--; ${etC} _t_ = _a_->data[_l_]; _a_->data[_l_++] = _a_->data[_r_]; _a_->data[_r_] = _t_; \\`,
+        `    } \\`,
+        `    *_a_; \\`,
+        `})`,
     ]);
 }
 
@@ -1312,11 +1317,12 @@ export function _ensureArrayFillMacro(ctx: CodeGenContext, et: string, etC: stri
     if (_RUNTIME_ET.has(et)) return;
     const name = `tsc_array_fill_${et}`;
     ctx._emitArrayMacro(name, [
-      `#define ${name}(arr, val, start, end_idx) do { \\`,
-      `    Array_${et} *_a_ = (arr); ${etC} _v_ = (val); int32_t _s_ = (start), _e_ = (end_idx); \\`,
-      `    if (_s_ < 0) _s_ = 0; if (_e_ > (int32_t)_a_->length) _e_ = (int32_t)_a_->length; \\`,
-      `    for (int32_t _i_ = _s_; _i_ < _e_; _i_++) _a_->data[_i_] = _v_; \\`,
-      `} while(0)`,
+        `#define ${name}(arr, val, start, end_idx) ({ \\`,
+        `    Array_${et} *_a_ = (arr); ${etC} _v_ = (val); int32_t _s_ = (start), _e_ = (end_idx); \\`,
+        `    if (_s_ < 0) _s_ = 0; if (_e_ > (int32_t)_a_->length) _e_ = (int32_t)_a_->length; \\`,
+        `    for (int32_t _i_ = _s_; _i_ < _e_; _i_++) _a_->data[_i_] = _v_; \\`,
+        `    *_a_; \\`,
+        `})`,
     ]);
 }
 
