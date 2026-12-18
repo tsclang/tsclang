@@ -1,0 +1,5 @@
+class Item {
+    move tag: string = "none";
+}
+const i = new Item();
+console.log(i.tag);

@@ -1,0 +1,5 @@
+class Counter {
+    mut value: i32 = 0;
+}
+const c = new Counter();
+console.log(c.value);

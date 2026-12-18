@@ -972,6 +972,12 @@ export function parse(tokens: Token[], filename: string = '<input>', src: string
         members.push({ kind: 'Method', name: memberName, modifiers, params, returnType, throwsTypes, body, generator, decorators: memberDecorators, isIterator });
       } else {
         // Field
+        // `mut`/`move` are method-only modifiers (isMut/W009, isMoveMethod #385);
+        // on a field they would be silently swallowed — reject at parse time.
+        for (const mod of modifiers) {
+          if (mod === 'mut') err(`'mut' is a method modifier — it cannot be applied to a field (mutable borrow is expressed via Mut<T>)`);
+          if (mod === 'move') err(`'move' is a method modifier — it cannot be applied to a field (ownership transfer is expressed by move methods)`);
+        }
         let typeAnn: TypeAnn | null = null, optional = false;
         if (cur().type === TK.QUEST) { eat(TK.QUEST); optional = true; }
         if (tryEat(TK.COLON)) typeAnn = parseTypeAnnotation();

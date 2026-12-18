@@ -78,6 +78,7 @@ c2.increment(); // ok
 
 - `static` + `mut` — недопустимо, ошибка компилятора (нет `this`)
 - `protected` — отсутствует (нет наследования)
+- `mut` и `move` — **только для методов**: на поле это ошибка парсера (`'mut' is a method modifier — it cannot be applied to a field…` / `'move' is a method modifier…`); мутабельное заимствование поля выражается через `Mut<T>`, передача владения — move-методами (#385)
 
 ### Дефолты полей
 
