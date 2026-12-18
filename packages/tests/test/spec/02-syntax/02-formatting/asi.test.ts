@@ -12,15 +12,14 @@ describe('02-syntax/02-formatting — ASI', () => {
     })
 
     test('[ на новой строке — с ; разделяет', () => {
-      // KNOWN BUG (codegen): [1,2].forEach на массиве литералов number —
-      // выбирается tsc_array_foreach_i32 вместо f64-макроса, compound literal
-      // не обёрнут в скобки внутри macro-аргумента (gcc: passed 4 arguments).
+      // Fixed by #394 phase 2 (59570e1e): array literals are hoisted to
+      // temps, so no compound literal lands inside a macro argument.
       const result = run(`
         const a = 1;
         [1, 2].forEach(x => console.log(x))
       `)
       expect(result).toBe('1\n2')
-    }, { xfail: '#210' })
+    })
 
     test('( на новой строке — вызов (ошибка)', () => {
       let threw = false
