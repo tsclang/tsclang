@@ -379,7 +379,7 @@ pnpm tsx test/runner.ts book
 | 10.1 | Объявление класса | поля, конструктор (zero-init), методы, C-output value-type |
 | 10.2 | Конструкторы | zero-init по умолчанию, автоконструктор (NOT YET), почему value-type |
 | 10.3 | Методы | объявление, вызов, `this` семантика, vtable (когда?) |
-| 10.4 | `mut` методы | зачем, отличие от const методов C++, C-output |
+| 10.4 | `mut` методы | зачем, отличие от const методов C++, C-output (NOT YET IMPLEMENTED) |
 | 10.5 | Visibility | public/private, зачем если value-type, C-output |
 | 10.6 | Классы с string-полями | ownership, cleanup, _free, C-output |
 | 10.7 | Автоматический cleanup | `_free` генерация, RAII, goto cleanup, C-output |
@@ -651,7 +651,7 @@ pnpm tsx test/runner.ts book
 | 31.2 | Автоматические правки | codemod, tsclang migrate (roadmap) |
 | 31.3 | Ручные правки | number → конкретные типы, null vs undefined, == vs === |
 | 31.4 | Несовместимые паттерны | closures ограничения, no eval, no dynamic |
-| 31.5 | Что добавляет TSClang | ownership, mut, Ref<T>, inline C, embedded |
+| 31.5 | Что добавляет TSClang | ownership, Mut<T>, Ref<T>, inline C, embedded |
 
 ### Блок 32: Архитектура компилятора (глубокий разбор)
 

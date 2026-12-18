@@ -107,7 +107,7 @@
 - 01.4.2-keywords.md — Ключевые слова: полный список
 - 01.4.3-reserved-type-prefixes.md — Зарезервированные префиксы типов: tsc_, _tsc, __
 - 01.4.4-naming-conventions.md — Конвенции: camelCase, PascalCase, UPPER_CASE
-- 01.4.5-contextual-keywords.md — Контекстно-зависимые ключевые слова: mut, throws, async, native
+- 01.4.5-contextual-keywords.md — Контекстно-зависимые ключевые слова: throws, async, native (модификатора `mut` нет — мутабельность через `Mut<T>`)
 - 01.4.6-identifier-errors.md — Ошибки: зарезервированные имена, конфликт с runtime
 
 ### 01.5 Литералы
@@ -790,7 +790,7 @@
 - 10.3.4-vtable.md — Vtable: когда генерируется
 - 10.3.5-method-overloading.md — Method overloading: mangling
 
-### 10.4 mut методы
+### 10.4 mut методы (NOT YET IMPLEMENTED)
 - 10.4.1-mut-method-syntax.md — mut method(self): returnType { }
 - 10.4.2-mut-vs-const.md — Отличие от const методов C++
 - 10.4.3-mut-method-c-output.md — C-output: Name* vs const Name*
@@ -1871,7 +1871,7 @@
 - 31.4.4-other-incompatibilities.md — Другие
 
 ### 31.5 Что добавляет TSClang
-- 31.5.1-ownership.md — Ownership, mut, Ref<T>
+- 31.5.1-ownership.md — Ownership, Mut<T>, Ref<T>
 - 31.5.2-inline-c.md — Inline C, native
 - 31.5.3-embedded.md — Embedded target
 - 31.5.4-new-features.md — Новые возможности
