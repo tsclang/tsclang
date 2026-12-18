@@ -260,10 +260,11 @@ export function compileTsc(inputPath: string, opts: CompileOptions = {}): Compil
     if (!depPath) {
       // #306 follow-up: an unresolvable import is an explicit error, not a
       // silent skip that surfaces later as E419 unknown identifier (or worse,
-      // as a reference to an undeclared symbol in the emitted C). std/*
-      // modules are bound by the stdlib registry at codegen, not by file
-      // resolution — they legitimately resolve to no dep file here.
-      if (STDLIB_MODULES[source]) continue;
+      // as a reference to an undeclared symbol in the emitted C). Any std/*
+      // import is registry/builtin territory (STDLIB_MODULES functions, or
+      // codegen-global types like Buffer/DataView/Math bound without an
+      // import) — none of them has a dep file, by design.
+      if (source.startsWith('std/') || STDLIB_MODULES[source]) continue;
       const tried = source.startsWith('./') || source.startsWith('../')
         ? `tried '${source}', '${source}.tsc', '${source}/index.tsc'`
         : isAbsResolved
