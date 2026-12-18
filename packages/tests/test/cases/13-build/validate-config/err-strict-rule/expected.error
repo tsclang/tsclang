@@ -1,0 +1,1 @@
+ConfigError: tsc.package.json: unknown strict rule 'bogus-rule' in tsc.package.json; valid: no-any, no-unsafe, no-native, safe-math, no-lossy-cast, no-dynamic-alloc, no-closures, no-sort, no-threads
