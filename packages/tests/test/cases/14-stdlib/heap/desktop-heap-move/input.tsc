@@ -9,4 +9,4 @@ function main(): void {
     console.log(b.value);
     console.log(a.value);
 }
-main();
+// no explicit top-level 'main();' — the compiler appends the call itself (#297)

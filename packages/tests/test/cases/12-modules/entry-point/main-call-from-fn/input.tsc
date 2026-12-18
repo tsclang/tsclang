@@ -1,0 +1,6 @@
+// [R] calling main() from another function stays legal (#297 guard): the E424
+// check fires only on a direct top-level 'main();' — here main runs twice on
+// purpose: once via start() in top-level code, once via the automatic call
+function main(): void { console.log("entry"); }
+function start(): void { main(); }
+start();

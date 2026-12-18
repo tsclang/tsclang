@@ -3,4 +3,4 @@ function main(): void {
     const wide: u16 = counter;
 }
 
-main();
+// no explicit top-level 'main();' — the compiler appends the call itself (#297)

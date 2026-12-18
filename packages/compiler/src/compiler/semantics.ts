@@ -126,8 +126,8 @@ function isFloatLiteralText(value: string): boolean {
  * engine without special-casing. Returns semantic warnings on success (none
  * currently — W013 retired with shared-cell closures, #295 v2c).
  */
-export function checkSemantics(ast: Program, filename: string, src: string, opts?: { strict?: string[] | null; defaultNumber?: string }): TscError[] {
-  const checker = new SemanticChecker(filename, src, new Set(opts?.strict ?? []), opts?.defaultNumber);
+export function checkSemantics(ast: Program, filename: string, src: string, opts?: { strict?: string[] | null; defaultNumber?: string; entryFile?: boolean }): TscError[] {
+  const checker = new SemanticChecker(filename, src, new Set(opts?.strict ?? []), opts?.defaultNumber, opts?.entryFile ?? false);
   checker.run(ast);
   if (checker.errors.length > 0) {
     throw { isTscErrorBag: true, errors: checker.errors };
@@ -143,7 +143,7 @@ class SemanticChecker {
   private scope: Scope;
   private typeParams = new Set<string>();       // active generic params
 
-  constructor(private filename: string, private src: string, private strictRules: Set<string> = new Set(), private defaultNumber: string | null = null) {
+  constructor(private filename: string, private src: string, private strictRules: Set<string> = new Set(), private defaultNumber: string | null = null, private entryFile: boolean = false) {
     this.root = { parent: null, vars: new Map(), isFunction: true };
     this.scope = this.root;
     // safe-math injects MathError as the overflow error type.
@@ -151,9 +151,34 @@ class SemanticChecker {
   }
 
   run(ast: Program): void {
+    if (this.entryFile) this.checkExplicitMainCall(ast.body ?? []);
     this.collectTypeNames(ast);
     this.preDeclareStmts(ast.body);
     for (const s of ast.body ?? []) this.stmt(s);
+  }
+
+  // #297: an explicit top-level 'main();' in the entry file would be inlined
+  // next to the automatic entry call — every side effect runs twice. The
+  // auto-call exists only for a non-async, non-generator 'main' (mirrors the
+  // codegen condition), so only that declaration arms the check; an async
+  // main gets no auto-call and its explicit top-level call is the only run.
+  // Recursion inside main, calls from other functions, 'main' as a value and
+  // an imported 'main' (no own declaration → no auto-call) stay legal.
+  private checkExplicitMainCall(body: Stmt[]): void {
+    let hasMain = false;
+    let call: Stmt | null = null;
+    for (const s of body) {
+      const d = s.kind === 'Export' ? (s as { decl?: Stmt }).decl ?? s : s;
+      if (d.kind === 'FuncDecl') {
+        const fn = d as { name?: string; async?: boolean; generator?: boolean };
+        if (fn.name === 'main' && !fn.async && !fn.generator) hasMain = true;
+      }
+      if (!call && s.kind === 'ExprStmt') {
+        const e = (s as { expr?: { kind?: string; callee?: { kind?: string; name?: string } } }).expr;
+        if (e?.kind === 'Call' && e.callee?.kind === 'Ident' && e.callee.name === 'main') call = s;
+      }
+    }
+    if (hasMain && call) this.error('E424', call, {});
   }
 
   // ── Type space ────────────────────────────────────────────────────────────
@@ -344,7 +369,7 @@ class SemanticChecker {
 
   // ── Diagnostics ───────────────────────────────────────────────────────────
 
-  private error(code: 'E121' | 'E122' | 'E123' | 'E124' | 'E128', node: Pos, params: Record<string, string>): void {
+  private error(code: 'E121' | 'E122' | 'E123' | 'E124' | 'E128' | 'E424', node: Pos, params: Record<string, string>): void {
     if (this.errors.length >= MAX_ERRORS) return;
     const d = DIAGNOSTICS[code];
     this.errors.push(new TscError(substituteParams(d.message, params), {

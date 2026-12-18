@@ -1,0 +1,1 @@
+error[E424]: explicit 'main();' at the top level would run the program twice: a declared 'main' is called automatically by the generated C 'main'

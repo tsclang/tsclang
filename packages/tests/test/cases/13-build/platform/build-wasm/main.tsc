@@ -2,4 +2,4 @@ function main(): void {
     const value: i32 = 42;
 }
 
-main();
+// no explicit top-level 'main();' — the compiler appends the call itself (#297)

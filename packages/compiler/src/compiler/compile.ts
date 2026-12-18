@@ -309,7 +309,7 @@ export function compileTsc(inputPath: string, opts: CompileOptions = {}): Compil
   // before the cache, so a cached artifact is always semantically valid.
   // Semantic warnings come back on the success path (none currently — W013
   // retired with shared-cell closures, #295 v2c).
-  const semWarnings = checkSemantics(ast, filename, src, { strict: opts.strict, defaultNumber: opts.defaultNumber });
+  const semWarnings = checkSemantics(ast, filename, src, { strict: opts.strict, defaultNumber: opts.defaultNumber, entryFile: !opts.libraryMode });
 
   // Unicode identifiers → ASCII-mangled C names. Runs after semantic checks
   // (diagnostics keep source names) and before codegen / the artifact cache.

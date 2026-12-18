@@ -21,4 +21,4 @@ function main(): void {
     feed(a);
 }
 
-main();
+// no explicit top-level 'main();' — the compiler appends the call itself (#297)

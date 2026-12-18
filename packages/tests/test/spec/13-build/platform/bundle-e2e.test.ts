@@ -94,7 +94,7 @@ const CASES: Case[] = [
     platform: "desktop",
     version: "0.4.0", // #282: clang/LLVM-only bundles, release toolchains-v2
     toolchains: [["clang", "23.1.5", "desktop@0.4.0/clang@23.1.5"]],
-    source: 'function main(): void {\n    console.log("hello isolated clang");\n}\n\nmain();\n',
+    source: 'function main(): void {\n    console.log("hello isolated clang");\n}\n',
     buildArgs: ["build", "--build", "desktop"],
     verify: () => { /* emit exec: the program's stdout is checked directly */ },
   },
@@ -102,7 +102,7 @@ const CASES: Case[] = [
     platform: "avr",
     version: "0.3.0",
     toolchains: [["avr-gcc", "16.1.0", "avr@0.3.0/avr-gcc@16.1.0"], ["avrdude", "8.3", "avr@0.3.0/avrdude@8.3"]],
-    source: "function main(): void {\n    let x: u8 = 1;\n    x = (x + 2) as u8;\n}\n\nmain();\n",
+    source: "function main(): void {\n    let x: u8 = 1;\n    x = (x + 2) as u8;\n}\n",
     buildArgs: ["build", "--build", "avr"],
     verify: (dir) => {
       expect(existsSync(join(dir, "build", "avr", "main.hex"))).toBe(true)
@@ -112,7 +112,7 @@ const CASES: Case[] = [
     platform: "wasm",
     version: "0.3.0",
     toolchains: [["emcc", "7.0.0", "wasm@0.3.0/emcc@7.0.0"]],
-    source: 'function main(): void {\n    console.log("hello wasm");\n}\n\nmain();\n',
+    source: 'function main(): void {\n    console.log("hello wasm");\n}\n',
     buildArgs: ["build", "--build", "wasm"],
     verify: (dir) => {
       expect(existsSync(join(dir, "build", "wasm", "main.wasm"))).toBe(true)
@@ -132,7 +132,7 @@ const CASES: Case[] = [
       ["ndk-clang", "30.0.16248370", "android@0.2.0/ndk-clang@30.0.16248370"],
       ["libuv", "1.53.0", "android@0.2.0/libuv@1.53.0"],
     ],
-    source: "function main(): void {\n    let x: i32 = 40;\n    x = x + 2;\n}\n\nmain();\n",
+    source: "function main(): void {\n    let x: i32 = 40;\n    x = x + 2;\n}\n",
     buildArgs: ["build", "--build", "android"],
     verify: (dir) => {
       const bin = join(dir, "build", "android", "main")

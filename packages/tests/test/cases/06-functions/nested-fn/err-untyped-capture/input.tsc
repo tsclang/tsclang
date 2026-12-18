@@ -4,4 +4,4 @@ function main(): void {
   function g(): i32 { return y; }
   console.log(g());
 }
-main();
+// no explicit top-level 'main();' — the compiler appends the call itself (#297)

@@ -1,0 +1,5 @@
+// [E] top-level code becomes the body of the generated C main, and a declared
+// 'main' is called automatically at the end — an explicit top-level 'main();'
+// would run the program twice (#297)
+function main(): void { console.log(1); }
+main();

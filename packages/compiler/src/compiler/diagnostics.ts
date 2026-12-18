@@ -1555,6 +1555,29 @@ heap — the store cannot be compiled (#359 item 1).
 `,
   },
 
+  E424: {
+    code: 'E424',
+    severity: 'error',
+    title: 'explicit top-level call to main()',
+    message: `explicit 'main();' at the top level would run the program twice: a declared 'main' is called automatically by the generated C 'main'`,
+    help: [
+      `remove the 'main();' statement — the compiler appends the call itself`,
+      `top-level code outside 'function main' runs before it, in the C 'main' body`,
+    ],
+    body: `
+Top-level statements of the entry file become the body of the generated C
+'main', and a declared 'function main' is invoked automatically at the end
+(entry-point convention). An explicit top-level 'main();' is inlined next to
+that automatic call — every side effect runs twice (#297). Calling 'main'
+from other functions, recursion inside its body, passing it as a value and
+calling an imported 'main' (no own declaration — no auto-call) stay legal;
+so does calling an 'async function main': the auto-call exists only for a
+synchronous 'main', an async one has none and its explicit call is the only
+run. The check only fires on a direct top-level call in the entry file, and
+only when the entry file declares its own non-async, non-generator 'main'.
+`,
+  },
+
   // ── E4xx: Runtime panics ─────────────────────────────────────────────────
   E401: {
     code: 'E401',

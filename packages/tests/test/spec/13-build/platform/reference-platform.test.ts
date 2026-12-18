@@ -207,7 +207,7 @@ describe("13-build/platform 4.1 — краш-тест: чистая машина
     writeFileSync(join(dir, "tsc.package.json"), JSON.stringify({
       name: "@demo/hello", version: "0.1.0", main: "hello.tsc",
     }, null, 2), "utf8")
-    writeFileSync(join(dir, "hello.tsc"), 'function main(): void {\n    console.log("hello desktop");\n}\n\nmain();\n', "utf8")
+    writeFileSync(join(dir, "hello.tsc"), 'function main(): void {\n    console.log("hello desktop");\n}\n', "utf8")
     // Local catalog fixture: the REAL catalog with the urls pointed at the
     // REAL committed archive (same bytes — sha still matches). The versions
     // map (#280) must follow the flat location, or the parser rejects the
