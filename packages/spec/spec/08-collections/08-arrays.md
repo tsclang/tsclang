@@ -31,6 +31,26 @@ let e = new Array<i32>(100);     // то же самое, без аннотац�
 - Исключение: mixed-arm ternary String RHS (`a[i] = cond ? borrowed : fresh`) остаётся за специализированной веткой #396 (replace-only, без fill-forward)
 - Чтение `a[i]` с константным `i >= a.length` (когда длина известна на этапе компиляции и массив не мутировался) — паника `E405` с диагностикой вместо чтения мусора
 
+**Запрет роста на не-владеющих данных** (#422 — рост-мутаторы `push` / `unshift` / `splice` (с вставкой) / `resize` / `reallocate` и TS-идиома `a[a.length] = v` (тот же путь роста) зовут `_tsc_arr_data_realloc` на `data`-указателе приёмника; три вида приёмников не владеют своим хранилищем, realloc чужой памяти — UB, поэтому вместо молчаливого runtime-abort — `error[E426]` на этапе компиляции):
+- `@static`-массив — фиксированный BSS-буфер (`static T data[N]`): рост бы сделал `realloc` статической памяти
+- range-view `a[b..c]` — заимствованный view в source-массив (`data = src.data + start`, `capacity = 0`): рост бы realloc'нул чужое хранилище. Метод `.slice()` — НЕ view: это owned deep-копия (malloc + memcpy, `capacity = n`), её результат растить можно
+- результат `await Promise.all(...)` — слот-массив async state machine (`capacity = 0`, хранилище — поле машины состояний): рост бы realloc'нул память state machine
+- Нерастущие операции (запись по индексу в пределах `length`, `fill`, `sort`, `reverse`, `pop`) на этих приёмниках легальны — `data`-указатель не трогается. Растить нужно владеющий массив: `.slice()`/`clone()` у view или обычный `let`-массив
+
+```typescript
+@static const buf = new Array<i32>(16);
+buf.push(1);            // error[E426] — BSS-буфер
+
+let a: i32[] = [1, 2, 3];
+a[1..].push(9);         // error[E426] — view-приёмник
+let v = a[1..];
+v.push(9);              // error[E426] — view в переменной
+v[v.length] = 9;        // error[E426] — идиома = тот же путь роста
+
+const owned = a.slice(1);   // ok — owned deep-копия
+owned.push(9);              // ok
+```
+
 Фиксированный массив `T[N]`:
 - Размер известен на этапе компиляции, память на стеке
 - Литерал инициализации должен содержать ровно N элементов — иначе ошибка компилятора

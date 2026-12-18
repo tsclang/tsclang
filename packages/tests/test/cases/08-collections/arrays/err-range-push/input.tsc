@@ -1,0 +1,9 @@
+// [E] #422: a range view borrows the source array's storage (data = src
+// + start, capacity = 0) — growing the view would realloc the source's
+// storage (UB), so it is a compile error, not a runtime abort.
+function probe(): void {
+    let a: i32[] = [1, 2, 3];
+    let b = a[1..];
+    b.push(9);
+}
+probe();

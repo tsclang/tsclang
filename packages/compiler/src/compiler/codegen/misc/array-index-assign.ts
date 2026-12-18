@@ -2,6 +2,7 @@ import type { Assign, Expression } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import { resolveDecimalBase } from '../types/decimal.js';
 import { _isArcPtrType } from '../types/helpers.js';
+import { _rejectBorrowedGrowth } from './array-growth-guard.js';
 
 // #404: element write `arr[i] = v` into an owning Array_ — this interceptor
 // owns the whole statement for every element type. Before it, the write fell
@@ -60,6 +61,10 @@ export function _tryArrayIndexAssign(
   _registerElemWriteCleanup(ctx, arrSym, base, elemIdent);
   if (arrSym) arrSym.arraySize = undefined;
   if (isAppendAtLength) {
+    // #422: the append idiom IS the push growth path — same non-owning data
+    // prohibition (static BSS buffer / borrowed view / Promise.all slot),
+    // no silent sibling of the method form.
+    _rejectBorrowedGrowth(ctx, base, arrSym ?? null, 'push');
     ctx._ensureArrayPushMacro(elemIdent, arrName, et);
     // #352 (W017): the append idiom stores into long-lived element storage
     // too — the old String Member/Index assign branch warned here (its

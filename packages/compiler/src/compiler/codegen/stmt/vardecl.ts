@@ -1375,7 +1375,10 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           }
           ctx.define(name, { ctype: arrName, elemType: elemIdent, arrElemCType: et, isArray: true,
                               arraySize: init?.kind === 'ArrayLit' ? ctx.arrayLitSize(init) : undefined, varKind,
-                              initNode: init?.kind === 'ArrayLit' ? init : undefined });
+                              // #422: keep Call/RangeIndex initializers too — the
+                              // growth-mutator guard reads them to spot borrowed
+                              // data (range view / Promise.all) before realloc UB.
+                              initNode: init && ['ArrayLit', 'Call', 'RangeIndex'].includes(init.kind) ? init : undefined });
           return;
         }
 
@@ -1440,7 +1443,10 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           if (_afGuard) {
             _markArrayFieldMoved(ctx, p, node, init as Expression & { kind: 'Member'; object: { kind: 'Ident'; name: string }; prop: string }, _afGuard, name);
           }
-          ctx.define(name, { ctype, elemType: elemIdent, arrElemCType: etC2, isArray: true, varKind });
+          ctx.define(name, { ctype, elemType: elemIdent, arrElemCType: etC2, isArray: true, varKind,
+                              // #422: borrowed-data provenance for the growth guard
+                              // (range view / Promise.all initializers — same as above).
+                              initNode: init && ['ArrayLit', 'Call', 'RangeIndex'].includes(init.kind) ? init : undefined });
           if (ctx._lastHalRead) { p(`(void)${name};`); ctx._lastHalRead = null; }
           return;
         }

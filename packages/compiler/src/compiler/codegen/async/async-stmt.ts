@@ -540,7 +540,11 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         }
         const elemIdent = ctx.cTypeToIdent(first);
         lines.push(`${I}self->${s.name} = (Array_${elemIdent}){.data = self->${s.name}_data, .length = ${ai.items.length}, .capacity = 0};`);
-        ctx.define(s.name, { ctype: `Array_${elemIdent}`, varKind: s.varKind, isPointer: false, arrElemCType: first });
+        // #422: the slot array's data lives in the state machine (capacity 0)
+        // — flag it so growth mutators reject (E426) instead of realloc'ing
+        // the machine's storage.
+        ctx.define(s.name, { ctype: `Array_${elemIdent}`, varKind: s.varKind, isPointer: false, arrElemCType: first,
+                             isArray: true, _borrowedData: true });
         return;
       }
 

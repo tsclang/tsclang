@@ -1,6 +1,6 @@
 # 08 — Массивы: ownership и семантика присваивания
 
-> Spec status: verified · 2026-12-18 · #386, #394 Ф2, #405, #408, #411, #412, #415
+> Spec status: verified · 2026-12-18 · #386, #394 Ф2, #405, #408, #411, #412, #415, #422
 
 Массивы — **move semantics**, как классы. Присваивание передаёт ownership, оригинал обнуляется.
 
@@ -32,8 +32,11 @@ pre-scan «heapify только если в блоке есть push» (#360) у
 конструкторов-владельцев: `Array.of(...)`, `Object.keys(o)`, литералы в
 expression-позиции (внутри async — через statement-free helper
 `_arrlit_N()`, см. [10-async-ownership.md](../10-async/10-async-ownership.md)). Источники
-`capacity = 0` остались только у невладеющих range-view (`.slice()` без
-push-роста не делает realloc — view не растёт).
+`capacity = 0` остались только у невладеющих range-view `a[b..c]` и слотов
+`await Promise.all(...)` — и те и другие не растут: рост-мутаторы на них —
+`error[E426]` (#422, см. ниже). Метод `.slice()` сюда не входит — это owned
+deep-копия (malloc + memcpy, `capacity = n`, для строк — `tsc_string_retain`
+каждого элемента), её результат — обычный владеющий массив.
 
 Заёмные view (`Object.values(o)` → `Array_ref_T`, `Tuple_*_ref_*`) — исключение:
 их стор стековый/inline, cleanup не регистрируется, владения нет.
@@ -365,6 +368,20 @@ value-класс — per-field retains (`_classRetainCalls`), Arc-элемент
 последний сегмент — spread (или позиционных нет), возвращается длина
 приёмника после всех пушей (JS-семантика возврата `push`, тот же контракт,
 что у zero-arg).
+
+**Рост только у владельца `data` (#422).** Все рост-мутаторы (`push`,
+`unshift`, `splice` с вставкой, `resize`, `reallocate` и идиома
+`a[a.length] = v`) зовут `_tsc_arr_data_realloc` на `data`-указателе
+приёмника. Приёмники, не владеющие хранилищем — `@static` BSS-буфер,
+range-view `a[b..c]` (`data = src + start`, `capacity = 0`), слот
+`await Promise.all(...)` (хранилище — поле state machine) — дают
+`error[E426]` на компиляции вместо realloc чужой памяти (UB). Провенанс
+в ref-структуре символа: `_isStaticArray` для `@static`, `initNode`
+(`RangeIndex` / `Call` Promise.all) для переменных, `_borrowedData` для
+chain-темпов и слотов Promise.all; RangeIndex-приёмник проверяется сам по
+себе. Нерастущие операции (`a[i] = v`, `fill`, `sort`, `reverse`, `pop`)
+на этих приёмниках легальны. Метод `.slice()` — owned deep-копия, растить
+его результат можно.
 
 **Порядок объявления не влияет на форму (#397).** Пара `Array_X` + `X *` выбирается при
 первом resolve аннотации `X[]` — Phase A идёт по порядку объявления, и `@heap`-класс-элемент

@@ -1,0 +1,49 @@
+// #422: growth-mutator receiver check — arrays that do not own their
+// backing store must not be grown. Kept in its own module so both call
+// sites (method dispatch and the a[a.length] = v append idiom) share one
+// rule without an import cycle through method-dispatch.
+import type { Expression } from '@tsclang/ast';
+import type { SymbolInfo } from '@tsclang/ast';
+import type { CodeGenContext } from '../../codegen.js';
+
+// The growth mutators (push, unshift, splice-insert, resize, reallocate)
+// call _tsc_arr_data_realloc on the receiver's data pointer. Receivers that
+// do not own their storage: @static arrays (a fixed BSS buffer), range views
+// arr[b..c] (data = src.data + start, capacity = 0 — a borrow into the
+// source array; the .slice() METHOD is not one: it returns an owned deep
+// copy) and await Promise.all(...) results (the async state machine's slot
+// array, capacity 0). Reallocating foreign memory is UB, so the growth is
+// rejected at compile time. Ident receivers carry the provenance on their
+// symbol; a RangeIndex receiver IS the view itself; field / index receivers
+// have no symbol row to carry provenance (a known gap, loud in review).
+export function _rejectBorrowedGrowth(ctx: CodeGenContext, baseObject: Expression, sym: SymbolInfo | null, prop: string): void {
+  if (baseObject.kind === 'RangeIndex') {
+    const _ro = baseObject.object.kind === 'Ident' ? baseObject.object.name : 'arr';
+    throw ctx.errorCode('E426', baseObject, {
+      name: `${_ro}[..]`, prop,
+      detail: 'a range view (a[b..c]) borrows the source array\'s storage',
+    });
+  }
+  if (baseObject.kind !== 'Ident' || !sym) return;
+  if (sym._isStaticArray) {
+    throw ctx.errorCode('E426', baseObject, {
+      name: baseObject.name, prop,
+      detail: 'a @static array is backed by a fixed BSS buffer',
+    });
+  }
+  const init = sym.initNode as Expression | undefined;
+  const _cal = init?.kind === 'Call' ? init.callee : null;
+  const _initBorrowed = init?.kind === 'RangeIndex'
+    || (_cal?.kind === 'Member'
+        && _cal.prop === 'all'
+        && _cal.object.kind === 'Ident'
+        && _cal.object.name === 'Promise');
+  if (sym._borrowedData || _initBorrowed) {
+    throw ctx.errorCode('E426', baseObject, {
+      name: baseObject.name, prop,
+      detail: sym._borrowedData
+        ? 'the value is a range view / state-machine slot, not an owned array'
+        : 'the initializer borrows another array\'s storage (range view / Promise.all)',
+    });
+  }
+}

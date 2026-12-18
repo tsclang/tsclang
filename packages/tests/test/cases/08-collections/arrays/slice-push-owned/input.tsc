@@ -1,0 +1,10 @@
+// [R] #422: the .slice() METHOD is an owned deep copy (unlike the range
+// view a[b..c]) — its result keeps growing legally.
+function main(): void {
+    const a: i32[] = [1, 2, 3];
+    const b = a.slice(1);
+    b.push(9);
+    console.log(b.length);      // 3
+    console.log(b[b.length-1]); // 9
+    console.log(a.length);      // 3 — source untouched
+}

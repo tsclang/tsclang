@@ -1,0 +1,6 @@
+// [E] #422: @static arrays are backed by a fixed BSS buffer — growth
+// mutators would realloc static storage (UB), so they are compile errors.
+@static const buf = new Array<i32>(16);
+function main(): void {
+    buf.push(1);
+}

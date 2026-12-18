@@ -7,6 +7,7 @@ import { escapeCString } from '../expr/literals.js';
 import { _moveZeroableC } from '../stmt/vardecl.js';
 import { _ensureStaticMapFn } from './embedded-collections.js';
 import { _isArcPtrType } from '../types/helpers.js';
+import { _rejectBorrowedGrowth } from '../misc/array-growth-guard.js';
 
 // #385: the receiver of a move method is an owned value passed by value —
 // mark it moved (E002 on reuse) and zero the C slot so the caller's own
@@ -64,6 +65,16 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
             chainDef.elemType = chainElemIdent;
             chainDef.arrElemCType = ctx._arrIdentToCType(chainElemIdent);
             chainDef.isArray = true;
+            // #422: a chain link that yields borrowed array data (a
+            // Promise.all slot) flags its temp so a following growth mutator
+            // rejects (E426) — the temp does not own its storage. Note the
+            // .slice() METHOD is an owned deep copy and stays growable;
+            // range views a[b..c] are rejected at their own receiver site.
+            if (link.callee.prop === 'all'
+                && link.callee.object.kind === 'Ident'
+                && link.callee.object.name === 'Promise') {
+              chainDef._borrowedData = true;
+            }
           }
           ctx.define(tmpName, chainDef);
           baseObject = { kind: 'Ident', name: tmpName };
@@ -217,6 +228,9 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
         case 'push': {
           if ((sym?._refBorrowCount || 0) > 0)
             throw ctx.errorCode('E010', baseObject, { name: baseObject.kind === 'Ident' ? baseObject.name : '?' });
+          // #422: growth on non-owning data (static BSS / slice view /
+          // Promise.all slot) would realloc foreign memory — reject.
+          _rejectBorrowedGrowth(ctx, baseObject, sym, 'push');
           const _prevET_push = ctx._expectedType;
           const _pushDecBase = resolveDecimalBase(ctx, etC);
           ctx._expectedType = _pushDecBase ?? etC;
@@ -506,6 +520,8 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
         }
         case 'resize': {
           ctx._ensureArrayResizeMacro(et, etC);
+          // #422: resize reallocs the backing store — non-owning receivers reject.
+          _rejectBorrowedGrowth(ctx, baseObject, sym, 'resize');
           const nNode = args[0]?.expr;
           const nC    = nNode ? ctx.exprToC(nNode, lines, depth) : '0';
           const fillC = args[1] ? ctx.exprToC(args[1].expr, lines, depth) : '0';
@@ -521,6 +537,8 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
         }
         case 'reallocate': {
           ctx._ensureArrayReallocateMacro(et, etC);
+          // #422: reallocate replaces the backing store — non-owning receivers reject.
+          _rejectBorrowedGrowth(ctx, baseObject, sym, 'reallocate');
           const capNode = args[0]?.expr;
           const capC = capNode ? ctx.exprToC(capNode, lines, depth) : '0';
           if (baseObject.kind === 'Ident') {
@@ -630,6 +648,8 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           ctx._ensureArrayUnshiftMacro(et, etC);
           if ((sym?._refBorrowCount || 0) > 0)
             throw ctx.errorCode('E010', baseObject, { name: baseObject.kind === 'Ident' ? baseObject.name : '?' });
+          // #422: unshift grows at the front — non-owning receivers reject.
+          _rejectBorrowedGrowth(ctx, baseObject, sym, 'unshift');
           const uv = args[0] ? ctx.exprToC(args[0].expr, [], depth) : '0';
           return `tsc_array_unshift_${et}(&${objC}, ${uv})`;
         }
@@ -637,6 +657,9 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           ctx._ensureArraySpliceMacro(et, etC);
           if ((sym?._refBorrowCount || 0) > 0)
             throw ctx.errorCode('E010', baseObject, { name: baseObject.kind === 'Ident' ? baseObject.name : '?' });
+          // #422: splice-insert grows (delete-only splice does not, but the
+          // macro shares the realloc path — one rule for the whole mutator).
+          _rejectBorrowedGrowth(ctx, baseObject, sym, 'splice');
           const spStart = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : '0';
           const spDel = args[1] ? ctx.exprToC(args[1].expr, lines, depth) : '0';
           const spItems = argsForC.slice(2).map((a: { spread?: boolean; expr: Expression }) => a.spread ? `/* ...${ctx.exprToC(a.expr, lines, depth)} */` : ctx.exprToC(a.expr, lines, depth));

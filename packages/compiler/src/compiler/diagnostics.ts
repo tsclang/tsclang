@@ -1596,6 +1596,30 @@ convert implicitly in the emitted loop.
 `,
   },
 
+  E426: {
+    code: 'E426',
+    severity: 'error',
+    title: 'growth mutator on non-owning array data',
+    message: `'{name}.{prop}(...)' grows an array that does not own its backing store: {detail}`,
+    help: [
+      `growing reallocs the backing store — on foreign memory that is undefined behavior`,
+      `grow an owning array instead: .slice() / clone() the view into an owned copy, or preallocate capacity and write by index`,
+    ],
+    body: `
+The growth mutators (push, unshift, splice with insertions, resize,
+reallocate — and the a[a.length] = v append idiom, which routes to push)
+all call _tsc_arr_data_realloc on the receiver's data pointer. Three
+receiver kinds do not own that storage (#422): @static arrays (a fixed
+BSS buffer), a[b..c] range views (borrowed views into the source array;
+the .slice() METHOD is an owned deep copy, not a view) and
+await Promise.all(...) results (the async state machine's slot array,
+capacity 0). Reallocating any of them frees static or foreign memory —
+undefined behavior — so TSClang rejects the growth at compile time
+instead of aborting at runtime. Non-growing operations (index writes,
+fill, sort, reverse, pop) stay legal on these receivers.
+`,
+  },
+
   // ── E4xx: Runtime panics ─────────────────────────────────────────────────
   E401: {
     code: 'E401',

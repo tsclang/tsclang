@@ -1,0 +1,9 @@
+// [E] #422: await Promise.all(...) hands back the state machine's slot
+// array (capacity 0, storage owned by the machine) — growing it is UB,
+// so growth mutators are compile errors.
+async function a(): i32 { return 1; }
+async function b(): i32 { return 2; }
+async function main(): void {
+    const r = await Promise.all([a(), b()]);
+    r.push(3);
+}

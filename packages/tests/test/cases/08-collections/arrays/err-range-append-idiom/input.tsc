@@ -1,0 +1,8 @@
+// [E] #422: the TS append idiom routes to the same growth path —
+// b[b.length] = v on a range view must reject too (no silent sibling).
+function probe(): void {
+    let a: i32[] = [1, 2, 3];
+    let b = a[1..];
+    b[b.length] = 9;
+}
+probe();

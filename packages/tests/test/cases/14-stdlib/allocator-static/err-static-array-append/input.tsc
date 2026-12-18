@@ -1,0 +1,6 @@
+// [E] #422: append idiom on a @static array — same fixed BSS buffer,
+// same growth prohibition.
+@static const buf = new Array<i32>(16);
+function main(): void {
+    buf[buf.length] = 1;
+}

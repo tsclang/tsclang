@@ -1,0 +1,7 @@
+// [E] #422: chained form — the range view flows straight into push as
+// the receiver; a RangeIndex receiver is the view itself.
+function probe(): void {
+    let a: i32[] = [1, 2, 3];
+    a[1..].push(9);
+}
+probe();
