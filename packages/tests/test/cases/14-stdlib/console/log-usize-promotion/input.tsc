@@ -1,0 +1,6 @@
+// [R] i32 + usize promotes to size_t under C usual arithmetic conversions;
+// the console type must follow the C type of the expression, not the TS type
+// of the left operand (#285: tsc_out_i32(s.data[0] + s.length) truncated)
+const s = new Array<i32>(3);
+s[0] = 7;
+console.log(s[0] + s.length);

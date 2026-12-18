@@ -104,6 +104,15 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
     const processArg = (arg: Argument) => {
       const expr  = arg.expr;
       let ctype = ctx.inferType(expr);
+      // #285: a mixed-size integer expression promotes under C usual
+      // arithmetic conversions (i32 + usize → size_t), so the printer must
+      // follow the effective type — a tsc_out_i32(size_t-expr) call silently
+      // truncates. Widening only: everything else keeps the TS-type decision
+      // (number literals stay f64 under defaultNumber, #325)
+      if (expr.kind === 'Binary') {
+        const eff = ctx._effectiveType(expr);
+        if (eff === 'size_t' || eff === 'ptrdiff_t') ctype = eff;
+      }
 
       // Scalar alias (type UserId = i32, numeric literal union): unwrap to its
       // carrier so it prints as the underlying primitive, not a composite (E416)
