@@ -1261,6 +1261,47 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           }
         }
 
+        // for (const [k, v] of up) on a standalone URLSearchParams тЖТ the same
+        // TscURLParamIter while loop as u.searchParams (#308: without this the
+        // generic array path emitted invalid C — up.length, ._0/._1 cells on
+        // TscURLSearchParams). The iterable is borrowed for the loop body, like
+        // the map/set standalone iterations.
+        {
+          const _spObj = node.iterable;
+          const _spSym = _spObj.kind === 'Ident' ? ctx.lookup(_spObj.name) : null;
+          if (_spSym && (_spSym._isURLSearchParams || _spSym.ctype === 'TscURLSearchParams') &&
+              node.binding.kind === 'ArrayPattern') {
+            const spC = ctx.exprToC(_spObj, lines, depth);
+            const n = ctx.loopCount++;
+            const iterVar = `_iter_${n}`;
+            const paramVar = `_p_${n}`;
+            ctx.pushScope();
+            ctx._trackRefBorrow(_spSym);
+            p(`TscURLParamIter ${iterVar} = tsc_search_params_iter(&${spC});`);
+            p(`TscURLParam ${paramVar} = {0};`);
+            p(`while (tsc_url_params_next(&${iterVar}, &${paramVar})) {`);
+            const [kElem, vElem] = node.binding.elems;
+            if (kElem) {
+              lines.push(`${II}${qual}String ${kElem.name} = ${paramVar}.key;`);
+              ctx.define(kElem.name!, { ctype: 'String', varKind: node.varKind });
+            }
+            if (vElem) {
+              lines.push(`${II}${qual}String ${vElem.name} = ${paramVar}.value;`);
+              ctx.define(vElem.name!, { ctype: 'String', varKind: node.varKind });
+            }
+            _markIterCells([[kElem?.name, 'String'], [vElem?.name, 'String']]);
+            ctx._pushLoopCleanups();
+            ctx._loopDepth++;
+            ctx.visitStmtOrBlock(node.body, lines, depth + 1);
+            ctx._loopDepth--;
+            ctx._emitLoopBodyCleanups(lines, II);
+            ctx._popLoopCleanups();
+            p('}');
+            ctx.popScope();
+            break;
+          }
+        }
+
         // for (const v of set) тЖТ index loop over TscSet_SUFFIX._vals
         {
           const _setSym = node.iterable.kind === 'Ident' ? ctx.lookup(node.iterable.name) : null;

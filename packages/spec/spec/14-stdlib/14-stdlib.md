@@ -1225,6 +1225,10 @@ const params = new URLSearchParams("a=1&b=2")
 params.get("a")   // "1"
 params.append("c", "3")
 params.toString() // "a=1&b=2&c=3"
+
+// Итерация — те же пары [key, value], что у u.searchParams;
+// объект заимствуется на тело цикла (мутация внутри — ошибка borrow-чекера)
+for (const [key, val] of params) { ... }
 ```
 
 ## std/blob

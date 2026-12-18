@@ -1,0 +1,8 @@
+// [R] standalone URLSearchParams (not u.searchParams) is iterable in for-of
+// with the same [key, value] semantics (#308: fell into the generic array
+// path and emitted invalid C — up.length, ._0/._1 on TscURLSearchParams)
+import { URLSearchParams } from "std/url";
+const up = new URLSearchParams("a=1&b=2");
+for (const [k, v] of up) {
+    console.log(k, v);
+}

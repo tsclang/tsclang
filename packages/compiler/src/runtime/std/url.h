@@ -253,6 +253,10 @@ static inline TscURLParamIter tsc_url_params_iter(TscURL *u) {
     return (TscURLParamIter){ ._params = &u->searchParams, ._idx = 0 };
 }
 
+static inline TscURLParamIter tsc_search_params_iter(TscURLSearchParams *sp) {
+    return (TscURLParamIter){ ._params = sp, ._idx = 0 };
+}
+
 static inline bool tsc_url_params_next(TscURLParamIter *it, TscURLParam *out) {
     if (it->_idx >= it->_params->count) return false;
     *out = it->_params->entries[it->_idx++];
