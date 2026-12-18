@@ -9,7 +9,7 @@
   },
   "scripts": {
     "build": "pnpm --filter @tsclang/ast build && pnpm --filter @tsclang/shared build && pnpm --filter @tsclang/compiler build && pnpm --filter @tsclang/pm build && pnpm --filter @tsclang/cli build",
-    "typecheck": "pnpm --filter @tsclang/compiler typecheck",
+    "typecheck": "pnpm -r typecheck",
     "test": "pnpm --filter @tsclang/tests test",
     "test:engine": "tsx packages/test-engine/src/cli.ts",
     "test:engine:lib": "pnpm --filter @tsclang/test-engine test",
