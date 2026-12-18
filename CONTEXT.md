@@ -2364,6 +2364,26 @@ const-append-at-length/const-unshift/const-index-assign), arena-move (strings=1 
 не-владельцах, field/param/global/fixed-n/fresh-result/slice-copy) + error-exit
 10 (async-плечо — mx-шаблоны есть).
 
+**Stage D-2 (#431, тот же день): долг 37 → 33, и матрицы окупились по-настоящему —
+6 живых багов.** Оплачено зелёным: async break/continue/rethrow-ident/rethrow-wrap
+(4 новых mx-кейса) + sync return-value (ремап: два старых catch-return кейса
+оказались VALUE-выходами). **Ложь карты**: mx-sync-catch-return был вписан как
+`return e` по ярлыку NOTES.md («return e ... after=0»), а фактически делал
+`return true` — семантическая ложь, которую аудит не видит (он проверяет kind и
+существование, не семантику). Урок в 04-invariants.md: маппинг обязан опираться
+на прочитанный input.tsc. Ремап вскрыл реальную дыру: **`return e` из catch-арма
+не покрыт никем** — и при первой же проверке оказался красным. Итог прогона
+10 клеток: 4 зелёных + 6 багов по 4 корням (ишью #432–#435, все с красными репро
+в теле): (A) **value-плечо Result без владельца** — sync+async return-e утечка
+after=3 и discard happy-value: Result_free освобождает только error-плечо;
+(B) finally-локал в async hoisted в state-поле без release-on-overwrite — утечка
+каждую итерацию; (C) union-catch bind `e` не объявлен в poll — invalid C;
+(D) `const t = e` в async arm — декларация не эмитится через resumption —
+invalid C. Красные кейсы НЕ в корпусе (конвенции known-red нет): их место —
+тела баг-ишью (шаг 1 TDD), клетки остаются видимым долгом аудита до фикса.
+Аудит: 105/72/33/0; 09-errors 160 (+4). Готч: native-строка внутри async-fn
+должна содержать `;` ВНУТРИ кавычек (`...());"`), иначе poll-эмит теряет её.
+
 Аудит окупился дважды прямо при написании: поймал ложный пин в моей же карте
 (push-move = E002-кейс, не рост) и guard — две ошибки структуры (несортированный
 ALL_CELLS, заглушенный N/A-чек). Готч: сьюты `test/spec/**` импортируют движок

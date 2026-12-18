@@ -1,0 +1,17 @@
+// #431 matrix error-exit:ctx=async;exit=rethrow-ident — throw e from the
+// ASYNC catch arm: the single reference travels up through the state
+// machine, the outer catch releases it. Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+async function relay(path: string): void throws AppError {
+    try { await fail(path); } catch (e: AppError) { throw e; }
+}
+async function main(): void {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    for (let i: i32 = 0; i < 3; i++) {
+        try { await relay("a.txt"); } catch (e: AppError) { console.log(e.message); }
+    }
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

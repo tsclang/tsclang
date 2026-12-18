@@ -158,10 +158,13 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   '09-errors/matrix/mx-sync-catch-break': { cells: ['error-exit:ctx=sync;exit=break'] },
   '09-errors/matrix/mx-sync-catch-continue': { cells: ['error-exit:ctx=sync;exit=continue'] },
   '09-errors/matrix/mx-sync-catch-return': {
-    cells: ['error-exit:ctx=sync;exit=return-error'],
-    note: 'return e — the catch param travels up, slot free suppressed',
+    cells: ['error-exit:ctx=sync;exit=return-value'],
+    note: 'returns true — the VALUE exit; the old NOTES.md claim "return e" was wrong (#431)',
   },
-  '09-errors/matrix/mx-sync-catch-return-goto': { cells: ['error-exit:ctx=sync;exit=return-error'] },
+  '09-errors/matrix/mx-sync-catch-return-goto': {
+    cells: ['error-exit:ctx=sync;exit=return-value'],
+    note: 'same VALUE exit in goto-fn form (#431 remap)',
+  },
   '09-errors/matrix/mx-sync-throw-new-from-catch': { cells: ['error-exit:ctx=sync;exit=throw-new'] },
   '09-errors/matrix/mx-sync-rethrow-ident': { cells: ['error-exit:ctx=sync;exit=rethrow-ident'] },
   '09-errors/matrix/mx-sync-rethrow-alias': { cells: ['error-exit:ctx=sync;exit=rethrow-alias'] },
@@ -176,6 +179,13 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   '09-errors/matrix/mx-sync-value-slot-dropped': { cells: ['error-exit:ctx=sync;exit=value-slot'] },
   '09-errors/matrix/mx-sync-value-slot-captured': { cells: ['error-exit:ctx=sync;exit=value-slot'] },
   '09-errors/matrix/mx-async-catch-arm-end': { cells: ['error-exit:ctx=async;exit=arm-end'] },
+  '09-errors/matrix/mx-async-catch-break': { cells: ['error-exit:ctx=async;exit=break'] },
+  '09-errors/matrix/mx-async-catch-continue': { cells: ['error-exit:ctx=async;exit=continue'] },
+  '09-errors/matrix/mx-async-rethrow-ident': { cells: ['error-exit:ctx=async;exit=rethrow-ident'] },
+  '09-errors/matrix/mx-async-rethrow-wrap': {
+    cells: ['error-exit:ctx=async;exit=rethrow-wrap'],
+    note: 'identity wrapper: conservative transfer across the state machine (#431)',
+  },
   '09-errors/matrix/mx-async-autoprop-payload': { cells: ['error-exit:ctx=async;exit=autoprop'] },
   '09-errors/matrix/mx-async-throw-new-from-catch': { cells: ['error-exit:ctx=async;exit=throw-new'] },
   '09-errors/matrix/mx-async-return-from-catch': {

@@ -13,6 +13,13 @@
 матрицу и кейс в карту покрытия. Аудит показывает оставшийся долг; смена
 поведения домена = обновить этот файл в том же коммите (спека над реализацией).
 
+Правило честности карты (#431): маппинг клетки обязан опираться на прочитанный
+код кейса (input.tsc), не на ярлык/комментарий. Аудит проверяет kind и
+существование, но не семантику — семантическая ложь («кейс называется
+catch-return, значит проверяет return e») вскрывается только человеком/чтением.
+Красный кейс не вписывается в карту и не коммитится в корпус: его дом — баг-ишью
+(шаг 1 TDD), клетка остаётся видимым долгом аудита до фикса.
+
 ## Как читать таблицы
 
 - **Диагностика** — E-номер (compile error) / panic (runtime abort) / «—» = нет громкой защиты, только тесты.
@@ -65,13 +72,13 @@
 
 | Инвариант | Диагностика | Матрица | Статус |
 |---|---|---|---|
-| Result_free ровно один после цепочки catch; ранние выходы (break/continue/return) смывают live-слоты | — | `error-exit:ctx=sync` | покрыто (14/14 sync) |
-| `return e` / `throw e` — единственная ссылка уходит вверх, free подавлен | — | `exit=return-error / rethrow-ident` | sync покрыто; async долг 2 |
-| `throw a.err` / `throw box.data[0]` — retain-copy в temp, потом смыв, потом запись (#375) | — | `exit=rethrow-alias / rethrow-wrap` | sync покрыто; async долг 2 |
+| Result_free ровно один после цепочки catch; ранние выходы (break/continue/return) смывают live-слоты | — | `error-exit:ctx=sync` | покрыто 13/14; `return-error` — **красный: утечка value-плеча** (#432) |
+| `return e` / `throw e` — единственная ссылка уходит вверх, free подавлен | — | `exit=return-error / rethrow-ident` | rethrow-ident sync+async покрыто; `return e` **красный в обоих ctx: value-плечо Result без владельца** (#432) |
+| `throw a.err` / `throw box.data[0]` — retain-copy в temp, потом смыв, потом запись (#375) | — | `exit=rethrow-alias / rethrow-wrap` | rethrow-wrap sync+async покрыто; async rethrow-alias **красный: декларация arm-локала не эмитится** (#435) |
 | `throw new E(...)` из arm: смыв слотов ДО материализации нового | — | `exit=throw-new` | покрыто (sync+async) |
-| Async: bind-slot = последний throws-await трапа; arm-end free возобновляет поток | — | `ctx=async` | покрыто 4/14, долг 10 |
+| Async: bind-slot = последний throws-await трапа; arm-end free возобновляет поток | — | `ctx=async` | покрыто 8/14; долг 2 (finally-with-catch — **красный: hoisted-слот без release-on-overwrite** #433; value-slot-dropped — **красный: discard happy-value** #432) |
 | finally без catch не глотает ошибку (#350) | E415 (в non-throws fn) | `exit=finally-no-catch` | покрыто (sync+async) |
-| Union-catch: e = borrow, владение у Result | E415 (mismatch-формы) | `exit=union-catch` | sync покрыто; async долг 1 |
+| Union-catch: e = borrow, владение у Result | E415 (mismatch-формы) | `exit=union-catch` | sync покрыто; async **красный: bind-слот не объявлен в poll — invalid C** (#434) |
 | Join обязан показать ошибку воркера; env освобождён на каждом маршруте; payload = MOVE из env | E415 (два маршрута) | `spawn-join:*` | покрыто 8/8 |
 | Каскад владения в контейнерах (массив ошибок / поле-класс / capture) | — | `cascade:*` | покрыто 3/3 |
 | AVR: без malloc/free на ошибке; ring-pool; release = no-op (осознанный трейд-офф) | — | `error-path:platform=avr-no-heap` | покрыто 1/1 |

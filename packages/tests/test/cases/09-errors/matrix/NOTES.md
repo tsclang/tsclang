@@ -37,8 +37,9 @@ static ring pool, release is a no-op there by design).
 | mx-sync-propagate-goto | OK | control (`?` out of goto-fn — no leak, refcount in heap header) |
 | mx-sync-catch-break | OK (was LEAK-1) | #354: live-slot flush before `break` (`_resultSlotStack` + `_emitLiveSlotFrees`) — after=0 |
 | mx-sync-catch-continue | OK (was LEAK-3) | same flush before `continue`, per iteration — after=0 |
-| mx-sync-catch-return | OK (was LEAK-3) | flush before `return`; `return e` (catch param) skips the slot — ownership travels with the value — after=0 |
-| mx-sync-catch-return-goto | OK (was LEAK-3) | same in goto-fn form — after=0 |
+| mx-sync-catch-return | OK (was LEAK-3) | flush before `return true` — the VALUE exit; the old note claimed `return e`, but the case never returned the catch param (map lie caught by #431) — after=0 |
+| mx-sync-catch-return-goto | OK (was LEAK-3) | same VALUE exit in goto-fn form — after=0 |
+| mx-sync-catch-return-error | RED (#431) | `return e` (the catch param itself): payload packs into the value slot, NO owner frees it — after=3 LEAK. Value-slot ownership bug, triaged |
 | mx-sync-throw-new-from-catch | OK (was LEAK-3) | `throw new` flushes live slots first; `throw e` rethrow moves ownership (no free, no double-own) — after=0 |
 | mx-sync-rethrow-ident | OK | control (single ref travels up) |
 | mx-sync-rethrow-alias | OK | control |
@@ -63,6 +64,23 @@ static ring pool, release is a no-op there by design).
 | mx-async-throw-new-from-catch | OK (was OK-C / WRONG-SEM+LEAK) | resumption + #355 p.4: `throw new` flushes the caught slot first — message ×3 + second error, after=0 |
 | mx-async-return-from-catch | OK (was OK-C / LEAK-3) | #355 p.4: return from arm flushes live slots; await-lift hoists `console.log(await consume(x))` into `const _aw_N` — after=0 |
 | mx-async-finally-no-catch | OK (was OK-C / LOST) | cleanup runs, error propagates to the caller — cleanup line + message, after=0 |
+
+#431 async-shoulder debt payment (9 cells attempted, 4 green / 5 red):
+
+| case | status | note |
+|---|---|---|
+| mx-async-catch-break | OK | break from the async arm: payload freed, loop exits after iteration 1 — after=0 |
+| mx-async-catch-continue | OK | continue from the async arm, 3 resumptions — after=0 |
+| mx-async-rethrow-ident | OK | `throw e` through the state machine — single ref, after=0 |
+| mx-async-rethrow-wrap | OK | identity wrapper `wrapErr(e)` — conservative transfer, after=0 |
+| mx-async-finally-with-catch | RED (#431) | try/catch/finally: payload leaks on the catch+finally path — after=3 |
+| mx-async-catch-return-error | RED (#431) | `return e` from the async arm — same value-slot-ownership class as sync: after=3 |
+| mx-async-value-slot-dropped | RED (#431) | discarded happy-path value (dynamic string) never released — after=3 |
+| mx-async-multi-throw-loop | RED (#431) | union-catch bind `e` undeclared in main_poll — INVALID C at gcc |
+| mx-async-rethrow-alias | RED (#431) | `const t = e` local inside the async arm undeclared across resumption — INVALID C at gcc |
+
+The five RED rows are real ownership bugs the sync shoulder never tripped —
+filed for fix, not avoided (П6). Map entries land only when the cell goes green.
 
 Fix 6 also: await-call arguments are copied into the callee state frame
 (`self->_await_N.<param> = <arg>`) — previously silently dropped (callee polled

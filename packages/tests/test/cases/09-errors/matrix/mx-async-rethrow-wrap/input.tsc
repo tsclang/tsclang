@@ -1,0 +1,20 @@
+// #431 matrix error-exit:ctx=async;exit=rethrow-wrap — rethrow through a
+// call that returns its argument, from the ASYNC arm: throw wrapErr(e);
+// The wrapper is identity — the payload must still be released exactly
+// once at the outer catch, conservative transfer across the state machine.
+// Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+function wrapErr(e: AppError): AppError { return e; }
+async function relay(path: string): void throws AppError {
+    try { await fail(path); } catch (e: AppError) { throw wrapErr(e); }
+}
+async function main(): void {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    for (let i: i32 = 0; i < 3; i++) {
+        try { await relay("a.txt"); } catch (e: AppError) { console.log(e.message); }
+    }
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}
