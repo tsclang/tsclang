@@ -96,7 +96,14 @@ function syncFromManifest(production: boolean): string {
     if (!isRegistryManaged(name, lock.packages[name])) {
       // #417: platform/git/local entries keep their pinned version; their
       // own commands (platform update, install) are the way to change them.
-      if (!lock.packages[name]) process.stderr.write(`tsclang install: '${name}' skipped — not managed by the registry\n`);
+      // #426: a fresh dependency unknown to the registry is a loud error —
+      // the manifest asks for it, a silent drop with exit 0 is the same
+      // class the named install/update branches already reject.
+      if (!lock.packages[name]) {
+        process.stderr.write(`tsclang install: package '${name}' not found in the registry\n`);
+        process.exit(1);
+      }
+      process.stderr.write(`tsclang install: '${name}' skipped — not managed by the registry\n`);
       continue;
     }
     const resolved = resolveRange(name, range) ?? range;
@@ -247,10 +254,14 @@ export function runUpdateCommand(args: string[]): void {
   let changed = 0;
   for (const [name, range] of Object.entries(deps)) {
     // #417: platform/git/local entries are left as-is — see isRegistryManaged.
+    // #426: a fresh dependency unknown to the registry exits 1 — the bare
+    // branch mirrors the named update and bare install contracts.
     if (!isRegistryManaged(name, lock.packages[name])) {
-      process.stderr.write(lock.packages[name]
-        ? `tsclang update: '${name}' left as-is — not managed by the registry\n`
-        : `tsclang update: '${name}' skipped — not managed by the registry\n`);
+      if (!lock.packages[name]) {
+        process.stderr.write(`tsclang update: package '${name}' not found in the registry\n`);
+        process.exit(1);
+      }
+      process.stderr.write(`tsclang update: '${name}' left as-is — not managed by the registry\n`);
       continue;
     }
     const resolved = resolveRange(name, range) ?? range;
