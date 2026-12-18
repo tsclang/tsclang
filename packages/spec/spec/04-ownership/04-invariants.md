@@ -1,0 +1,106 @@
+# 04.7 — Инвентарь инвариантов владения (ownership invariants inventory)
+
+> #429 stage A. Машиночитаемые оси: `packages/tests/test/matrices/ownership.ts`;
+> карта покрытия: `packages/tests/test/matrices/coverage-map.ts`;
+> аудит: `pnpm exec tsx packages/tests/test/matrix-audit.ts` (report-mode, rot = exit 1).
+
+Назначение этого файла — не дублировать семантику разделов 04.1–04.6, а дать
+**перекрёстный реестр**: каждый инвариант домена владения × его диагностика ×
+покрывающая матрица × статус. Пустая ячейка или ячейка «—» = видимое
+несоответствие: инвариант задокументирован, но не защищён. Правило сопровождения
+(#429, процесс): **новая фича, добавляющая значение на ось (вид storage, вид
+ресивера, вид выхода), обязана в том же коммите** добавить строку/клетку в
+матрицу и кейс в карту покрытия. Аудит показывает оставшийся долг; смена
+поведения домена = обновить этот файл в том же коммите (спека над реализацией).
+
+## Как читать таблицы
+
+- **Диагностика** — E-номер (compile error) / panic (runtime abort) / «—» = нет громкой защиты, только тесты.
+- **Матрица** — домен:клетка из `ownership.ts`; `нет` = инвариант ещё не оматричен.
+- **Статус** — `покрыто` (клетки в карте) / `долг N` (клетки определены, кейсов нет) / `не матрицирован`.
+
+## 1. Death — смерть владеющего значения (source × form)
+
+Генеральный инвариант: деструктор — всегда; память — по стратегии источника;
+после смерти auto-drop видит NULL/погашенный слот и ничего не делает (**ровно
+один** free на каждое значение). Спека: 07-classes/07-classes-ownership.md.
+
+| Инвариант | Диагностика | Матрица | Статус |
+|---|---|---|---|
+| Деструктор всегда, блок — по источнику (heap=free / pool=слот / arena=никогда per-block) | — | `death:*` | покрыто (18/18 форм, кроме ниже) |
+| @pool: слот возвращается в пул при смерти; new после NULL-чека инициализирует слот заново | пул полон → throws-исключение (не panic) | `death:src=pool` | покрыто |
+| @arena: bump-указатель НЕ откатывается смертью; освобождение только `Arena.reset()` оптом | panic E403 (перебор границы) | `death:src=arena` | покрыто |
+| Порядок overwrite: pool — смерть старого ДО alloc нового; heap/arena — RHS-first | — | `death:form=reassign` | покрыто |
+| Любое чтение после любой смерти (drop/move/null/overwrite) | E002 | `death:form=read-after` | покрыто |
+| Незаконные формы drop (выражение, метод-форма, static-аллокатор, не-владелец) | E416 | `death:bad-form` | долг 1: `non-owner-type` |
+| Перенос арены: `b = a` на @arena-объекте = копия указателя, старый гасится, блок остаётся в арене | E002 (read-after) | `death:src=arena;form=move` | долг 1 |
+| Параметры-функции — не владельцы: reassign параметра не убивает старое | — | нет (осознанно: не-владелец вне death-домена) | — |
+
+## 2. Array-store — хранилище массива × класс мутации
+
+Генеральный инвариант (#386/#394): **`capacity > 0 ⇒ data в heap`** — free-макрос
+освобождает `data` только при `capacity > 0`; рост делает realloc. Значит,
+рост **запрещён** на любом ресивере, не владеющем своим storage. Спека:
+08-collections/08-arrays-ownership.md.
+
+| Инвариант | Диагностика | Матрица | Статус |
+|---|---|---|---|
+| Рост-мутаторы (push/unshift/splice+insert/resize/reallocate/идиома append) требуют owning-ресивер | E426 | `array-store:{static-bss,range-view,promise-all-slot}×growth` | покрыто (6 [E]-кейсов) |
+| Не-растущие операции (`a[i]=v` в пределах length, fill, sort, reverse, pop) легальны на не-владельцах — data-указатель не трогается | — | те же recv × `write-existing` | долг 7 |
+| `.slice()` — owned deep copy (malloc+memcpy, capacity=n): рост легален | — | `array-store:recv=slice-copy` | долг 3 (покрыт только push) |
+| Литерал владеющего массива всегда heap (staging-буфер → alloc+memcpy) | — | `array-store:recv=local;op=growth-push` | покрыто (#291) |
+| Проверенная запись: ВСЕ записи во владеющие массивы — через `tsc_array_set_checked` (retain/не-retain RHS, release-old, регистрация cleanup) | panic E405 (OOB) | `array-store:recv={local,param,field,global};op=write-existing` | долг 4 (local покрыт) |
+| By-value параметр-массив = owned-локал callee: рост легален, ровно один free | E002 (read-after у caller) | `array-store:recv=param;op=growth-push` | покрыто (#394); долг 3 |
+| Клетка-вопрос: рост на `const`-массиве (TS разрешает `const arr: number[]; arr.push`) — паритет не запинен | не задан | `array-store:recv=const` (4 клетки) | долг 4 — **требует решения П2** |
+| `T[N]` fixed: рост запрещён; литерал ровно N элементов | — | `array-store:recv=fixed-n` | долг 4 |
+| `Array.of/Object.keys/literals` в expression-позиции: тот же owning-контракт | — | `array-store:recv=fresh-result` | долг 3 |
+| Spread-push = копия (источник жив), per-element ownership, тип элементов совпадает | E425 (mismatch) | `array-store:recv=local;op=growth-push` | покрыто (#415) |
+
+## 3. Error-exit — владение payload на выходах (ctx × exit)
+
+Генеральный инвариант (#350/#354/#355): пойманный payload **принадлежит ровно
+одному** слоту на каждом пути; ранние выходы смывают live-слоты; владение уходит
+наружу только с явным переносом (return e / throw e). Спека: 09-errors/09-cleanup.md,
+10-async/10-async-ownership.md.
+
+| Инвариант | Диагностика | Матрица | Статус |
+|---|---|---|---|
+| Result_free ровно один после цепочки catch; ранние выходы (break/continue/return) смывают live-слоты | — | `error-exit:ctx=sync` | покрыто (14/14 sync) |
+| `return e` / `throw e` — единственная ссылка уходит вверх, free подавлен | — | `exit=return-error / rethrow-ident` | sync покрыто; async долг 2 |
+| `throw a.err` / `throw box.data[0]` — retain-copy в temp, потом смыв, потом запись (#375) | — | `exit=rethrow-alias / rethrow-wrap` | sync покрыто; async долг 2 |
+| `throw new E(...)` из arm: смыв слотов ДО материализации нового | — | `exit=throw-new` | покрыто (sync+async) |
+| Async: bind-slot = последний throws-await трапа; arm-end free возобновляет поток | — | `ctx=async` | покрыто 4/14, долг 10 |
+| finally без catch не глотает ошибку (#350) | E415 (в non-throws fn) | `exit=finally-no-catch` | покрыто (sync+async) |
+| Union-catch: e = borrow, владение у Result | E415 (mismatch-формы) | `exit=union-catch` | sync покрыто; async долг 1 |
+| Join обязан показать ошибку воркера; env освобождён на каждом маршруте; payload = MOVE из env | E415 (два маршрута) | `spawn-join:*` | покрыто 8/8 |
+| Каскад владения в контейнерах (массив ошибок / поле-класс / capture) | — | `cascade:*` | покрыто 3/3 |
+| AVR: без malloc/free на ошибке; ring-pool; release = no-op (осознанный трейд-офф) | — | `error-path:platform=avr-no-heap` | покрыто 1/1 |
+
+## 4. Документированные инварианты вне матриц (stage E — триаж)
+
+Перечислены компактно; у каждого уже есть спека и диагностика, но нет
+машиночитаемой матрицы. Появление повторяющихся багов в теме = сигнал
+вывести её осями. Полная семантика — в разделах ниже по ссылкам.
+
+- **Move-семантика (T)**: zero-out источника; E002/E003/E004/E006/E007/E009
+  по позициям (assign/arg/return/field/element); move-метод (#385); обходы
+  Ref/clone. Спека: 04-ownership.md, 07-classes-ownership.md. **Матрица: нет.**
+- **Borrow (Ref/Mut)**: aliasing XOR mutability; скоуп-лайфтаймы; правила
+  1–5 (глобал, return-локал, Conservative Union, через await, замыкания-ARC);
+  E128; матрица совместимости caller/callee. Спека: 04-borrow.md. **Матрица: нет.**
+- **Arc/Weak**: retain/release на присваивании; primary-slot death convention
+  (#394); Weak как единственный break циклов; E106. Спека: 04-arc-weak.md.
+  **Матрица: нет.**
+- **Clone**: гейт `implements Clone` (E025), вируality, @heap-указательная
+  форма, Arc deep clone. Спека: 04-clone.md. **Матрица: нет.**
+- **Error-contract (E415-семейство)**: throws-покрытие, exact-name, union-порядок,
+  Result-as-value. Спека: 09-errors.md. Частично внутри `error-exit`; отдельной матрицы нет.
+
+## Диагностики домена (сводка)
+
+E002 (use-after-death) · E003 (move из const) · E004 (move из Ref) · E006 (moved field) ·
+E007/E009 (move из field/element) · E016 (move-метод на borrow) · E021 (spawn-мутация глобала) ·
+E025 (no Clone gate) · E106 (Arc на heap/pool) · E128 (Ref/Mut на примитиве) · E129 (value cycle) ·
+panic E403 (arena bump) · panic E405 (array OOB) · E415 (error-contract) · E416 (drop-формы) ·
+E418 (spawn env non-const capture) · E422/E423 (nullable field / static indirection) ·
+E425 (spread type mismatch) · E426 (growth на не-владельце) · W008/W014/W017.

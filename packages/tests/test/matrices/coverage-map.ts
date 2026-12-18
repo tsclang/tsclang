@@ -1,0 +1,190 @@
+// Corpus coverage map for the ownership matrices (#429 stage B).
+//
+// Keys are case directories RELATIVE to packages/tests/test/cases/ (forward
+// slashes). Values list the matrix cells each case genuinely pins. A case may
+// cover several cells only when it exercises them for real — the map must
+// never claim a pin it does not test (rot: nonexistent path, undefined cell,
+// or a case kind contradicting the cell contract — all checked by the audit
+// and the guard suite).
+//
+// Adding a corpus case? Map it here in the same commit. Deleting/renaming one?
+// The guard suite goes red until the entry is fixed — burial is loud.
+
+import type { ArrayCell } from './ownership.ts';
+
+export interface CoverageEntry {
+  cells: string[];
+  /** Why this case covers the cell — required when non-obvious. */
+  note?: string;
+}
+
+export const COVERAGE_MAP: Record<string, CoverageEntry> = {
+  // -----------------------------------------------------------------------
+  // death — 14-stdlib/drop-matrix (#399)
+  // -----------------------------------------------------------------------
+  '14-stdlib/drop-matrix/heap-explicit-drop': {
+    cells: ['death:src=heap;form=explicit-drop', 'death:src=heap;form=auto-scope'],
+    note: 'after=0 counters: free at drop, then scope-exit release is a no-op on the consumed slot (exactly-once)',
+  },
+  '14-stdlib/drop-matrix/heap-move-drop-old': { cells: ['death:src=heap;form=move'] },
+  '14-stdlib/drop-matrix/heap-null-assign-drop': { cells: ['death:src=heap;form=null-assign'] },
+  '14-stdlib/drop-matrix/heap-reassign-drop-old': { cells: ['death:src=heap;form=reassign'] },
+  '14-stdlib/drop-matrix/err-drop-heap-read-after': { cells: ['death:src=heap;form=read-after'] },
+  '14-stdlib/drop-matrix/pool-drop-consume': {
+    cells: ['death:src=pool;form=explicit-drop', 'death:src=pool;form=auto-scope'],
+    note: 'consume semantics + slot return; scope exit after drop is a no-op',
+  },
+  '14-stdlib/drop-matrix/pool-drop-destructor': {
+    cells: ['death:src=pool;form=explicit-drop'],
+    note: 'destructor runs before the slot is returned',
+  },
+  '14-stdlib/drop-matrix/pool-move-drop-old': { cells: ['death:src=pool;form=move'] },
+  '14-stdlib/drop-matrix/pool-reassign-drop-old': { cells: ['death:src=pool;form=reassign'] },
+  '14-stdlib/drop-matrix/pool-new-fresh-slot': {
+    cells: ['death:src=pool;form=reassign'],
+    note: 'new-mirror contract: re-taken slot starts clean',
+  },
+  '14-stdlib/drop-matrix/pool-new-zero-arg-ctor': { cells: ['death:src=pool;form=reassign'] },
+  '14-stdlib/drop-matrix/pool-null-assign-drop': { cells: ['death:src=pool;form=null-assign'] },
+  '14-stdlib/drop-matrix/err-drop-pool-read-after': { cells: ['death:src=pool;form=read-after'] },
+  '14-stdlib/drop-matrix/arena-explicit-drop': {
+    cells: ['death:src=arena;form=explicit-drop', 'death:src=arena;form=auto-scope'],
+    note: 'X_free at death, block never freed per-block; scope-exit release no-op',
+  },
+  '14-stdlib/drop-matrix/arena-drop-destructor': {
+    cells: ['death:src=arena;form=explicit-drop'],
+    note: 'destructor fields released, bump pointer NOT rolled back',
+  },
+  '14-stdlib/drop-matrix/arena-reassign-drop-old': { cells: ['death:src=arena;form=reassign'] },
+  '14-stdlib/drop-matrix/arena-null-assign-drop': { cells: ['death:src=arena;form=null-assign'] },
+  '14-stdlib/drop-matrix/err-drop-arena-read-after': { cells: ['death:src=arena;form=read-after'] },
+  '14-stdlib/drop-matrix/err-drop-void-position': { cells: ['death:bad-form=void-position'] },
+  '14-stdlib/drop-matrix/err-drop-method-form': { cells: ['death:bad-form=method-form'] },
+  '14-stdlib/drop-matrix/err-drop-static-form': { cells: ['death:bad-form=static-allocator'] },
+
+  // -----------------------------------------------------------------------
+  // array-store — December cluster (#291/#415/#421/#422) + earlier pins.
+  // -----------------------------------------------------------------------
+  '08-collections/arrays/push': { cells: ['array-store:recv=local;op=growth-push'] },
+  '08-collections/arrays/push-literal': { cells: ['array-store:recv=local;op=growth-push'] },
+  '08-collections/arrays/push-literal-grow': {
+    cells: ['array-store:recv=local;op=growth-push'],
+    note: 'two pushes — realloc chain after the literal heap-copy (#291)',
+  },
+  '08-collections/arrays/push-literal-ref-before': {
+    cells: ['array-store:recv=local;op=growth-push'],
+    note: 'view borrow closed in a scope before push — legal mutation path',
+  },
+  '08-collections/arrays/push-class-move-zero': { cells: ['array-store:recv=local;op=growth-push'] },
+  '08-collections/arrays/push-multi-args': { cells: ['array-store:recv=local;op=growth-push'] },
+  '08-collections/arrays/push-single-eval': { cells: ['array-store:recv=local;op=growth-push'] },
+  '08-collections/arrays/push-spread': { cells: ['array-store:recv=local;op=growth-push'] },
+  '08-collections/arrays/push-spread-mixed': { cells: ['array-store:recv=local;op=growth-push'] },
+  '08-collections/arrays/push-spread-string': { cells: ['array-store:recv=local;op=growth-push'] },
+  '08-collections/arrays/push-spread-class': { cells: ['array-store:recv=local;op=growth-push'] },
+  '08-collections/arrays/append-at-length-string': {
+    cells: ['array-store:recv=local;op=growth-append'],
+    note: 'a[a.length] = v must grow (#404)',
+  },
+  '08-collections/arrays/unshift': { cells: ['array-store:recv=local;op=growth-other'] },
+  '08-collections/arrays/unshift-string': { cells: ['array-store:recv=local;op=growth-other'] },
+  '08-collections/arrays/splice': { cells: ['array-store:recv=local;op=growth-other'] },
+  '08-collections/arrays/splice-string': { cells: ['array-store:recv=local;op=growth-other'] },
+  '08-collections/arrays/resize-grow': { cells: ['array-store:recv=local;op=growth-other'] },
+  '08-collections/arrays/resize-shrink': { cells: ['array-store:recv=local;op=growth-other'] },
+  '08-collections/arrays/reallocate': { cells: ['array-store:recv=local;op=growth-other'] },
+  '08-collections/arrays/reallocate-string': { cells: ['array-store:recv=local;op=growth-other'] },
+  '08-collections/arrays/write': {
+    cells: ['array-store:recv=local;op=write-existing'],
+    note: 'a[1] = 99 within length — checked write',
+  },
+  '08-collections/arrays/param-owned-push-named': {
+    cells: ['array-store:recv=param;op=growth-push'],
+    note: 'callee-owned param grows; exactly one free across exits (#394)',
+  },
+  '04-ownership/ownership/field-array-push-after-literal': {
+    cells: ['array-store:recv=field;op=growth-push'],
+    note: 'push on obj.arr field after a literal assignment',
+  },
+  '08-collections/arrays/err-range-push': { cells: ['array-store:recv=range-view;op=growth-push'] },
+  '08-collections/arrays/err-range-chain-push': { cells: ['array-store:recv=range-view;op=growth-push'] },
+  '08-collections/arrays/err-range-append-idiom': { cells: ['array-store:recv=range-view;op=growth-append'] },
+  '14-stdlib/allocator-static/err-static-array-push': { cells: ['array-store:recv=static-bss;op=growth-push'] },
+  '14-stdlib/allocator-static/err-static-array-append': { cells: ['array-store:recv=static-bss;op=growth-append'] },
+  '10-async/promise-all/err-all-push': { cells: ['array-store:recv=promise-all-slot;op=growth-push'] },
+  '08-collections/arrays/slice-push-owned': {
+    cells: ['array-store:recv=slice-copy;op=growth-push'],
+    note: '.slice() is an owned deep copy — push stays legal (#422 regression guard)',
+  },
+
+  // -----------------------------------------------------------------------
+  // error-exit — 09-errors/matrix (mx-*, #350/#351/#354/#355)
+  // -----------------------------------------------------------------------
+  '09-errors/matrix/mx-sync-arm-end': { cells: ['error-exit:ctx=sync;exit=arm-end'] },
+  '09-errors/matrix/mx-sync-arm-end-goto': { cells: ['error-exit:ctx=sync;exit=arm-end'] },
+  '09-errors/matrix/mx-sync-catch-owned-locals': {
+    cells: ['error-exit:ctx=sync;exit=arm-end'],
+    note: 'owned locals release at their scope end inside the arm',
+  },
+  '09-errors/matrix/mx-sync-propagate-goto': { cells: ['error-exit:ctx=sync;exit=autoprop'] },
+  '09-errors/matrix/mx-assign-autoprop': {
+    cells: ['error-exit:ctx=sync;exit=autoprop'],
+    note: 'bare throws-assign auto-propagates and moves the value',
+  },
+  '09-errors/matrix/mx-sync-catch-break': { cells: ['error-exit:ctx=sync;exit=break'] },
+  '09-errors/matrix/mx-sync-catch-continue': { cells: ['error-exit:ctx=sync;exit=continue'] },
+  '09-errors/matrix/mx-sync-catch-return': {
+    cells: ['error-exit:ctx=sync;exit=return-error'],
+    note: 'return e — the catch param travels up, slot free suppressed',
+  },
+  '09-errors/matrix/mx-sync-catch-return-goto': { cells: ['error-exit:ctx=sync;exit=return-error'] },
+  '09-errors/matrix/mx-sync-throw-new-from-catch': { cells: ['error-exit:ctx=sync;exit=throw-new'] },
+  '09-errors/matrix/mx-sync-rethrow-ident': { cells: ['error-exit:ctx=sync;exit=rethrow-ident'] },
+  '09-errors/matrix/mx-sync-rethrow-alias': { cells: ['error-exit:ctx=sync;exit=rethrow-alias'] },
+  '09-errors/matrix/mx-sync-rethrow-array-elem': { cells: ['error-exit:ctx=sync;exit=rethrow-alias'] },
+  '09-errors/matrix/mx-sync-rethrow-wrap-call': { cells: ['error-exit:ctx=sync;exit=rethrow-wrap'] },
+  '09-errors/matrix/mx-sync-finally-with-catch': { cells: ['error-exit:ctx=sync;exit=finally-with-catch'] },
+  '09-errors/matrix/mx-sync-finally-no-catch': { cells: ['error-exit:ctx=sync;exit=finally-no-catch'] },
+  '09-errors/matrix/mx-sync-multi-throw-loop': {
+    cells: ['error-exit:ctx=sync;exit=union-catch'],
+    note: 'union-catch binds the shared base; e is a borrow, Result_free owns',
+  },
+  '09-errors/matrix/mx-sync-value-slot-dropped': { cells: ['error-exit:ctx=sync;exit=value-slot'] },
+  '09-errors/matrix/mx-sync-value-slot-captured': { cells: ['error-exit:ctx=sync;exit=value-slot'] },
+  '09-errors/matrix/mx-async-catch-arm-end': { cells: ['error-exit:ctx=async;exit=arm-end'] },
+  '09-errors/matrix/mx-async-autoprop-payload': { cells: ['error-exit:ctx=async;exit=autoprop'] },
+  '09-errors/matrix/mx-async-throw-new-from-catch': { cells: ['error-exit:ctx=async;exit=throw-new'] },
+  '09-errors/matrix/mx-async-return-from-catch': {
+    cells: ['error-exit:ctx=async;exit=return-value'],
+    note: 'return a value from the arm: flush live slots, await-lift temps',
+  },
+  '09-errors/matrix/mx-async-finally-no-catch': { cells: ['error-exit:ctx=async;exit=finally-no-catch'] },
+
+  // -----------------------------------------------------------------------
+  // spawn-join — 09-errors/matrix mx-spawn-* (#355 p.13)
+  // -----------------------------------------------------------------------
+  '09-errors/matrix/mx-spawn-throw-join-try': { cells: ['spawn-join:route=join-in-try'] },
+  '09-errors/matrix/mx-spawn-throw-join-propagate': { cells: ['spawn-join:route=join-autoprop'] },
+  '09-errors/matrix/mx-spawn-throw-observed': { cells: ['spawn-join:route=join-observed-e415'] },
+  '09-errors/matrix/mx-spawn-throw-join-errclass': { cells: ['spawn-join:route=join-errclass-e415'] },
+  '09-errors/matrix/mx-spawn-throw-join-happy': { cells: ['spawn-join:route=join-happy'] },
+  '09-errors/matrix/mx-spawn-throw-payload-freed': { cells: ['spawn-join:route=worker-payload-freed'] },
+  '09-errors/matrix/mx-spawn-throw-skips-rest': { cells: ['spawn-join:route=worker-skips-rest'] },
+  '09-errors/matrix/mx-spawn-ok-env-freed': { cells: ['spawn-join:route=env-freed-nonthrows'] },
+
+  // -----------------------------------------------------------------------
+  // cascade + platform arms
+  // -----------------------------------------------------------------------
+  '09-errors/matrix/mx-container-array-of-errors': { cells: ['cascade:what=array-element-class'] },
+  '09-errors/matrix/mx-container-class-error-field': { cells: ['cascade:what=class-field'] },
+  '09-errors/matrix/mx-container-closure-capture': { cells: ['cascade:what=closure-capture'] },
+  '09-errors/matrix/mx-avr-throw-catch': {
+    cells: ['error-path:platform=avr-no-heap'],
+    note: 'no malloc/free on the error path; ring-pool strings; release is a no-op',
+  },
+};
+
+// Narrow the accidental-typo surface: array-store cells in this map must be
+// valid product members (compile-time check; runtime membership is asserted
+// by the guard suite for every domain).
+export type ArrayStoreCell = ArrayCell;

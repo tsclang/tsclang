@@ -2309,3 +2309,57 @@ method-dispatch → vardecl → assign → array-index-assign — helper вну�
 причине, [R] slice-push-owned регресс-гвард. Спека: 08-arrays.md (блок запрета роста),
 08-arrays-ownership.md (исправление view-классификации + блок #422),
 13-build.md (@static no-growth контракт).
+
+## 80. #429 — матрицы покрытия владения: инвентарь инвариантов + аудит (2026-12-18)
+
+Реакция на декабрьский кластер: coverage внутри эпиков пинит клетки, о которых
+автор знал; дыры живут на пересечении осей. Матрицы (error-matrix, drop-matrix)
+были **инвентарём сделанного, а не обязательством** — #398 добавил Promise.all-слоты,
+и ничто не заставило спросить «а слот удовлетворяет инвариантам роста?». Диагноз
+сессии: гарантии существуют только две — красный тест и машиночитаемый артефакт,
+чьё неиспользование само красное. Прецеденты: value matrix (#223) + checkManifest
+(#312 H10). Issue #429 stage A+B (report-mode; hard-fail — отдельный stage C).
+
+Артефакты (все новые):
+- **`packages/spec/spec/04-ownership/04-invariants.md`** (stage A): перекрёстный
+  реестр инвариант × диагностика × матрица × статус. Пустая ячейка = видимое
+  несоответствие. Подключён в INDEX.md (04 → «Инвентарь инвариантов»).
+- **`packages/tests/test/matrices/ownership.ts`**: типизированные оси `as const`
+  (death: 3 src × 6 forms + 4 bad-forms; array-store: 11 recv × 4 op − 1 N/A;
+  error-exit: 2 ctx × 14 exit; spawn-join 8; cascade 3; error-path 1) = **105
+  клеток**, ID формата `domain:axis=val;...`, отсортированы. `expectedKindOf(cell)`
+  задаёт контракт клетки: 'error' → кейс обязан иметь expected.error, иначе 'ok'.
+- **`packages/tests/test/matrices/coverage-map.ts`**: центральная карта кейс→клетки
+  (62 кейса, все пути проверены чтением input.tsc). Правило: новый кейс домена =
+  строка карты в том же коммите; переименование кейса = красный guard.
+- **`packages/tests/test/matrix-audit.ts`**: `pnpm exec tsx packages/tests/test/matrix-audit.ts
+  [домен-фильтры]` — debt = отчёт (exit 0), **rot карты = exit 1** (путь исчез,
+  клетка не определена, kind кейса противоречит контракту клетки). Kind-вывод
+  зеркалит classifyTest раннера (expected.error → 'error').
+- **Guard-сьют `packages/tests/test/spec/04-ownership/ownership-matrices.test.ts`**
+  (10 тестов, движковый, `pnpm test:engine`): сортировка/дубликаты клеток,
+  N/A-клетки реально в произведении, размеры произведений (death 22, error-exit
+  28), kind-классификация каждой клетки, честность карты (пути существуют, клетки
+  определены, kind совпадает). Это механизм непохоронимости: карту нельзя сломать
+  молча.
+
+Прогон аудита: **105 определено / 62 покрыто / 43 долг / 0 rot.** Долг = ценник
+stage D (в #429 комментарием): death 2 (arena move, drop не-владельца),
+array-store 31 (const-рост ×4 — **ждёт П2-решения**: TS разрешает `const arr.push`,
+наш контракт не запинен; global ×4; fixed-n ×4; param/field ×3+3; fresh-result 3;
+slice-copy 3; write-existing на не-владельцах ×4), error-exit 10 (async-плечо
+#354-матрицы не писано: 9 async + sync return-value). Stage E-кандидаты (не
+оматричены): move-T, borrow rules 1–5, Arc/Weak, clone-гейт, E415-семейство.
+
+Аудит окупился дважды прямо при написании: поймал ложный пин в моей же карте
+(push-move = E002-кейс, не рост) и guard — две ошибки структуры (несортированный
+ALL_CELLS, заглушенный N/A-чек). Готч: сьюты `test/spec/**` импортируют движок
+и matrices из `test/` — уровни: `../../../../test-engine/src/engine.ts` и
+`../../matrices/*` (ошибся на уровень вниз, движок падает Cannot find module).
+
+Правило процесса (в 04-invariants.md + #429): фича, добавляющая значение оси
+домена (вид storage, вид ресивера, вид выхода), обязана в том же коммите добавить
+клетку/строку и кейс в карту. Аудит локальный (никакого gcc), сессия ~час.
+Stage C (hard-fail по доменам) и stage D (оплата долга) — отдельные ишью; порядок
+C-гейта: сначала array-store (класс #422 тёплый); долг error-exit-async — самый
+дешёвый блок (10 кейсов, все mx-шаблоны уже есть в 09-errors/matrix).

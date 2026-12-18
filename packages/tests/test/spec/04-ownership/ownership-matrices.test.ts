@@ -1,0 +1,102 @@
+import { describe, test, expect } from '../../../../test-engine/src/engine.ts';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import {
+  ALL_CELLS,
+  ARRAY_CELLS,
+  ARRAY_NA,
+  ARRAY_OPS,
+  ARRAY_RECEIVERS,
+  DEATH_CELLS,
+  ERROR_EXIT_CELLS,
+  OWNERSHIP_DOMAINS,
+  expectedKindOf,
+} from '../../matrices/ownership.ts';
+import { COVERAGE_MAP } from '../../matrices/coverage-map.ts';
+// Guard suite for the ownership coverage matrices (#429 stage B).
+// Guards structure and map honesty only — compiler behavior is pinned by the
+// corpus cases the map points at. Precedent: test-engine matrix.test.ts.
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const CASES = path.join(HERE, '..', '..', 'cases');
+
+describe('ownership matrices: structure', () => {
+  test('cell lists are sorted and duplicate-free', () => {
+    const sorted = [...ALL_CELLS].sort();
+    expect(sorted.join('\n')).toBe(ALL_CELLS.join('\n'));
+    expect(new Set(ALL_CELLS).size).toBe(ALL_CELLS.length);
+  });
+
+  test('every cell belongs to a declared domain', () => {
+    for (const cell of ALL_CELLS) {
+      expect(OWNERSHIP_DOMAINS).toContain(cell.split(':')[0]);
+    }
+  });
+
+  test('array N/A entries are real product members with a reason', () => {
+    const product: string[] = [];
+    for (const recv of ARRAY_RECEIVERS) {
+      for (const op of ARRAY_OPS) product.push(`array-store:recv=${recv};op=${op}`);
+    }
+    for (const [cell, reason] of Object.entries(ARRAY_NA)) {
+      expect(product).toContain(cell);
+      expect(reason ?? '').toBeTruthy();
+      expect(ARRAY_CELLS).not.toContain(cell);
+    }
+  });
+
+  test('death product = sources x forms + bad-forms', () => {
+    expect(DEATH_CELLS.length).toBe(3 * 6 + 4);
+  });
+
+  test('error-exit product = contexts x exits', () => {
+    expect(ERROR_EXIT_CELLS.length).toBe(2 * 14);
+  });
+
+  test('expectedKindOf classifies every cell', () => {
+    const kinds = new Set(ALL_CELLS.map((c) => expectedKindOf(c)));
+    expect([...kinds].sort().join(',')).toBe('error,ok');
+  });
+});
+
+describe('ownership coverage map: honesty', () => {
+  test('every mapped dir exists on disk', () => {
+    const missing: string[] = [];
+    for (const dir of Object.keys(COVERAGE_MAP)) {
+      if (!existsSync(path.join(CASES, dir.replaceAll('\\', '/')))) missing.push(dir);
+    }
+    expect(missing.join(', ')).toBe('');
+  });
+
+  test('every mapped cell is a defined cell', () => {
+    const defined = new Set(ALL_CELLS);
+    const bogus: string[] = [];
+    for (const [dir, entry] of Object.entries(COVERAGE_MAP)) {
+      for (const cell of entry.cells) {
+        if (!defined.has(cell)) bogus.push(`${cell} (${dir})`);
+      }
+    }
+    expect(bogus.join(', ')).toBe('');
+  });
+
+  test('case kind matches the cell contract', () => {
+    const mismatches: string[] = [];
+    for (const [dir, entry] of Object.entries(COVERAGE_MAP)) {
+      const isErr = existsSync(path.join(CASES, dir, 'expected.error'));
+      const hasC = existsSync(path.join(CASES, dir, 'expected.c'));
+      const kind = isErr ? 'error' : hasC ? 'ok' : 'absent';
+      for (const cell of entry.cells) {
+        if (kind !== 'absent' && kind !== expectedKindOf(cell)) {
+          mismatches.push(`${dir} is '${kind}' but ${cell} wants '${expectedKindOf(cell)}'`);
+        }
+      }
+    }
+    expect(mismatches.join(', ')).toBe('');
+  });
+
+  test('no case dir is mapped twice', () => {
+    const keys = Object.keys(COVERAGE_MAP);
+    expect(new Set(keys).size).toBe(keys.length); // trivially true for a Record; guards future list forms
+  });
+});
