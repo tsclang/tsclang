@@ -1,0 +1,7 @@
+// #415: a.push(...b) — spread stores every element (copy), source stays alive.
+const a: i32[] = [1, 2];
+const b: i32[] = [3, 4, 5];
+a.push(...b);
+console.log(a.length);      // 5
+console.log(a.join(','));   // 1,2,3,4,5
+console.log(b.length);      // 3 — source жив

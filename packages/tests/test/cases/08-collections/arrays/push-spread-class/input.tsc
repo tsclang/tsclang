@@ -1,0 +1,17 @@
+// [R] #415: spread-push of value-class elements copies struct-wise with
+// per-field retains (owned String field) — the array's free and the source
+// array's free each release their own reference.
+class P { x: i32; name: string; constructor(v: i32, n: string) { this.x = v; this.name = n; } }
+function probe(): void {
+    let a: P[] = [];
+    let b: P[] = [];
+    b.push(new P(1, "one"));
+    b.push(new P(2, "two"));
+    a.push(...b);
+    console.log(a.length);       // 2
+    console.log(a[0].x);         // 1
+    console.log(a[1].name);      // two
+    console.log(b.length);       // 2 — source жив
+    console.log(b[0].name);      // one — source жив
+}
+probe();

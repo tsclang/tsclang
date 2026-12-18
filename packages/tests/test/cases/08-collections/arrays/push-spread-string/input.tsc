@@ -1,0 +1,9 @@
+// #415: string elements spread-copy with their own ref (clone per element) —
+// the array's free and the source's release must not double-decrement.
+const a: string[] = [];
+const b: string[] = ["x", "y"];
+a.push(...b);
+a.push("z");
+console.log(a.join('|'));   // x|y|z
+console.log(b.length);      // 2 — source жив
+console.log(b[0]);          // x

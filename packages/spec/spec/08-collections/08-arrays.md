@@ -69,6 +69,13 @@ const result = arr
   arr.push(user);        // move — arr владеет user
   console.log(user);     // ошибка: user перемещён
   ```
+- `arr.push(...items)` / `arr.push(a, ...b, c)` — JS-форма rest-аргументов (#415): позиционные аргументы идут по контракту move, каждый spread разворачивается в runtime-цикл поэлементной **копии** (source жив); несовпадение типа элементов spread-источника с элементами приёмника — `error[E425]`
+  ```typescript
+  const a: i32[] = [1, 2];
+  const b: i32[] = [3, 4, 5];
+  a.push(...b);          // a = [1,2,3,4,5], b жив
+  a.push(0, ...b, 6);    // порядок аргументов сохраняется
+  ```
 - `arr.pop()` — удалить и вернуть последний элемент как owned `T | null`; null если массив пустой
   ```typescript
   let last = arr.pop();  // User | null

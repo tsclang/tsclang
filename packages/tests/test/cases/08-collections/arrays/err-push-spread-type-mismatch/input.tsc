@@ -1,0 +1,8 @@
+// [E] #415: spread source element type must match the receiver — the
+// emitted loop copies slots directly, no implicit conversion.
+function probe(): void {
+    let a: i32[] = [1, 2];
+    let b: f64[] = [3.5, 4.5];
+    a.push(...b);
+}
+probe();

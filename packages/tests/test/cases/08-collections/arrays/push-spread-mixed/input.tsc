@@ -1,0 +1,10 @@
+// #415: positional args and spreads interleave in order; a dynamic source
+// (call result) is evaluated once into a temp, then unrolled at runtime.
+function mk(): i32[] { return [10, 20]; }
+
+const a: i32[] = [];
+const b: i32[] = [1, 2, 3];
+a.push(0, ...b, 6);
+a.push(...mk());
+console.log(a.length);      // 8
+console.log(a.join(','));   // 0,1,2,3,6,10,20

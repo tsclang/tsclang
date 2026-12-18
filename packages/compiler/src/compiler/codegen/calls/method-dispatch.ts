@@ -204,9 +204,13 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
     // temps, side effects the emitted chain never uses), so it runs with an
     // empty list for that shape.
     const _pushMultiArg = isArrayObj && prop === 'push' && argsForC.length > 1 && argsForC.every(a => !a.spread);
+    // #415: the spread form evaluates its arguments itself too — the shared
+    // call would evaluate the spread source as a plain single argument (the
+    // pre-#412 first-arg-only shape) and emit dead temps for the rest.
+    const _pushSpreadForm = isArrayObj && prop === 'push' && argsForC.some(a => a.spread);
     const _prevET_pushpre = ctx._expectedType;
     if (_pushSingleArg) ctx._expectedType = resolveDecimalBase(ctx, etC) ?? etC;
-    const argsC = ctx.argsToC(_pushMultiArg ? [] : argsForC, lines, depth, _mptForC, { moveResult: _pushSingleArg });
+    const argsC = ctx.argsToC((_pushMultiArg || _pushSpreadForm) ? [] : argsForC, lines, depth, _mptForC, { moveResult: _pushSingleArg });
     if (_pushSingleArg) ctx._expectedType = _prevET_pushpre;
     if (isArrayObj) {
       switch (prop) {
@@ -233,19 +237,18 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           // right before its own push (so a later argument observes the
           // pushes before it — JS evaluates all items first, but freezing
           // every argument into a temp would tax the common case).
+          // #415: spread args unroll at runtime (element-wise copy, source
+          // stays alive); the positional items keep the #412 per-item
+          // contract. _pushItems now holds only the positional indices.
           const _pushClean = argsForC.length > 0 && argsForC.every(a => !a.spread);
-          const _pushItems: number[] = _pushClean
-            ? argsForC.map((_a, i) => i)
-            : (args[0] ? [0] : []); // spread shape keeps the pre-#412 first-arg-only form
+          const _pushItems: number[] = argsForC.map((_a, i) => i).filter(i => !argsForC[i].spread);
           const _pushElems: string[] = [];
           for (const _pi of _pushItems) {
             if (_pushClean && argsForC.length === 1) {
               _pushElems.push(argsC);
-            } else if (_pushClean) {
+            } else {
               _pushElems.push(ctx.argsToC([argsForC[_pi]], lines, depth,
                 _mptForC ? _mptForC.slice(_pi, _pi + 1) : null, { moveResult: true }));
-            } else {
-              _pushElems.push(ctx.exprToC(argsForC[_pi].expr, [], depth));
             }
           }
           ctx._expectedType = _prevET_push;
@@ -371,14 +374,72 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           }
           // #412: zero-argument push() stores nothing (JS returns the
           // length; the macro has no value, so emit the length expression).
-          if (_pushElems.length === 0) {
+          if (argsForC.length === 0) {
             return `(${objC}).length`;
           }
           const _pushI = ' '.repeat(ctx.indent * depth);
-          for (let _k = 0; _k + 1 < _pushElems.length; _k++) {
-            lines.push(`${_pushI}tsc_array_push_${et}(&${objC}, ${_pushElems[_k]});`);
+          // #415: emit positional pushes and spread loops in argument order.
+          // The last POSITIONAL push stays the returned expression (the
+          // statement emitter appends ';'); a trailing (or absent) spread
+          // ends with the receiver length — the JS push return value, same
+          // contract as zero-arg push.
+          const _emitSpreadPush = (_si: number): void => {
+            const spArg = argsForC[_si];
+            // Element-wise copy needs the exact element type match — the
+            // emitted loop stores source slots into receiver slots directly.
+            const _spT = ctx.inferType(spArg.expr);
+            if (_spT !== `Array_${et}`) {
+              const _spName = spArg.expr.kind === 'Ident' ? spArg.expr.name : 'expression';
+              throw ctx.errorCode('E425', spArg.expr, { src: _spName, srcType: _spT, dstType: `Array_${et}` });
+            }
+            // JS evaluates the spread source once: a dynamic source (call
+            // result, field, index) freezes into a handle temp before the
+            // loop; a plain Ident handle copies cheaply with no side effects.
+            const _spSym = spArg.expr.kind === 'Ident' ? ctx.lookup(spArg.expr.name) : null;
+            let _srcC: string;
+            if (spArg.expr.kind === 'Ident' && _spSym?.isArray && _spSym.ctype?.startsWith('Array_')) {
+              _srcC = ctx.exprToC(spArg.expr, lines, depth);
+            } else {
+              const _tmp = `_spread_${ctx.tempCount++}`;
+              lines.push(`${_pushI}Array_${et} ${_tmp} = ${ctx.exprToC(spArg.expr, lines, depth)};`);
+              _srcC = _tmp;
+            }
+            const _iv = `_spi_${ctx.tempCount++}`;
+            const _elem = `${_srcC}.data[${_iv}]`;
+            lines.push(`${_pushI}for (size_t ${_iv} = 0; ${_iv} < ${_srcC}.length; ${_iv}++) {`);
+            // Per-element ownership — spread COPIES (spec: source stays
+            // alive), so each pushed element must own its own reference:
+            // string → clone (value-retain, rodata-safe), value class →
+            // per-field retains, Arc handle / closure env → retain.
+            if (etC === 'String' || et === 'string') {
+              lines.push(`${_pushI}    tsc_array_push_${et}(&${objC}, tsc_string_clone(${_elem}));`);
+            } else if (ctx.classes.has(et)) {
+              // _classRetainCalls entries carry their own trailing ';'.
+              for (const r of ctx._classRetainCalls(et, _elem)) lines.push(`${_pushI}    ${r}`);
+              lines.push(`${_pushI}    tsc_array_push_${et}(&${objC}, ${_elem});`);
+            } else if (_isArcPtrType(ctx, etC)) {
+              lines.push(`${_pushI}    tsc_array_push_${et}(&${objC}, (${_elem} && tsc_arc_retain(${_elem}), ${_elem}));`);
+            } else if (et === 'tsc_closure') {
+              lines.push(`${_pushI}    tsc_array_push_${et}(&${objC}, (tsc_env_retain(${_elem}.env), ${_elem}));`);
+            } else {
+              lines.push(`${_pushI}    tsc_array_push_${et}(&${objC}, ${_elem});`);
+            }
+            lines.push(`${_pushI}}`);
+          };
+          let _ret: string | null = null;
+          let _ei = 0;
+          const _pushLast = argsForC.length - 1;
+          for (let _ai = 0; _ai < argsForC.length; _ai++) {
+            if (argsForC[_ai].spread) {
+              _emitSpreadPush(_ai);
+            } else if (_ai === _pushLast) {
+              _ret = `tsc_array_push_${et}(&${objC}, ${_pushElems[_ei]})`;
+            } else {
+              lines.push(`${_pushI}tsc_array_push_${et}(&${objC}, ${_pushElems[_ei]});`);
+              _ei++;
+            }
           }
-          return `tsc_array_push_${et}(&${objC}, ${_pushElems[_pushElems.length - 1]})`;
+          return _ret ?? `(${objC}).length`;
         }
         case 'pop': {
           if ((sym?._refBorrowCount || 0) > 0)

@@ -1578,6 +1578,24 @@ only when the entry file declares its own non-async, non-generator 'main'.
 `,
   },
 
+  E425: {
+    code: 'E425',
+    severity: 'error',
+    title: 'spread push element type mismatch',
+    message: `spread source of 'push(...{src})' is '{srcType}' — expected '{dstType}' (the receiver's element type)`,
+    help: [
+      `push stores each spread element into the receiver, so element types must match`,
+      `convert elements first (e.g. arr.push(...other.map(Number))) or push into an array of the source type`,
+    ],
+    body: `
+Spread-push copies every element of the source array into the receiver
+(a.push(...b) — #415). The copy is element-wise, so the source's element type
+must equal the receiver's. Unlike TS's structural assignability this is an
+exact C-representation match: i32 vs f64, or class A vs class B, do not
+convert implicitly in the emitted loop.
+`,
+  },
+
   // ── E4xx: Runtime panics ─────────────────────────────────────────────────
   E401: {
     code: 'E401',
