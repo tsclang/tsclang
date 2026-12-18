@@ -283,11 +283,33 @@ export function runBuildCommand(args: string[], rootDir: string): void {
     }
   }
 
+  // Flag normalization: unknown --async values fall back to 'libuv', unknown
+  // --allocator values to 'heap' — same leniency in every branch below.
+  const normAllocator = (v: string): 'static' | 'heap' => (v === 'static' ? 'static' : 'heap');
+  const normAsync = (v: string): 'state_machine' | 'libuv' | 'none' =>
+    v === 'state_machine' ? 'state_machine' : (v === 'libuv' ? 'libuv' : (v === 'none' ? 'none' : 'libuv'));
+
   if (!_capabilities && (_allocatorFlag || _asyncFlag)) {
     _capabilities = {
       ...DESKTOP_CAPABILITIES,
-      allocator: _allocatorFlag === 'static' ? 'static' : 'heap',
-      async: _asyncFlag === 'state_machine' ? 'state_machine' : (_asyncFlag === 'libuv' ? 'libuv' : (_asyncFlag === 'none' ? 'none' : 'libuv')),
+      allocator: _allocatorFlag ? normAllocator(_allocatorFlag) : 'heap',
+      async: _asyncFlag ? normAsync(_asyncFlag) : 'libuv',
+    };
+    if (_capabilities.allocator === 'static' && _capabilities.async === 'libuv') {
+      _capabilities.async = 'none';
+    }
+  }
+
+  // CLI flags override the loaded profile's allocator/async (00.6.4: the AVR
+  // profile defaults to async:"none"; `--async state_machine` is the documented
+  // way to flip it). Without this the flags were silently dropped whenever a
+  // profile was already loaded — --target avr --async state_machine died with
+  // E303 (#289 п.11).
+  if (_capabilities && (_allocatorFlag || _asyncFlag)) {
+    _capabilities = {
+      ..._capabilities,
+      allocator: _allocatorFlag ? normAllocator(_allocatorFlag) : _capabilities.allocator,
+      async: _asyncFlag ? normAsync(_asyncFlag) : _capabilities.async,
     };
     if (_capabilities.allocator === 'static' && _capabilities.async === 'libuv') {
       _capabilities.async = 'none';
