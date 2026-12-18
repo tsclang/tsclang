@@ -238,6 +238,10 @@ export function compileTsc(inputPath: string, opts: CompileOptions = {}): Compil
     const source = node.source;
     if (!source) continue;
 
+    // Ambient modules (TS `declare module "x"`) declare their own types and
+    // externs in this very file — the import binds them, no dep file exists.
+    if (ast.body.some((d) => d.kind === 'DeclareModule' && d.moduleName === source)) continue;
+
     const resolvedSource = resolveAlias(source, aliases);
     const isAbsResolved = resolvedSource !== source && resolve(resolvedSource) === resolvedSource;
 
