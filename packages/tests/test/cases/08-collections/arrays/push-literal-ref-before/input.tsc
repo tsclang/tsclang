@@ -1,0 +1,8 @@
+// [R] borrow closed before push: view scope ends, mutation is legal afterwards
+let arr: i32[] = [10, 20, 30];
+{
+    const v: Slice<i32> = arr.view(1, 2);
+    console.log(v[0]);
+}
+arr.push(40);
+console.log(arr.length);

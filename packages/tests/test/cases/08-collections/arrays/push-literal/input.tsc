@@ -1,0 +1,6 @@
+// [R] push into an array initialized by a literal: literal data is heap-copied
+// at emission (#386/#394), so push reallocs heap memory, not a static literal (#291)
+let arr: i32[] = [10, 20];
+arr.push(30);
+console.log(arr.length);
+console.log(arr[2]);

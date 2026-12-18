@@ -1,0 +1,6 @@
+// [R] two pushes into a literal array: growth after the heap copy (realloc chain)
+let arr: i32[] = [10, 20];
+arr.push(30);
+arr.push(40);
+console.log(arr.length);
+console.log(arr[3]);
