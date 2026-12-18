@@ -1,0 +1,1 @@
+cannot resolve import 'not-installed-pkg' from input.tsc: no package directory found (expected index.tsc, index.d.tsc, src/main.tsc or a tsc.package.json 'main')

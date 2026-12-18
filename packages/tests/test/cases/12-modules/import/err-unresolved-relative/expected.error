@@ -1,0 +1,1 @@
+cannot resolve import './no-such-file' from input.tsc: tried './no-such-file', './no-such-file.tsc', './no-such-file/index.tsc'

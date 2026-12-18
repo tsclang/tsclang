@@ -1,0 +1,4 @@
+// [E] an unresolvable relative import is an explicit compile error, not a
+// silent skip that later surfaces as E419 unknown identifier (#306 follow-up)
+import { missing } from "./no-such-file";
+console.log(missing);

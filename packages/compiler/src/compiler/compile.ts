@@ -14,6 +14,7 @@ import { checkSemantics } from './semantics.js';
 import { renameUnicodeIdents } from './rename-unicode.js';
 import type { SymbolInfo } from '@tsclang/ast';
 import { optimize } from './optimizer.js';
+import { STDLIB_MODULES } from './stdlib-registry.js';
 
 const CACHE_DIR = process.env.TSCLANG_CACHE_DIR || join(homedir(), '.tsclang', 'cache');
 
@@ -252,7 +253,27 @@ export function compileTsc(inputPath: string, opts: CompileOptions = {}): Compil
         depPath = resolveLocalImport(dirname(inputPath), source);
       }
     }
-    if (!depPath) continue;
+    if (!depPath) {
+      // #306 follow-up: an unresolvable import is an explicit error, not a
+      // silent skip that surfaces later as E419 unknown identifier (or worse,
+      // as a reference to an undeclared symbol in the emitted C). std/*
+      // modules are bound by the stdlib registry at codegen, not by file
+      // resolution — they legitimately resolve to no dep file here.
+      if (STDLIB_MODULES[source]) continue;
+      const tried = source.startsWith('./') || source.startsWith('../')
+        ? `tried '${source}', '${source}.tsc', '${source}/index.tsc'`
+        : isAbsResolved
+          ? `tried '${resolvedSource}', '${resolvedSource}.tsc', '${resolvedSource}/index.tsc'`
+          : `no package directory found (expected index.tsc, index.d.tsc, src/main.tsc or a ${PACKAGE_FILE} 'main')`;
+      const msg = `cannot resolve import '${source}' from ${filename}: ${tried}`;
+      throw Object.assign(new Error(msg), { isTscErrorBag: true, errors: [
+        Object.assign(new Error(msg), { isTscError: true, filename, line: node.line ?? null, col: node.col ?? null, endCol: node.endCol ?? null, src: null, label: null, spans: [], help: [
+          source.startsWith('./') || source.startsWith('../')
+            ? 'create the file, or fix the path — the .tsc extension and /index.tsc are appended automatically'
+            : 'install the package (tsclang install) or check the name',
+        ], notes: [], code: null, kind: 'error' })
+      ]});
+    }
     sourceToPath[source] = depPath;
     if (importedModules[depPath]) continue;
 

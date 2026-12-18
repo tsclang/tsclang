@@ -1,0 +1,4 @@
+// [E] an import of a package that nothing provides is an explicit compile
+// error (#306 follow-up) — std/* is exempt (bound by the stdlib registry)
+import { helper } from "not-installed-pkg";
+console.log(helper());
