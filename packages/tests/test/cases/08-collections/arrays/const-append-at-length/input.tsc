@@ -1,0 +1,8 @@
+// [R] #430 матрица array-store:recv=const;op=growth-append — append-идиома
+// a[a.length] = v растит const-привязку: const фиксирует привязку, а не
+// содержимое (interior mutability, П2-паритет — в TypeScript
+// `const a: number[] = []; a.push(1)` легален).
+const b: i32[] = [1, 2];
+b[b.length] = 3;
+console.log(b.length); // 3
+console.log(b[2]);     // 3

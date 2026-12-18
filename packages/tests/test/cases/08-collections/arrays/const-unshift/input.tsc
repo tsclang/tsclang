@@ -1,0 +1,7 @@
+// [R] #430 матрица array-store:recv=const;op=growth-other — unshift на
+// const-привязке: рост хранилища, на которое ссылается заголовок массива,
+// не перепривязка и не move из const (законно по П2, как в TypeScript).
+const b: i32[] = [2];
+b.unshift(1);
+console.log(b.length); // 2
+console.log(b[0]);     // 1

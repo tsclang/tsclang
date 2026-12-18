@@ -57,10 +57,18 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   },
   '14-stdlib/drop-matrix/arena-reassign-drop-old': { cells: ['death:src=arena;form=reassign'] },
   '14-stdlib/drop-matrix/arena-null-assign-drop': { cells: ['death:src=arena;form=null-assign'] },
+  '14-stdlib/drop-matrix/arena-move-drop-old': {
+    cells: ['death:src=arena;form=move'],
+    note: 'strings=1 — the slot transfers, a copying move would read 2 (#430)',
+  },
   '14-stdlib/drop-matrix/err-drop-arena-read-after': { cells: ['death:src=arena;form=read-after'] },
   '14-stdlib/drop-matrix/err-drop-void-position': { cells: ['death:bad-form=void-position'] },
   '14-stdlib/drop-matrix/err-drop-method-form': { cells: ['death:bad-form=method-form'] },
   '14-stdlib/drop-matrix/err-drop-static-form': { cells: ['death:bad-form=static-allocator'] },
+  '14-stdlib/drop-matrix/err-drop-non-owner-type': {
+    cells: ['death:bad-form=non-owner-type'],
+    note: 'stack value class; int/string/Arc reject with the same E416 (#430)',
+  },
 
   // -----------------------------------------------------------------------
   // array-store — December cluster (#291/#415/#421/#422) + earlier pins.
@@ -101,6 +109,22 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   '08-collections/arrays/param-owned-push-named': {
     cells: ['array-store:recv=param;op=growth-push'],
     note: 'callee-owned param grows; exactly one free across exits (#394)',
+  },
+  '08-collections/arrays/move-const-dst-push': {
+    cells: ['array-store:recv=const;op=growth-push'],
+    note: 'const binds the header, not the storage — push grows it (П2 parity, #430)',
+  },
+  '08-collections/arrays/const-append-at-length': {
+    cells: ['array-store:recv=const;op=growth-append'],
+    note: 'a[a.length] = v grows a const binding (#430)',
+  },
+  '08-collections/arrays/const-unshift': {
+    cells: ['array-store:recv=const;op=growth-other'],
+    note: 'unshift on a const binding (#430)',
+  },
+  '08-collections/arrays/const-index-assign': {
+    cells: ['array-store:recv=const;op=write-existing'],
+    note: 'a[0] = 9 within length on a const binding (#430)',
   },
   '04-ownership/ownership/field-array-push-after-literal': {
     cells: ['array-store:recv=field;op=growth-push'],

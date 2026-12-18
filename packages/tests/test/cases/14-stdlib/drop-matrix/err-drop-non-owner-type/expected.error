@@ -1,0 +1,2 @@
+drop() can only be used on @heap/@pool/@arena pointers — "p" is P
+error[E416]

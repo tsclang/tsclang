@@ -32,8 +32,8 @@
 | @arena: bump-указатель НЕ откатывается смертью; освобождение только `Arena.reset()` оптом | panic E403 (перебор границы) | `death:src=arena` | покрыто |
 | Порядок overwrite: pool — смерть старого ДО alloc нового; heap/arena — RHS-first | — | `death:form=reassign` | покрыто |
 | Любое чтение после любой смерти (drop/move/null/overwrite) | E002 | `death:form=read-after` | покрыто |
-| Незаконные формы drop (выражение, метод-форма, static-аллокатор, не-владелец) | E416 | `death:bad-form` | долг 1: `non-owner-type` |
-| Перенос арены: `b = a` на @arena-объекте = копия указателя, старый гасится, блок остаётся в арене | E002 (read-after) | `death:src=arena;form=move` | долг 1 |
+| Незаконные формы drop (выражение, метод-форма, static-аллокатор, не-владелец) | E416 | `death:bad-form` | покрыто (все 4; non-owner — #430: стек-класс, тот же E416 на int/string/Arc) |
+| Перенос арены: `let b = a` на @arena-объекте = перенос слота, старый гасится, блок остаётся в арене (strings=1: копия дала бы 2) | E002 (read-after) | `death:src=arena;form=move` | покрыто (#430) |
 | Параметры-функции — не владельцы: reassign параметра не убивает старое | — | нет (осознанно: не-владелец вне death-домена) | — |
 
 ## 2. Array-store — хранилище массива × класс мутации
@@ -51,7 +51,7 @@
 | Литерал владеющего массива всегда heap (staging-буфер → alloc+memcpy) | — | `array-store:recv=local;op=growth-push` | покрыто (#291) |
 | Проверенная запись: ВСЕ записи во владеющие массивы — через `tsc_array_set_checked` (retain/не-retain RHS, release-old, регистрация cleanup) | panic E405 (OOB) | `array-store:recv={local,param,field,global};op=write-existing` | долг 4 (local покрыт) |
 | By-value параметр-массив = owned-локал callee: рост легален, ровно один free | E002 (read-after у caller) | `array-store:recv=param;op=growth-push` | покрыто (#394); долг 3 |
-| Клетка-вопрос: рост на `const`-массиве (TS разрешает `const arr: number[]; arr.push`) — паритет не запинен | не задан | `array-store:recv=const` (4 клетки) | долг 4 — **требует решения П2** |
+| Рост и запись на `const`-массиве **легальны**: `const` фиксирует привязку (заголовок), не хранилище — interior mutability, П2-паритет (TS разрешает `const arr.push(...)`); запрещены лишь перепривязка и move из const (E003) | E003 (move/rebind) | `array-store:recv=const` (4 клетки) | покрыто (#430: push/append/unshift/write) |
 | `T[N]` fixed: рост запрещён; литерал ровно N элементов | — | `array-store:recv=fixed-n` | долг 4 |
 | `Array.of/Object.keys/literals` в expression-позиции: тот же owning-контракт | — | `array-store:recv=fresh-result` | долг 3 |
 | Spread-push = копия (источник жив), per-element ownership, тип элементов совпадает | E425 (mismatch) | `array-store:recv=local;op=growth-push` | покрыто (#415) |

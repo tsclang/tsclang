@@ -1,0 +1,10 @@
+// #430 matrix death:bad-form=non-owner-type — drop() consumes an owning
+// pointer; a value class lives on the stack, so drop(p) must not compile.
+// The same rejection fires on int/string/Arc targets (probe-verified) —
+// this case pins the stack-struct shape, the most deceptive one.
+class P { x: i32; }
+
+function main(): void {
+    let p = new P();
+    drop(p);
+}

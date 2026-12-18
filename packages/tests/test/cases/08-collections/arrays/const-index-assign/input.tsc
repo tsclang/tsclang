@@ -1,0 +1,6 @@
+// [R] #430 матрица array-store:recv=const;op=write-existing — запись a[i] = v
+// в пределах length на const-привязке: мутация содержимого, не привязки.
+const b: i32[] = [1, 2];
+b[0] = 9;
+console.log(b[0]);      // 9
+console.log(b.length);  // 2

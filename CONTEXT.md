@@ -2351,6 +2351,19 @@ slice-copy 3; write-existing на не-владельцах ×4), error-exit 10 
 #354-матрицы не писано: 9 async + sync return-value). Stage E-кандидаты (не
 оматричены): move-T, borrow rules 1–5, Arc/Weak, clone-гейт, E415-семейство.
 
+**Stage D-1 (#430, тот же день): долг 43 → 37.** const-рост оказался уже
+легален компилятором (пробники 4/4 OK) — П2-решения не понадобилось: `const`
+фиксирует привязку, не хранилище (interior mutability, как в TS), move из const
+остаётся E003 — зафиксировано в 04-const-vs-let.md и строке инвентаря. Оплачено:
+const ×4 (push через уже существовавший move-const-dst-push + новые
+const-append-at-length/const-unshift/const-index-assign), arena-move (strings=1 —
+перенос, не копия), err-drop-non-owner-type (стек-класс, E416; int/string/Arc —
+тот же код). Аудит: 68 covered / 37 debt / 0 rot; guard 16/16; 08-collections 321
+(+3), 14-stdlib/04-ownership зелёные. Дешевизну доказал: 6 клеток за одну сессию
+без единого фикса компилятора. Долг-37: array-store 27 (write-existing на
+не-владельцах, field/param/global/fixed-n/fresh-result/slice-copy) + error-exit
+10 (async-плечо — mx-шаблоны есть).
+
 Аудит окупился дважды прямо при написании: поймал ложный пин в моей же карте
 (push-move = E002-кейс, не рост) и guard — две ошибки структуры (несортированный
 ALL_CELLS, заглушенный N/A-чек). Готч: сьюты `test/spec/**` импортируют движок
