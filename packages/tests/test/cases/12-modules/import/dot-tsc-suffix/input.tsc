@@ -1,0 +1,7 @@
+// [R] explicit .tsc suffix in a local import resolves to the file itself
+// (#306: "./a.tsc" only tried a.tsc.tsc and a.tsc/index.tsc, silently
+// skipped the import and emitted references to undeclared symbols)
+import { counter, bump } from "./a.tsc";
+bump();
+bump();
+console.log(counter);

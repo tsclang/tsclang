@@ -145,7 +145,11 @@ export function resolveAlias(source: string, aliases: PathAliases | null): strin
 }
 
 export function resolveLocalImport(baseDir: string, source: string): string | null {
+  // Exact path first (#306): './a.tsc' must resolve to the file itself, not
+  // to a.tsc.tsc / a.tsc/index.tsc; the existsSync guard keeps the candidate
+  // free for extension-less sources (TS resolver order: exact, then suffix).
   for (const candidate of [
+    resolve(baseDir, source),
     resolve(baseDir, source + '.tsc'),
     resolve(baseDir, source, 'index.tsc'),
   ]) {
@@ -238,7 +242,7 @@ export function compileTsc(inputPath: string, opts: CompileOptions = {}): Compil
 
     let depPath;
     if (isAbsResolved) {
-      for (const candidate of [resolvedSource + '.tsc', join(resolvedSource, 'index.tsc')]) {
+      for (const candidate of [resolvedSource, resolvedSource + '.tsc', join(resolvedSource, 'index.tsc')]) {
         if (existsSync(candidate)) { depPath = candidate; break; }
       }
     } else {
