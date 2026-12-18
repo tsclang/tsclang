@@ -107,7 +107,7 @@
 - 01.4.2-keywords.md — Ключевые слова: полный список
 - 01.4.3-reserved-type-prefixes.md — Зарезервированные префиксы типов: tsc_, _tsc, __
 - 01.4.4-naming-conventions.md — Конвенции: camelCase, PascalCase, UPPER_CASE
-- 01.4.5-contextual-keywords.md — Контекстно-зависимые ключевые слова: mut, throws, async, native
+- 01.4.5-contextual-keywords.md — Контекстно-зависимые ключевые слова: mut (модификатор метода; для параметров — Mut<T>), throws, async, native
 - 01.4.6-identifier-errors.md — Ошибки: зарезервированные имена, конфликт с runtime
 
 ### 01.5 Литералы
