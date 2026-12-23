@@ -1,0 +1,8 @@
+// [R] #442: the direct form of the same write — the view never binds to a
+// var, the receiver is the (Array_i32){...} compound literal; the store
+// lands in the source's element.
+function main(): void {
+    const a: i32[] = [1, 2, 3];
+    a[1..][0] = 9;
+    console.log(a[1]);  // 9
+}

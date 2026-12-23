@@ -1,0 +1,10 @@
+// [R] #441: write_existing into an await Promise.all(...) slot — the slot
+// array is promoted into the async state frame (self->r), the write is
+// qualified and bounded by length (growth stays E426).
+async function a(): i32 { return 1; }
+async function b(): i32 { return 2; }
+async function main(): void {
+    const r = await Promise.all([a(), b()]);
+    r[0] = 3;
+    console.log(r[0]);
+}

@@ -36,7 +36,7 @@ let e = new Array<i32>(100);     // то же самое, без аннотац�
 - range-view `a[b..c]` — заимствованный view в source-массив (`data = src.data + start`, `capacity = 0`): рост бы realloc'нул чужое хранилище. Метод `.slice()` — НЕ view: это owned deep-копия (malloc + memcpy, `capacity = n`), её результат растить можно
 - результат `await Promise.all(...)` — слот-массив async state machine (`capacity = 0`, хранилище — поле машины состояний): рост бы realloc'нул память state machine
 - `T[N]` фиксированный массив (#438) — обычный C-массив на стеке/BSS, `Array_`-заголовка нет вообще: роста не существует в принципе (`push`/`unshift`/`splice`/`resize`/`reallocate`/идиома — `error[E426]`, `detail` называет compile-time size)
-- Нерастущие операции (запись по индексу в пределах `length`, `fill`, `sort`, `reverse`, `pop`) на первых трёх приёмниках легальны — `data`-указатель не трогается. Для `T[N]` легальны только индексированные чтение/запись в пределах N и `.length` — остальные header-методы на нём сейчас молча излучают invalid C (**красный #443**). Растить нужно владеющий массив: `.slice()`/`clone()` у view или обычный `let`-массив
+- Нерастущие операции (запись по индексу в пределах `length`, `fill`, `sort`, `reverse`, `pop`) на первых трёх приёмниках легальны — `data`-указатель не трогается. Запись `a[i] = v` на заёме (range-view / Promise.all-слот, #441/#442) идёт через length-bounded checked-write макрос: граница записи — `length` (append-ветки нет вообще, рост — E426 выше), release-old семантика та же; store ложится в элемент source-массива. Прямая форма `a[1..][0] = 9` (view без переменной) излучает типизированный compound literal `(Array_i32){...}` — единственный допустимый вид брейсед-инициализатора в expression-позиции. Для `T[N]` легальны только индексированные чтение/запись в пределах N и `.length` — остальные header-методы на нём сейчас молча излучают invalid C (**красный #443**). Растить нужно владеющий массив: `.slice()`/`clone()` у view или обычный `let`-массив
 
 ```typescript
 @static const buf = new Array<i32>(16);
@@ -47,6 +47,8 @@ a[1..].push(9);         // error[E426] — view-приёмник
 let v = a[1..];
 v.push(9);              // error[E426] — view в переменной
 v[v.length] = 9;        // error[E426] — идиома = тот же путь роста
+v[0] = 9;               // ok — length-bounded запись: store ложится в a[1] (#442)
+a[1..][0] = 9;          // ok — та же запись без переменной (compound literal)
 
 const owned = a.slice(1);   // ok — owned deep-копия
 owned.push(9);              // ok

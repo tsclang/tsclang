@@ -2,7 +2,7 @@ import type { Assign, Expression } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import { resolveDecimalBase } from '../types/decimal.js';
 import { _isArcPtrType } from '../types/helpers.js';
-import { _rejectBorrowedGrowth } from './array-growth-guard.js';
+import { _isBorrowedArray, _rejectBorrowedGrowth } from './array-growth-guard.js';
 
 // #404: element write `arr[i] = v` into an owning Array_ — this interceptor
 // owns the whole statement for every element type. Before it, the write fell
@@ -44,11 +44,29 @@ export function _tryArrayIndexAssign(
     if (!sym?.ctype?.startsWith('Array_') || sym.ctype.endsWith(' *') || sym.isFixedArray) return false;
     arrSym = sym;
     arrL = base.name;
+    // #441: a var promoted into the async/gen state frame lives as a struct
+    // field — references inside the poll body must qualify self-> (reads and
+    // the _cleanup free already do; the write built the bare name and emitted
+    // `&r` into a scope where no r exists — invalid C).
+    if (ctx._selfCtx?.promoted.has(base.name)) arrL = `self->${base.name}`;
   } else {
     const bt = ctx.inferType(base);
     if (!bt?.startsWith('Array_') || bt.endsWith(' *')) return false;
     arrL = ctx.exprToC(base, lines, depth);
+    // #442: a direct range-view receiver (`a[1..][0] = v`) — exprToC returns
+    // a braced initializer, valid only in declarations; in the macro's
+    // `&arr` argument position it must be the typed compound literal
+    // (a C99 lvalue) for the emitted C to compile.
+    if (base.kind === 'RangeIndex' && arrL.startsWith('{')) arrL = `(${bt})${arrL}`;
   }
+  // #442: a borrowed receiver (range view / Promise.all slot — capacity = 0,
+  // growth already E426-gated by the append-idiom check above) never takes
+  // the append branch, so its true write bound is length, not capacity. The
+  // capacity-bounded macro panics on EVERY index (`idx >= capacity` holds at
+  // 0); the len-checked variant keeps the borrow's write path sound — the
+  // store lands in the source array's element.
+  const _borrowedRecv = base.kind === 'RangeIndex'
+    || (base.kind === 'Ident' && _isBorrowedArray(arrSym));
   const elemIdent = arrSym ? (arrSym.elemType ?? arrSym.ctype!.slice(6)) : ctx.inferType(base)!.slice(6);
   const et = ctx._arrIdentToCType(elemIdent);
   const arrName = `Array_${elemIdent}`;
@@ -104,7 +122,8 @@ export function _tryArrayIndexAssign(
     if (yesBorrow !== noBorrow) return false;
   }
 
-  ctx._ensureArraySetCheckedMacro(elemIdent, arrName, et);
+  if (_borrowedRecv) ctx._ensureArraySetLengthCheckedMacro(elemIdent, arrName, et);
+  else ctx._ensureArraySetCheckedMacro(elemIdent, arrName, et);
 
   // #352 (W017): array elements are long-lived storage — a dynamic String
   // RHS into an element keeps the warning the old String Index branch had.
@@ -137,7 +156,15 @@ export function _tryArrayIndexAssign(
     // its single ref — retaining it would leak.
     if (ctx._rhsIsBorrow(node.right!)) retainC = 'if (_tsc_tmp) tsc_arc_retain(_tsc_tmp); ';
   }
-  lines.push(`${I}{ ${et} _tsc_tmp = ${r}; ${retainC}tsc_array_set_checked_${elemIdent}(&${arrL}, ${idxC}, _tsc_tmp); }`);
+  const _setMacro = _borrowedRecv
+    ? `tsc_array_set_len_checked_${elemIdent}`
+    : `tsc_array_set_checked_${elemIdent}`;
+  // #442: the compound-literal receiver's braces hold commas — the
+  // preprocessor would split them into extra macro arguments; the shielding
+  // parens keep it one argument (the macro's `Array_T *_a_ = (arr);` body
+  // strips them again). Plain `&arr` receivers stay unparenthesized.
+  const _recvArg = arrL.startsWith('(') ? `(&${arrL})` : `&${arrL}`;
+  lines.push(`${I}{ ${et} _tsc_tmp = ${r}; ${retainC}${_setMacro}(${_recvArg}, ${idxC}, _tsc_tmp); }`);
   return true;
 }
 
@@ -172,6 +199,14 @@ function _registerElemWriteCleanup(
   ctx: CodeGenContext, arrSym: ReturnType<CodeGenContext['lookup']>, base: Expression, elemIdent: string,
 ): void {
   if (base.kind !== 'Ident' || !arrSym) return;
+  // #441: a promoted async frame field is freed by the poll's _cleanup from
+  // arrayFields; a scope-frame registration here would emit a bare `&r` into
+  // the driver scope (invalid C) and free the payload a second time.
+  // #442: a borrowed receiver (range view / Promise.all slot) — the SOURCE
+  // owns the payload and its own cleanup releases it; registering here would
+  // zero the borrow header at scope exit (harmless for PODs) but release the
+  // source's owned elements once more for String/class element types.
+  if (ctx._selfCtx?.promoted.has(base.name) || _isBorrowedArray(arrSym)) return;
   if (!arrSym._promotedGlobal && !arrSym._isStaticArray && !arrSym._isFnParam) {
     ctx._registerSymCleanup(base.name, `tsc_array_free_${elemIdent}(&${base.name})`);
   }

@@ -18,6 +18,23 @@ import type { CodeGenContext } from '../../codegen.js';
 // provenance on their symbol; a RangeIndex receiver IS the view itself;
 // field / index receivers have no symbol row to carry provenance (a known
 // gap, loud in review).
+// Shared borrowed-receiver predicate: a range view (a[b..c] — either the
+// receiver expression itself or the variable's initializer) or a
+// Promise.all slot array borrows another structure's storage (capacity = 0,
+// the growth gate above rejects growth with E426). The write path needs the
+// same provenance to bound-check against length instead of capacity (#442).
+export function _isBorrowedArray(sym: SymbolInfo | null): boolean {
+  if (!sym) return false;
+  if (sym._borrowedData) return true;
+  const init = sym.initNode as Expression | undefined;
+  if (init?.kind === 'RangeIndex') return true;
+  const cal = init?.kind === 'Call' ? init.callee : null;
+  return !!(cal?.kind === 'Member'
+      && cal.prop === 'all'
+      && cal.object.kind === 'Ident'
+      && cal.object.name === 'Promise');
+}
+
 export function _rejectBorrowedGrowth(ctx: CodeGenContext, baseObject: Expression, sym: SymbolInfo | null, prop: string): void {
   if (baseObject.kind === 'RangeIndex') {
     const _ro = baseObject.object.kind === 'Ident' ? baseObject.object.name : 'arr';
@@ -43,14 +60,7 @@ export function _rejectBorrowedGrowth(ctx: CodeGenContext, baseObject: Expressio
       detail: 'a T[N] fixed array has a compile-time size — its storage is a plain C array',
     });
   }
-  const init = sym.initNode as Expression | undefined;
-  const _cal = init?.kind === 'Call' ? init.callee : null;
-  const _initBorrowed = init?.kind === 'RangeIndex'
-    || (_cal?.kind === 'Member'
-        && _cal.prop === 'all'
-        && _cal.object.kind === 'Ident'
-        && _cal.object.name === 'Promise');
-  if (sym._borrowedData || _initBorrowed) {
+  if (_isBorrowedArray(sym)) {
     throw ctx.errorCode('E426', baseObject, {
       name: baseObject.name, prop,
       detail: sym._borrowedData

@@ -194,6 +194,18 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     cells: ['array-store:recv=slice-copy;op=write-existing'],
     note: 'deep copy: the store lands in the copy, source untouched',
   },
+  '08-collections/arrays/range-view-write': {
+    cells: ['array-store:recv=range-view;op=write-existing'],
+    note: '#442: length-bounded checked write through the borrow — store lands in the source element',
+  },
+  '08-collections/arrays/range-view-write-direct': {
+    cells: ['array-store:recv=range-view;op=write-existing'],
+    note: '#442: the view never binds to a var — compound-literal receiver',
+  },
+  '10-async/promise-all/all-write': {
+    cells: ['array-store:recv=promise-all-slot;op=write-existing'],
+    note: '#441: self->r qualified write in the poll, slot freed by _cleanup only',
+  },
 
   // -----------------------------------------------------------------------
   // error-exit — 09-errors/matrix (mx-*, #350/#351/#354/#355)

@@ -615,7 +615,21 @@ export function _ensureArrayGetCheckedMacro(ctx: CodeGenContext, elemIdent: stri
 // capacity panics E405 instead of a silent out-of-bounds store. The RHS is
 // evaluated ONCE by the caller into a temp and passed as `val`.
 export function _ensureArraySetCheckedMacro(ctx: CodeGenContext, elemIdent: string, arrName: string, et: string) {
-    const key = `set_${elemIdent}`;
+    _emitArraySetMacro(ctx, elemIdent, arrName, et, false);
+}
+
+// #442: the borrowed-receiver variant (range view / Promise.all slot —
+// capacity = 0, growth already rejected with E426). The capacity-bounded
+// default treats capacity as the write bound (to support the a[a.length]=v
+// append idiom); on a borrow every index fails `idx >= capacity`. The
+// borrow's true bound is length — same release-old semantics, no append
+// branch (growth never reaches here).
+export function _ensureArraySetLengthCheckedMacro(ctx: CodeGenContext, elemIdent: string, arrName: string, et: string) {
+    _emitArraySetMacro(ctx, elemIdent, arrName, et, true);
+}
+
+function _emitArraySetMacro(ctx: CodeGenContext, elemIdent: string, arrName: string, et: string, lengthBounded: boolean) {
+    const key = `${lengthBounded ? 'setlen' : 'set'}_${elemIdent}`;
     if (ctx._emittedHelpers.has(key)) return;
     ctx._emittedHelpers.add(key);
     // Same ensure-first contract as the free macro: a resourceful element
@@ -673,14 +687,22 @@ export function _ensureArraySetCheckedMacro(ctx: CodeGenContext, elemIdent: stri
         // POD elements (integers, floats, bools): nothing to release
         releaseOld = '';
     }
-    ctx.addFwd(`#define tsc_array_set_checked_${elemIdent}(arr, idx, val) do { \\`);
+    const macroName = lengthBounded
+        ? `tsc_array_set_len_checked_${elemIdent}`
+        : `tsc_array_set_checked_${elemIdent}`;
+    ctx.addFwd(`#define ${macroName}(arr, idx, val) do { \\`);
     ctx.addFwd(`    ${arrName} *_a_ = (arr); int32_t _i_ = (idx); \\`);
-    ctx.addFwd(`    if (_i_ < 0 || (size_t)_i_ > _a_->length || (size_t)_i_ >= _a_->capacity) { \\`);
-    ctx.addFwd(`        fprintf(stderr, "panic[E405]: array index %d out of bounds for write (length %u, capacity %u)\\n", _i_, (unsigned)_a_->length, (unsigned)_a_->capacity); exit(1); } \\`);
+    if (lengthBounded) {
+        ctx.addFwd(`    if (_i_ < 0 || (size_t)_i_ >= _a_->length) { \\`);
+        ctx.addFwd(`        fprintf(stderr, "panic[E405]: array index %d out of bounds for write (length %u)\\n", _i_, (unsigned)_a_->length); exit(1); } \\`);
+    } else {
+        ctx.addFwd(`    if (_i_ < 0 || (size_t)_i_ > _a_->length || (size_t)_i_ >= _a_->capacity) { \\`);
+        ctx.addFwd(`        fprintf(stderr, "panic[E405]: array index %d out of bounds for write (length %u, capacity %u)\\n", _i_, (unsigned)_a_->length, (unsigned)_a_->capacity); exit(1); } \\`);
+    }
     ctx.addFwd(`    ${et} _v_ = (val); \\`);
     ctx.addFwd(`    if ((size_t)_i_ < _a_->length) { ${releaseOld}} \\`);
     ctx.addFwd(`    _a_->data[_i_] = _v_; \\`);
-    ctx.addFwd(`    if ((size_t)_i_ == _a_->length) _a_->length++; \\`);
+    if (!lengthBounded) ctx.addFwd(`    if ((size_t)_i_ == _a_->length) _a_->length++; \\`);
     ctx.addFwd(`} while(0)`);
 }
 

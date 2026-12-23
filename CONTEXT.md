@@ -2425,6 +2425,29 @@ incompatible pointer; параметр `i32[3]` распадается в ска
 `msys2Bash()`-обёртку (`bash --login -c 'export PATH=/mingw64/bin:$PATH && gcc …'`),
 см. заголовок `packages/test-engine/src/compilers/msys2.ts`.
 
+**#441+#442 закрыты (пара):** запись `a[i]=v` на заём-приёмниках (range-view /
+Promise.all-слот, `capacity=0`) эмитится через новый вариант
+`tsc_array_set_len_checked_<T>` (общая приватная `_emitArraySetMacro(...,
+lengthBounded)` в helpers.ts; граница — `length`, append-ветки нет — рост
+уже E426), а не через capacity-bounded дефолт, который паниковал на каждом
+индексе (`idx >= capacity` при 0). Предикат заёма вынесен в
+`_isBorrowedArray(sym)` (array-growth-guard.ts): `_borrowedData`-флаг (слоты
+Promise.all ставят его, initNode у них нет) ∨ initNode `RangeIndex` ∨ init
+`Promise.all(...)`. #441-плечо: приёмник-Ident в poll-теле квалифицируется
+`self->r` (тот же идиом, что чтения: `ctx._selfCtx?.promoted.has(name)`);
+бонус-фикс — `_registerElemWriteCleanup` скипает promoted (их фритит `_cleanup`
+из `arrayFields`; регистрация эмитила голый `&r` в driver + double-free) и
+заёмы (source владеет payload — регистрация делала бы повторный release
+String/класс-элементов). Готч compound literal: `exprToC(RangeIndex)` возвращает
+брейсед-инициализатор `{...}` (валиден только в декларациях) — в expression-позиции
+(`a[1..][0]=9`, приёмник макроса) нужен типизированный `(Array_T){...}`; и
+компы внутри brace РЕЖУТ аргументы макроса препроцессором — аргумент экранируется
+скобками `(&((Array_T){...}))`. Заодно аудит вскрыл до того мёртвый ключ в
+coverage-map (`op=write_existing` с подчёркиванием в slice-write-owned — строка
+не совпадала с каноничным `write-existing` и молча не считалась; guard-тест
+ловит такое только в ROT-списке stage-B). Аудит **105/98/7**, долг = static-bss
+write (#440) + 6 error-exit (#432-#435).
+
 Аудит окупился дважды прямо при написании: поймал ложный пин в моей же карте
 (push-move = E002-кейс, не рост) и guard — две ошибки структуры (несортированный
 ALL_CELLS, заглушенный N/A-чек). Готч: сьюты `test/spec/**` импортируют движок

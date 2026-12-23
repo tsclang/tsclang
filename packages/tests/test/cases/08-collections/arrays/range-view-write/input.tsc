@@ -1,0 +1,10 @@
+// [R] #442: write_existing through a range view (a[b..c]) — the view borrows
+// the source's storage (capacity 0), the write goes through the length-bounded
+// checked macro and lands in the source's element.
+function main(): void {
+    const a: i32[] = [1, 2, 3];
+    const b = a[1..];
+    b[0] = 9;
+    console.log(b[0]);  // 9
+    console.log(a[1]);  // 9 — the store went into the source's element
+}
