@@ -31,6 +31,14 @@ export function _tryArrayIndexAssign(
   let arrL: string;
   if (base.kind === 'Ident') {
     const sym = ctx.lookup(base.name);
+    // #438: `a[a.length] = v` on a T[N] fixed array is the growth idiom in
+    // disguise — run the same non-owning-data gate as the method forms
+    // before the fall-through (the raw C store would write past the
+    // compile-time size silently).
+    if (sym?.isFixedArray && node.left.index?.kind === 'Member' && node.left.index.prop === 'length'
+        && _sameExpr(node.left.index.object as Expression, base)) {
+      _rejectBorrowedGrowth(ctx, base, sym, 'push');
+    }
     // A by-Ref array param (`Array_T *`) is not an owned slot here — leave
     // it to the generic path (E-guards own Ref mutation elsewhere).
     if (!sym?.ctype?.startsWith('Array_') || sym.ctype.endsWith(' *') || sym.isFixedArray) return false;

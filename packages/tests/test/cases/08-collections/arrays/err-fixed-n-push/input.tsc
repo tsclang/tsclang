@@ -1,0 +1,8 @@
+// [E] #438: a T[N] fixed array's storage is a plain C array without an
+// Array header — push would realloc stack memory (UB). Same E426 class
+// as the #422 non-owning receivers.
+function probe(): void {
+    let a: i32[3] = [1, 2, 3];
+    a.push(9);
+}
+probe();

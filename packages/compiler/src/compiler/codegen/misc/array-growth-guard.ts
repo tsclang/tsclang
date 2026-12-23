@@ -11,11 +11,13 @@ import type { CodeGenContext } from '../../codegen.js';
 // do not own their storage: @static arrays (a fixed BSS buffer), range views
 // arr[b..c] (data = src.data + start, capacity = 0 — a borrow into the
 // source array; the .slice() METHOD is not one: it returns an owned deep
-// copy) and await Promise.all(...) results (the async state machine's slot
-// array, capacity 0). Reallocating foreign memory is UB, so the growth is
-// rejected at compile time. Ident receivers carry the provenance on their
-// symbol; a RangeIndex receiver IS the view itself; field / index receivers
-// have no symbol row to carry provenance (a known gap, loud in review).
+// copy), await Promise.all(...) results (the async state machine's slot
+// array, capacity 0) and T[N] fixed arrays (#438 — plain C stack/BSS
+// arrays, no Array header at all). Reallocating foreign memory is UB, so
+// the growth is rejected at compile time. Ident receivers carry the
+// provenance on their symbol; a RangeIndex receiver IS the view itself;
+// field / index receivers have no symbol row to carry provenance (a known
+// gap, loud in review).
 export function _rejectBorrowedGrowth(ctx: CodeGenContext, baseObject: Expression, sym: SymbolInfo | null, prop: string): void {
   if (baseObject.kind === 'RangeIndex') {
     const _ro = baseObject.object.kind === 'Ident' ? baseObject.object.name : 'arr';
@@ -29,6 +31,16 @@ export function _rejectBorrowedGrowth(ctx: CodeGenContext, baseObject: Expressio
     throw ctx.errorCode('E426', baseObject, {
       name: baseObject.name, prop,
       detail: 'a @static array is backed by a fixed BSS buffer',
+    });
+  }
+  // #438: a T[N] fixed array is a plain C array — no Array header, no
+  // capacity field, stack/BSS storage. Growth would realloc (and free)
+  // foreign memory, exactly the #422 class; the spec has always promised
+  // a compile error here (08-arrays: "push/unshift недоступны").
+  if (sym.isFixedArray) {
+    throw ctx.errorCode('E426', baseObject, {
+      name: baseObject.name, prop,
+      detail: 'a T[N] fixed array has a compile-time size — its storage is a plain C array',
     });
   }
   const init = sym.initNode as Expression | undefined;

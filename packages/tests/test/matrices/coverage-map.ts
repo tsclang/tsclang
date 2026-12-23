@@ -170,8 +170,11 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   '08-collections/arrays/err-range-unshift': { cells: ['array-store:recv=range-view;op=growth-other'] },
   '08-collections/arrays/fixed-n-write': {
     cells: ['array-store:recv=fixed-n;op=write-existing'],
-    note: 'plain indexed store within compile-time bounds; growth cells stay red under #438',
+    note: 'plain indexed store within compile-time bounds; growth rejects with E426 (#438 fix)',
   },
+  '08-collections/arrays/err-fixed-n-push': { cells: ['array-store:recv=fixed-n;op=growth-push'] },
+  '08-collections/arrays/err-fixed-n-append-idiom': { cells: ['array-store:recv=fixed-n;op=growth-append'] },
+  '08-collections/arrays/err-fixed-n-unshift': { cells: ['array-store:recv=fixed-n;op=growth-other'] },
   '14-stdlib/allocator-static/err-static-array-push': { cells: ['array-store:recv=static-bss;op=growth-push'] },
   '14-stdlib/allocator-static/err-static-array-append': { cells: ['array-store:recv=static-bss;op=growth-append'] },
   '14-stdlib/allocator-static/err-static-array-unshift': { cells: ['array-store:recv=static-bss;op=growth-other'] },

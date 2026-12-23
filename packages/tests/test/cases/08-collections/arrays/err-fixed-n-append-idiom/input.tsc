@@ -1,0 +1,8 @@
+// [E] #438: the TS append idiom is the growth path in disguise — on a
+// T[N] fixed array it must reject like the method forms (the raw C store
+// would write past the compile-time size silently).
+function probe(): void {
+    let a: i32[3] = [1, 2, 3];
+    a[a.length] = 9;
+}
+probe();

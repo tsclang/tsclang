@@ -1,0 +1,7 @@
+// [E] #438: unshift on a T[N] fixed array — same non-owning storage class
+// as push (E426): the C array has no capacity field to grow into.
+function probe(): void {
+    let a: i32[3] = [1, 2, 3];
+    a.unshift(9);
+}
+probe();
