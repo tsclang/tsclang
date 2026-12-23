@@ -1,0 +1,6 @@
+// [E] #429/D-3: unshift on a @static array is the same growth class as
+// push (E426, #422) — the BSS buffer is not reallocatable.
+@static const buf = new Array<i32>(16);
+function main(): void {
+    buf.unshift(1);
+}

@@ -1,0 +1,9 @@
+// [E] #429/D-3: the a[a.length] = v append idiom on an await Promise.all
+// slot array routes through the growth path — the slot's storage belongs
+// to the state machine, so it rejects with E426 (#422).
+async function a(): i32 { return 1; }
+async function b(): i32 { return 2; }
+async function main(): void {
+    const r = await Promise.all([a(), b()]);
+    r[r.length] = 3;
+}

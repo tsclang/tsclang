@@ -133,9 +133,17 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   '08-collections/arrays/err-range-push': { cells: ['array-store:recv=range-view;op=growth-push'] },
   '08-collections/arrays/err-range-chain-push': { cells: ['array-store:recv=range-view;op=growth-push'] },
   '08-collections/arrays/err-range-append-idiom': { cells: ['array-store:recv=range-view;op=growth-append'] },
+  '08-collections/arrays/err-range-unshift': { cells: ['array-store:recv=range-view;op=growth-other'] },
+  '08-collections/arrays/fixed-n-write': {
+    cells: ['array-store:recv=fixed-n;op=write-existing'],
+    note: 'plain indexed store within compile-time bounds; growth cells stay red under #438',
+  },
   '14-stdlib/allocator-static/err-static-array-push': { cells: ['array-store:recv=static-bss;op=growth-push'] },
   '14-stdlib/allocator-static/err-static-array-append': { cells: ['array-store:recv=static-bss;op=growth-append'] },
+  '14-stdlib/allocator-static/err-static-array-unshift': { cells: ['array-store:recv=static-bss;op=growth-other'] },
   '10-async/promise-all/err-all-push': { cells: ['array-store:recv=promise-all-slot;op=growth-push'] },
+  '10-async/promise-all/err-all-append': { cells: ['array-store:recv=promise-all-slot;op=growth-append'] },
+  '10-async/promise-all/err-all-unshift': { cells: ['array-store:recv=promise-all-slot;op=growth-other'] },
   '08-collections/arrays/slice-push-owned': {
     cells: ['array-store:recv=slice-copy;op=growth-push'],
     note: '.slice() is an owned deep copy — push stays legal (#422 regression guard)',

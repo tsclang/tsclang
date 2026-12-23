@@ -1,0 +1,8 @@
+// [E] #429/D-3: unshift on the await Promise.all slot array (capacity 0,
+// storage owned by the state machine) — growth rejects with E426 (#422).
+async function a(): i32 { return 1; }
+async function b(): i32 { return 2; }
+async function main(): void {
+    const r = await Promise.all([a(), b()]);
+    r.unshift(3);
+}

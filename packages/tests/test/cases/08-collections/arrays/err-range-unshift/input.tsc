@@ -1,0 +1,8 @@
+// [E] #429/D-3: unshift on a range view would realloc the source's
+// storage (data = src.data + start, capacity 0) — E426, same as push (#422).
+function probe(): void {
+    let a: i32[] = [1, 2, 3];
+    let b = a[1..];
+    b.unshift(9);
+}
+probe();

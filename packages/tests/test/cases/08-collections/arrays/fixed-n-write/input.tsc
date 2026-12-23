@@ -1,0 +1,5 @@
+// [R] #429/D-3: write_existing on a fixed-N array — inside the compile-time
+// bounds it is a plain indexed store (growth is the #438 red, stays debt).
+let arr: i32[3] = [10, 20, 30];
+arr[1] = 99;
+console.log(arr[1]);
