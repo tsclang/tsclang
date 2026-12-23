@@ -1,0 +1,8 @@
+// [R] #429/D-3: write_existing on a by-value array param — the checked
+// store lands in the callee-owned copy (#394/#355 rule).
+function writeAt(a: string[], i: i32): string {
+    a[i] = "z";
+    return a[i];
+}
+let arr = ["a", "b", "c"];
+console.log(writeAt(arr, 1));

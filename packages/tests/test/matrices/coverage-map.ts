@@ -112,6 +112,7 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     note: 'append idiom on a module-scope array',
   },
   '08-collections/arrays/global-unshift': { cells: ['array-store:recv=global;op=growth-other'] },
+  '08-collections/arrays/global-write': { cells: ['array-store:recv=global;op=write-existing'] },
   '08-collections/arrays/object-keys-push': {
     cells: ['array-store:recv=fresh-result;op=growth-push'],
     note: 'Object.keys result is an owning string[] — growth legal',
@@ -127,6 +128,10 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     note: 'append idiom on a by-value param — callee-owned copy (#394/#355 rule)',
   },
   '08-collections/arrays/param-owned-unshift': { cells: ['array-store:recv=param;op=growth-other'] },
+  '08-collections/arrays/param-owned-write': {
+    cells: ['array-store:recv=param;op=write-existing'],
+    note: 'checked store into the callee-owned copy',
+  },
   '08-collections/arrays/move-const-dst-push': {
     cells: ['array-store:recv=const;op=growth-push'],
     note: 'const binds the header, not the storage — push grows it (П2 parity, #430)',
@@ -155,6 +160,10 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     cells: ['array-store:recv=field;op=growth-other'],
     note: 'unshift on obj.arr after a literal assignment',
   },
+  '04-ownership/ownership/field-array-write': {
+    cells: ['array-store:recv=field;op=write-existing'],
+    note: 'class element write: released old, stored new',
+  },
   '08-collections/arrays/err-range-push': { cells: ['array-store:recv=range-view;op=growth-push'] },
   '08-collections/arrays/err-range-chain-push': { cells: ['array-store:recv=range-view;op=growth-push'] },
   '08-collections/arrays/err-range-append-idiom': { cells: ['array-store:recv=range-view;op=growth-append'] },
@@ -178,6 +187,10 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     note: '.slice() owned deep copy — append idiom grows it (#422 guard family)',
   },
   '08-collections/arrays/slice-unshift-owned': { cells: ['array-store:recv=slice-copy;op=growth-other'] },
+  '08-collections/arrays/slice-write-owned': {
+    cells: ['array-store:recv=slice-copy;op=write-existing'],
+    note: 'deep copy: the store lands in the copy, source untouched',
+  },
 
   // -----------------------------------------------------------------------
   // error-exit — 09-errors/matrix (mx-*, #350/#351/#354/#355)

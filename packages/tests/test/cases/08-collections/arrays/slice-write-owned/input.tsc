@@ -1,0 +1,9 @@
+// [R] #429/D-3: write_existing on a .slice() result — owned deep copy, the
+// store lands in the copy, the source keeps its value.
+function main(): void {
+    const a: i32[] = [1, 2, 3];
+    const b = a.slice(1);
+    b[0] = 9;
+    console.log(b[0]);  // 9
+    console.log(a[1]);  // 2 — deep copy: the source is untouched
+}

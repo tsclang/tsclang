@@ -52,15 +52,15 @@ catch-return, значит проверяет return e») вскрывается
 
 | Инвариант | Диагностика | Матрица | Статус |
 |---|---|---|---|
-| Рост-мутаторы (push/unshift/splice+insert/resize/reallocate/идиома append) требуют owning-ресивер | E426 | `array-store:{static-bss,range-view,promise-all-slot}×growth` | покрыто (6 [E]-кейсов) |
-| Не-растущие операции (`a[i]=v` в пределах length, fill, sort, reverse, pop) легальны на не-владельцах — data-указатель не трогается | — | те же recv × `write-existing` | долг 7 |
-| `.slice()` — owned deep copy (malloc+memcpy, capacity=n): рост легален | — | `array-store:recv=slice-copy` | долг 3 (покрыт только push) |
+| Рост-мутаторы (push/unshift/splice+insert/resize/reallocate/идиома append) требуют owning-ресивер | E426 | `array-store:{static-bss,range-view,promise-all-slot}×growth` | покрыто 9/9 (10 [E]-кейсов: все три приёмника × push/append-идиома/unshift — D-3a #439) |
+| Не-растущие операции (`a[i]=v` в пределах length, fill, sort, reverse, pop) легальны на не-владельцах — data-указатель не трогается | — | те же recv × `write-existing` | fixed-n — покрыто (D-3a #439); static-bss/range-view/promise-all — **красные ×3**: #440 (invalid C: анонимный struct vs `Array_i32*`), #441 (invalid C: голый `r` без `self->`), #442 (panic E405: checked-write требует `idx < capacity`, у заёмов capacity=0) |
+| `.slice()` — owned deep copy (malloc+memcpy, capacity=n): рост легален | — | `array-store:recv=slice-copy` | покрыто 4/4 (push #422, append/unshift/write #439 D-3) |
 | Литерал владеющего массива всегда heap (staging-буфер → alloc+memcpy) | — | `array-store:recv=local;op=growth-push` | покрыто (#291) |
-| Проверенная запись: ВСЕ записи во владеющие массивы — через `tsc_array_set_checked` (retain/не-retain RHS, release-old, регистрация cleanup) | panic E405 (OOB) | `array-store:recv={local,param,field,global};op=write-existing` | долг 4 (local покрыт) |
-| By-value параметр-массив = owned-локал callee: рост легален, ровно один free | E002 (read-after у caller) | `array-store:recv=param;op=growth-push` | покрыто (#394); долг 3 |
+| Проверенная запись: ВСЕ записи во владеющие массивы — через `tsc_array_set_checked` (retain/не-retain RHS, release-old, регистрация cleanup) | panic E405 (OOB) | `array-store:recv={local,param,field,global};op=write-existing` | покрыто 4/4 (local #404, + param/field/global #439 D-3) |
+| By-value параметр-массив = owned-локал callee: рост легален, ровно один free | E002 (read-after у caller) | `array-store:recv=param;op=growth-push` | покрыто 4/4 (push #394; append/unshift/write #439 D-3) |
 | Рост и запись на `const`-массиве **легальны**: `const` фиксирует привязку (заголовок), не хранилище — interior mutability, П2-паритет (TS разрешает `const arr.push(...)`); запрещены лишь перепривязка и move из const (E003) | E003 (move/rebind) | `array-store:recv=const` (4 клетки) | покрыто (#430: push/append/unshift/write) |
-| `T[N]` fixed: рост запрещён; литерал ровно N элементов | — | `array-store:recv=fixed-n` | долг 4 |
-| `Array.of/Object.keys/literals` в expression-позиции: тот же owning-контракт | — | `array-store:recv=fresh-result` | долг 3 |
+| `T[N]` fixed: рост запрещён; литерал ровно N элементов | — | `array-store:recv=fixed-n` | write покрыто (D-3a #439); рост ×3 — **красный #438** (компилируется молча → invalid C/UB) |
+| `Array.of/Object.keys/literals` в expression-позиции: тот же owning-контракт | — | `array-store:recv=fresh-result` | покрыто 3/3 (Object.keys push/append/unshift #439 D-3) |
 | Spread-push = копия (источник жив), per-element ownership, тип элементов совпадает | E425 (mismatch) | `array-store:recv=local;op=growth-push` | покрыто (#415) |
 
 ## 3. Error-exit — владение payload на выходах (ctx × exit)

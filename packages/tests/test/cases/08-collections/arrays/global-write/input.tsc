@@ -1,0 +1,5 @@
+// [R] #429/D-3: write_existing on a module-scope array — the checked store
+// lands in the global's heap data.
+let g: i32[] = [1, 2];
+g[0] = 9;
+console.log(g[0]);
