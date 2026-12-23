@@ -1,0 +1,10 @@
+// [R] #429/D-3: push on the named binding of an owner-producing call —
+// Object.keys hands back an owning string[]; growth is legal.
+class Point { x: i32; y: i32; }
+const p = new Point();
+p.x = 10;
+p.y = 20;
+const keys = Object.keys(p);
+keys.push("z");
+console.log(keys.length);
+console.log(keys[2]);

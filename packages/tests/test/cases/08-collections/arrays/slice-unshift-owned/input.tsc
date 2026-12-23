@@ -1,0 +1,10 @@
+// [R] #429/D-3: unshift on a .slice() result — owned deep copy grows at the
+// front legally (#422 guard family).
+function main(): void {
+    const a: i32[] = [1, 2, 3];
+    const b = a.slice(1);
+    b.unshift(0);
+    console.log(b.length);  // 3
+    console.log(b[0]);      // 0
+    console.log(a[1]);      // 2 — source untouched
+}

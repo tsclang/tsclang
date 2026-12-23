@@ -1,0 +1,16 @@
+// [R] #429/D-3: unshift on a class field array after a literal assignment —
+// the field owns its store, front insert is legal.
+class Inner {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+}
+class Box {
+    arr: Inner[];
+    constructor() { this.arr = [new Inner("x")]; }
+}
+function main(): void {
+    let o = new Box();
+    o.arr.unshift(new Inner("z"));
+    console.log(o.arr.length);
+    console.log(o.arr[0].tag);
+}

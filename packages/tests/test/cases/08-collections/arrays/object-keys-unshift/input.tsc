@@ -1,0 +1,10 @@
+// [R] #429/D-3: unshift on the named binding of an owner-producing call —
+// the fresh Object.keys result owns its store, front insert is legal.
+class Point { x: i32; y: i32; }
+const p = new Point();
+p.x = 10;
+p.y = 20;
+const keys = Object.keys(p);
+keys.unshift("a");
+console.log(keys.length);
+console.log(keys[0]);

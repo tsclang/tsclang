@@ -1,0 +1,6 @@
+// [R] #429/D-3: growth on a module-scope array — the global slot owns its
+// heap store and grows through the realloc chain like a local.
+let g: i32[] = [1, 2];
+g.push(9);
+console.log(g.length);
+console.log(g[2]);

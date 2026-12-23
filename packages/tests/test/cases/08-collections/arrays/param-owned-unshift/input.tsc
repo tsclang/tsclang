@@ -1,0 +1,8 @@
+// [R] #429/D-3: unshift on a by-value array param — front insert into the
+// callee-owned copy, one free across exits (#394/#355 rule).
+function grow2(a: string[]): i32 {
+    a.unshift("z");
+    return a.length;
+}
+let arr = ["a", "b", "c"];
+console.log(grow2(arr).toString());

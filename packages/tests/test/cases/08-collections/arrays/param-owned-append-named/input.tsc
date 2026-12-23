@@ -1,0 +1,9 @@
+// [R] #429/D-3: the a[a.length] = v append idiom on a by-value array param
+// (callee-owned local, #394/#355 rule): append grows the callee's copy and
+// releases it exactly once across exits.
+function grow2(a: string[]): i32 {
+    a[a.length] = "d";
+    return a.length;
+}
+let arr = ["a", "b", "c"];
+console.log(grow2(arr).toString());

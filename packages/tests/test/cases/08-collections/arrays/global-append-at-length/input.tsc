@@ -1,0 +1,6 @@
+// [R] #429/D-3: the a[a.length] = v append idiom on a module-scope array —
+// the global's store grows in place.
+let g: i32[] = [1, 2];
+g[g.length] = 9;
+console.log(g.length);
+console.log(g[2]);

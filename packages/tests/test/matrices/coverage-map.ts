@@ -106,10 +106,27 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     cells: ['array-store:recv=local;op=write-existing'],
     note: 'a[1] = 99 within length — checked write',
   },
+  '08-collections/arrays/global-push': { cells: ['array-store:recv=global;op=growth-push'] },
+  '08-collections/arrays/global-append-at-length': {
+    cells: ['array-store:recv=global;op=growth-append'],
+    note: 'append idiom on a module-scope array',
+  },
+  '08-collections/arrays/global-unshift': { cells: ['array-store:recv=global;op=growth-other'] },
+  '08-collections/arrays/object-keys-push': {
+    cells: ['array-store:recv=fresh-result;op=growth-push'],
+    note: 'Object.keys result is an owning string[] — growth legal',
+  },
+  '08-collections/arrays/object-keys-append': { cells: ['array-store:recv=fresh-result;op=growth-append'] },
+  '08-collections/arrays/object-keys-unshift': { cells: ['array-store:recv=fresh-result;op=growth-other'] },
   '08-collections/arrays/param-owned-push-named': {
     cells: ['array-store:recv=param;op=growth-push'],
     note: 'callee-owned param grows; exactly one free across exits (#394)',
   },
+  '08-collections/arrays/param-owned-append-named': {
+    cells: ['array-store:recv=param;op=growth-append'],
+    note: 'append idiom on a by-value param — callee-owned copy (#394/#355 rule)',
+  },
+  '08-collections/arrays/param-owned-unshift': { cells: ['array-store:recv=param;op=growth-other'] },
   '08-collections/arrays/move-const-dst-push': {
     cells: ['array-store:recv=const;op=growth-push'],
     note: 'const binds the header, not the storage — push grows it (П2 parity, #430)',
@@ -130,6 +147,14 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     cells: ['array-store:recv=field;op=growth-push'],
     note: 'push on obj.arr field after a literal assignment',
   },
+  '04-ownership/ownership/field-array-append-after-literal': {
+    cells: ['array-store:recv=field;op=growth-append'],
+    note: 'append idiom on obj.arr after a literal assignment',
+  },
+  '04-ownership/ownership/field-array-unshift-after-literal': {
+    cells: ['array-store:recv=field;op=growth-other'],
+    note: 'unshift on obj.arr after a literal assignment',
+  },
   '08-collections/arrays/err-range-push': { cells: ['array-store:recv=range-view;op=growth-push'] },
   '08-collections/arrays/err-range-chain-push': { cells: ['array-store:recv=range-view;op=growth-push'] },
   '08-collections/arrays/err-range-append-idiom': { cells: ['array-store:recv=range-view;op=growth-append'] },
@@ -148,6 +173,11 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     cells: ['array-store:recv=slice-copy;op=growth-push'],
     note: '.slice() is an owned deep copy — push stays legal (#422 regression guard)',
   },
+  '08-collections/arrays/slice-append-owned': {
+    cells: ['array-store:recv=slice-copy;op=growth-append'],
+    note: '.slice() owned deep copy — append idiom grows it (#422 guard family)',
+  },
+  '08-collections/arrays/slice-unshift-owned': { cells: ['array-store:recv=slice-copy;op=growth-other'] },
 
   // -----------------------------------------------------------------------
   // error-exit — 09-errors/matrix (mx-*, #350/#351/#354/#355)

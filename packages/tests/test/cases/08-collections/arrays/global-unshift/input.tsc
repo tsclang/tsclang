@@ -1,0 +1,7 @@
+// [R] #429/D-3: unshift on a module-scope array — front insert shifts and
+// grows the global's store.
+let g: i32[] = [1, 2];
+g.unshift(0);
+console.log(g.length);
+console.log(g[0]);
+console.log(g[2]);

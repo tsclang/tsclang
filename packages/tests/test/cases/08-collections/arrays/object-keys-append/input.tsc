@@ -1,0 +1,10 @@
+// [R] #429/D-3: the a[a.length] = v append idiom on the named binding of an
+// owner-producing call — Object.keys result grows in place.
+class Point { x: i32; y: i32; }
+const p = new Point();
+p.x = 10;
+p.y = 20;
+const keys = Object.keys(p);
+keys[keys.length] = "z";
+console.log(keys.length);
+console.log(keys[2]);

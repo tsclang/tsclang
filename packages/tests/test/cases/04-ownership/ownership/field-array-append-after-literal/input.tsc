@@ -1,0 +1,16 @@
+// [R] #429/D-3: the obj.arr[obj.arr.length] = v append idiom grows the field
+// after a literal assignment — same owning contract as push.
+class Inner {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+}
+class Box {
+    arr: Inner[];
+    constructor() { this.arr = [new Inner("x")]; }
+}
+function main(): void {
+    let o = new Box();
+    o.arr[o.arr.length] = new Inner("y");
+    console.log(o.arr.length);
+    console.log(o.arr[1].tag);
+}

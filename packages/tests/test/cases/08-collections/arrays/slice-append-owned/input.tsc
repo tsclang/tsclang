@@ -1,0 +1,10 @@
+// [R] #429/D-3: the a[a.length] = v append idiom on a .slice() result —
+// owned deep copy (capacity = n), the append grows it (#422 guard family).
+function main(): void {
+    const a: i32[] = [1, 2, 3];
+    const b = a.slice(1);
+    b[b.length] = 9;
+    console.log(b.length);       // 3
+    console.log(b[b.length-1]);  // 9
+    console.log(a.length);       // 3 — source untouched
+}
