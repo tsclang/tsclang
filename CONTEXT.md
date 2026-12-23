@@ -2448,6 +2448,22 @@ coverage-map (`op=write_existing` с подчёркиванием в slice-write
 ловит такое только в ROT-списке stage-B). Аудит **105/98/7**, долг = static-bss
 write (#440) + 6 error-exit (#432-#435).
 
+**#440 закрыт:** домен array-store **долг 0** (аудит **105/99/6** — остались
+только error-exit). @static-массивы эмитятся как настоящий `static Array_T`
+(через `_ensureArrayStruct` — typedef уезжает в typedefs-секцию, она всегда
+выше topLevel в сборке, порядок безопасен), а не анонимный layout-совпадающий
+struct: первый statement checked-макроса `Array_T *_a_ = (arr);` — анонимный
+тип это ДРУГОЙ pointer type, gcc отвергал. Спека 13-build.md при этом всегда
+показывала типизированную форму — фикс приводит реализацию к обещанному.
+Проверка заёма на статике НЕ нужна: capacity реальный (fill-forward
+`length++` в пределах capacity — санкционирован), free не регистрируется
+(BSS не освобождается). Два старых [F]-кейса allocator-static
+(static-array-c-output/bss) перегенерены под новую форму (+`Array_Sprite`
+typedef в expected.c). Готч: перегенерация expected.c через CLI —
+`node packages/cli/dist/index.js build <input> --allocator static --out-dir …`
+(мета-флаги из meta.json дублирует раннер), dist должен быть свежим
+(CLI ходит в dist, зонды — в исходник через tsx).
+
 Аудит окупился дважды прямо при написании: поймал ложный пин в моей же карте
 (push-move = E002-кейс, не рост) и guard — две ошибки структуры (несортированный
 ALL_CELLS, заглушенный N/A-чек). Готч: сьюты `test/spec/**` импортируют движок

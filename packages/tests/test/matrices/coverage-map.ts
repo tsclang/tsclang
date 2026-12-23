@@ -178,6 +178,10 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   '14-stdlib/allocator-static/err-static-array-push': { cells: ['array-store:recv=static-bss;op=growth-push'] },
   '14-stdlib/allocator-static/err-static-array-append': { cells: ['array-store:recv=static-bss;op=growth-append'] },
   '14-stdlib/allocator-static/err-static-array-unshift': { cells: ['array-store:recv=static-bss;op=growth-other'] },
+  '14-stdlib/allocator-static/static-array-write': {
+    cells: ['array-store:recv=static-bss;op=write-existing'],
+    note: '#440: typed static Array_i32 emission — checked write fills forward into the BSS buffer',
+  },
   '10-async/promise-all/err-all-push': { cells: ['array-store:recv=promise-all-slot;op=growth-push'] },
   '10-async/promise-all/err-all-append': { cells: ['array-store:recv=promise-all-slot;op=growth-append'] },
   '10-async/promise-all/err-all-unshift': { cells: ['array-store:recv=promise-all-slot;op=growth-other'] },

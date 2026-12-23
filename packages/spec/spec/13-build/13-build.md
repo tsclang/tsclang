@@ -1595,7 +1595,7 @@ static uint8_t soundBuf_data[2048];
 static Array_u8 soundBuf = { soundBuf_data, 0, 2048 };
 ```
 
-Рост `@static`-массива запрещён (#422): `push` / `unshift` / `splice` с вставкой / `resize` / `reallocate` и идиома `a[a.length] = v` зовут `realloc` на BSS-указателе — это UB, поэтому `error[E426]` на этапе компиляции. Запись по индексу (`buf[i] = v` в пределах `length`), `fill`, `sort`, `reverse` — легальны. Ёмкость выделяется заранее (`new Array<T>(N)`), заполнение — индексами или fill-forward.
+Рост `@static`-массива запрещён (#422): `push` / `unshift` / `splice` с вставкой / `resize` / `reallocate` и идиома `a[a.length] = v` зовут `realloc` на BSS-указателе — это UB, поэтому `error[E426]` на этапе компиляции. Запись по индексу (`buf[i] = v` в пределах `length`), `fill`, `sort`, `reverse` — легальны. Ёмкость выделяется заранее (`new Array<T>(N)`), заполнение — индексами или fill-forward. Индексная запись идёт через `tsc_array_set_checked_<T>(&buf, ...)` — приёмник обязан быть настоящим `Array_T` (типизированная эмиссия `static Array_T`, не анонимный struct — layout совпадает, но pointer type другой; #440), fill-forward растит `length` в пределах `capacity`.
 
 #### Map и Set — статическая хеш-таблица
 

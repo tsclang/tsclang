@@ -146,12 +146,19 @@ export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
             const et = node.init.typeArgs?.[0] ? ctx.resolveType(node.init.typeArgs[0]) : 'int32_t';
             const etId = ctx.cTypeToIdent(et);
             const dataVar = `${node.name}_data`;
+            const arrName = `Array_${etId}`;
+            // #440: emit through the real Array_T typedef, not an anonymous
+            // layout-identical struct — the checked write macro's first
+            // statement is `Array_T *_a_ = (arr);` and an anonymous type is
+            // a different pointer type (invalid C). _ensureArrayStruct
+            // routes the typedef into the typedefs section, which the
+            // assembly always places before this topLevel declaration.
+            ctx._ensureArrayStruct(arrName, et);
             ctx.topLevel.push(`static ${et} ${dataVar}[${capC}];`);
-            ctx.topLevel.push(`static struct { ${et} *data; size_t length; size_t capacity; } ${node.name} = {`);
+            ctx.topLevel.push(`static ${arrName} ${node.name} = {`);
             ctx.topLevel.push(`    .data = ${dataVar}, .length = 0, .capacity = ${capC}`);
             ctx.topLevel.push(`};`);
             ctx.topLevel.push('');
-            const arrName = `Array_${etId}`;
             ctx.define(node.name, { ctype: arrName, varKind: node.varKind, elemType: etId, arrElemCType: et, isArray: true, _isStaticArray: true });
             break;
           }
