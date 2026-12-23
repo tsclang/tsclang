@@ -1,0 +1,12 @@
+// #444: the void pose used to drop the rest region entirely (only
+// "if (!ok) catch" was emitted). With rest stmts the shape is a full
+// if (ok) { rest } else { catch }; owned rest bindings release inside the
+// arm exactly like a plain block.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function mayfail(p: string): void throws AppError {
+    if (p === "bad") { throw new AppError("boom: " + p); }
+}
+function main(): void {
+    try { mayfail("ok"); const t = "x" + "y"; console.log(t); } catch (e: AppError) { console.log("caught-1"); }
+    try { mayfail("bad"); const u = "p" + "q"; console.log(u); } catch (e: AppError) { console.log("caught-2"); }
+}

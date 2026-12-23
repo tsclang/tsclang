@@ -1,0 +1,10 @@
+// #444: two top-level throws calls in one try body — the second call's
+// failure would bypass this try's catch (auto-propagation in throws
+// functions, silent drop elsewhere). Loud E415 until sequential Result
+// chaining lands.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function f1(p: string): void throws AppError { throw new AppError(p); }
+function f2(p: string): void throws AppError { throw new AppError(p); }
+function main(): void {
+    try { f1("a"); f2("b"); } catch (e: AppError) { console.log("caught"); }
+}

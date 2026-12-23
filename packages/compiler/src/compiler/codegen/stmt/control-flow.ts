@@ -2119,34 +2119,49 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
         }
 
         // Check if try body contains a call to a throws function
-        const _findThrowsFuncCall = (stmts: Stmt[]): Stmt | null => {
-          for (const s of stmts) {
-            if (s.kind === 'ExprStmt' && s.expr?.kind === 'Call') {
-              const callee = s.expr.callee;
-              const sym = callee.kind === 'Ident' ? ctx.lookup(callee.name) : null;
-              if (sym?._isThrowsFunc) return s;
-            }
-            // `v = throwsCall()` assignment pose — _emitTryCatchResult moves
-            // the value into the existing slot on the happy path
-            if (s.kind === 'ExprStmt' && s.expr?.kind === 'Assign') {
-              const right = (s.expr as Assign).right;
-              if ((s.expr as Assign).op === '=' && right?.kind === 'Call') {
-                const callee = right.callee;
-                const sym = callee?.kind === 'Ident' ? ctx.lookup(callee.name) : null;
-                if (sym?._isThrowsFunc) return s;
-              }
-            }
-            if (s.kind === 'VarDecl' && s.init?.kind === 'Call') {
-              const callee = s.init.callee;
+        const _isThrowsCallStmt = (s: Stmt): boolean => {
+          if (s.kind === 'ExprStmt' && s.expr?.kind === 'Call') {
+            const callee = s.expr.callee;
+            const sym = callee.kind === 'Ident' ? ctx.lookup(callee.name) : null;
+            if (sym?._isThrowsFunc) return true;
+          }
+          // `v = throwsCall()` assignment pose — _emitTryCatchResult moves
+          // the value into the existing slot on the happy path
+          if (s.kind === 'ExprStmt' && s.expr?.kind === 'Assign') {
+            const right = (s.expr as Assign).right;
+            if ((s.expr as Assign).op === '=' && right?.kind === 'Call') {
+              const callee = right.callee;
               const sym = callee?.kind === 'Ident' ? ctx.lookup(callee.name) : null;
-              if (sym?._isThrowsFunc) return s;
+              if (sym?._isThrowsFunc) return true;
             }
           }
-          return null;
+          if (s.kind === 'VarDecl' && s.init?.kind === 'Call') {
+            const callee = s.init.callee;
+            const sym = callee.kind === 'Ident' ? ctx.lookup(callee.name) : null;
+            if (sym?._isThrowsFunc) return true;
+          }
+          return false;
         };
-        const throwsFuncCallStmt = _findThrowsFuncCall(tryStmts);
+        const throwsCallStmts = tryStmts.filter(_isThrowsCallStmt);
+        const throwsFuncCallStmt = throwsCallStmts[0] ?? null;
 
         if (throwsFuncCallStmt) {
+          // #444: multi-statement try bodies are emitted in full now
+          // (statements around the call used to be silently dropped), but
+          // two forms would still miscompile — guard them loudly:
+          // - a second top-level throws call: its failure would bypass this
+          //   try's catch (auto-propagation in throws functions, silent
+          //   drop elsewhere) until sequential Result chaining lands;
+          // - a top-level throw: the catch binds its payload from a Result
+          //   that is not declared at that point / the throw escapes the
+          //   try's catch in throws functions.
+          if (throwsCallStmts.length > 1) {
+            throw ctx.errorCode('E415', node, { detail: `TypeError: a try body supports a single throws call for now (found ${throwsCallStmts.length}): split the try or nest a try/catch per call` });
+          }
+          const throwStmt = tryStmts.find((s) => s.kind === 'Throw');
+          if (throwStmt) {
+            throw ctx.errorCode('E415', throwStmt, { detail: `TypeError: 'throw' in a try body that also contains a throws call is not supported yet: move it into a nested try/catch` });
+          }
           // New Result-based pattern
           ctx._emitTryCatchResult(node, tryStmts, throwsFuncCallStmt, lines, depth);
         } else {

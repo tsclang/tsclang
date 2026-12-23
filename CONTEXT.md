@@ -2464,6 +2464,33 @@ typedef в expected.c). Готч: перегенерация expected.c чере
 (мета-флаги из meta.json дублирует раннер), dist должен быть свежим
 (CLI ходит в dist, зонды — в исходник через tsx).
 
+**#444 закрыт** (sync-only, вскрыт при characteristic #432): Result-путь
+try/catch (`_emitTryCatchResult`) эмитил только вырожденное try-тело из
+одного throws-вызова: (1) стейтменты ДО вызова молча дропались во всех
+позах/вариантах (вкл. try+finally); (2) void-поза дропала rest после вызова;
+(3) rest жил без cleanup-фрейма → release owned-биндингов rest падал в конец
+объемлющего блока, имя уже вне C-скоупа → invalid C. Async чист (hoisting
+эмитит тело целиком: before в case 0, after после ok-чека). Корпус был слеп:
+все try-тела в кейсах одно-стейтментные. Фикс: before — `ctx.visitStmt` до
+декларации Result (биндинги регистрируются в объемлющий фрейм — как goto-путь
+try: release на выходе объемлющего скоупа, ровно один на каждом пути); rest —
+синтетический Block через `ctx.visitBlock(depth+1)` = полный фрейм-дисциплин
+бесплатно; void-поза с rest — полная `if (ok) { rest } else { catch }`, пустой
+rest сохраняет короткую форму → эмиссия одно-стейтментных кейсов не изменилась,
+re-golding ~100 кейсов не потребовался. Два громких E415 upfront в
+control-flow.ts (`_findThrowsFuncCall` → предикат `_isThrowsCallStmt`): второй
+top-level throws-вызов (в throws-фн `_throwsCtx` даёт auto-пропагацию —
+молчаливый ОБХОД catch, хуже дропа) и top-level `throw` (catch биндит payload
+из Result, которого в этой точке нет) — оба до sequential Result chaining.
+Готчи: `_syncTryInfo` ставится только в pool-goto варианте — Result-путь его
+не ставит (throw-in-try-body раньше молча сбегал/давал вводящий E415);
+bare `try {}` — невалидный TS, парсер пропускает (не чинилось); regen.ts не
+берёт кейсы без expected.c — новый голд бутстрапится compileTsc + metaToOpts.
+Кейсы: mx-sync-try-body-{sequence,rest-owned,void-rest-owned} ([R],
+gcc-green: порядок before/after/caught, release rest-биндинга ВНУТРИ ok-арма),
+mx-sync-try-{two-calls,throw-stmt} ([E] E415); rest-owned пинует только
+rest-регион — его s-биндинг (value-слот pose) получит релиз в коммите #432.
+
 Аудит окупился дважды прямо при написании: поймал ложный пин в моей же карте
 (push-move = E002-кейс, не рост) и guard — две ошибки структуры (несортированный
 ALL_CELLS, заглушенный N/A-чек). Готч: сьюты `test/spec/**` импортируют движок

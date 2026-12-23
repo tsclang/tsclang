@@ -1,0 +1,9 @@
+// #444: top-level throw in a try body that also has a caught throws call —
+// the catch binds its payload from a Result that does not exist yet at that
+// point (before-region) or escapes the try entirely (rest-region in throws
+// functions). Loud E415 instead of a misleading diagnostic / silent bypass.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(p: string): void throws AppError { throw new AppError(p); }
+function main(): void {
+    try { fail("a"); throw new AppError("direct"); } catch (e: AppError) { console.log("caught"); }
+}

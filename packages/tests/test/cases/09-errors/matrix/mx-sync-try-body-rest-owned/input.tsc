@@ -1,0 +1,11 @@
+// #444: an owned binding in the rest region used to register its release
+// into the enclosing block frame — the release line landed outside the
+// arm's C scope ('t' undeclared, invalid C). The rest region is a proper
+// block now: t releases inside the if(ok) arm, LIFO after the rest stmts.
+// (The pose binding `s` is the #432 value-arm cell — its release lands with
+// that fix; this case pins only the rest region.)
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function make(p: string): string throws AppError { return "built: " + p; }
+function main(): void {
+    try { const s = make("a"); const t = "x" + "y"; console.log(s + t); } catch (e: AppError) { console.log("caught"); }
+}

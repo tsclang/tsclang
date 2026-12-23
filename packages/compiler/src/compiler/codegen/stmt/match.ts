@@ -1,6 +1,6 @@
 import type { CodeGenContext } from '../../codegen.js';
 import type { ClassMeta } from '../../codegen.js';
-import type { Assign, Expression, MatchCase, MatchPattern, VarDecl, Stmt, CatchClause, Match, TryCatch, TypeAnn } from '@tsclang/ast';
+import type { Assign, Expression, MatchCase, MatchPattern, VarDecl, Stmt, CatchClause, Match, TryCatch, TypeAnn, Block } from '@tsclang/ast';
 import type { SymbolInfo } from '@tsclang/ast';
 import { escapeCString } from '../expr/literals.js';
 import { ensureResultFree } from '../types/result.js';
@@ -203,6 +203,14 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
     const resultType = calleeSym?._resultType ?? 'int';
     const isResultVoid = calleeSym?._resultIsVoid ?? true;
 
+    // #444: statements before the throws call run unconditionally — emit
+    // them before the Result declaration (they used to be silently dropped,
+    // so any multi-statement try body miscompiled). Their owned bindings
+    // register into the enclosing block frame: like the goto-based try path,
+    // they release at the enclosing scope exit.
+    const callIdx = tryStmts.indexOf(callStmt);
+    for (const s of tryStmts.slice(0, callIdx)) ctx.visitStmt(s, lines, depth);
+
     // Emit: ResultType _res_N = call();
     const resName = `_res_${ctx.tempCount++}`;
     const callC = ctx.exprToC(callExpr!, lines, depth);
@@ -240,7 +248,6 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
       if (!tc0) {
         throw ctx.errorCode('E415', node, { detail: `TypeError: try without catch propagates its error: '${ctx.currentFuncName ?? '<function>'}' must declare 'throws'` });
       }
-      const callIdx = tryStmts.indexOf(callStmt);
       const restStmts = tryStmts.slice(callIdx + 1);
       if (restStmts.length > 0 || assignExpr) {
         p(`if (${resName}.ok) {`);
@@ -273,7 +280,10 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
         // makes it dead
         const _arcLive0 = !assignExpr && _arcValueSlotInner(ctx, calleeSym?._resultValueType);
         if (_arcLive0) ctx._arcLocalStack.push(varName!);
-        for (const s of restStmts) ctx.visitStmt(s, lines, depth + 1);
+        // #444: the rest region is a proper block — its owned bindings
+        // release at the arm's scope end (full visitBlock frame discipline),
+        // not at the enclosing block end where they would be out of C scope.
+        if (restStmts.length > 0) ctx.visitBlock({ kind: 'Block', body: restStmts } as Block, lines, depth + 1);
         if (_arcLive0) {
           // #372: block-end release — only when the block can still fall
           // through (a trailing unconditional exit already flushed the arc).
@@ -322,13 +332,25 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
     });
 
     if (isVoidCall || isResultVoid) {
-      // Simple: if (!ok) { catch }
-      p(`if (!${resName}.ok) {`);
-      ctx._emitCatchBodies(catches, resName, calleeSym, lines, depth + 1);
-      p('}');
+      // Void pose: rest stmts after the call run on the happy path only —
+      // full if/else form (#444: they used to be silently dropped, leaving
+      // "if (!ok) catch" as the whole emission)
+      const restStmts = tryStmts.slice(callIdx + 1);
+      if (restStmts.length === 0) {
+        // Simple: if (!ok) { catch }
+        p(`if (!${resName}.ok) {`);
+        ctx._emitCatchBodies(catches, resName, calleeSym, lines, depth + 1);
+        p('}');
+      } else {
+        p(`if (${resName}.ok) {`);
+        // #444: proper block — owned rest bindings release inside the arm
+        ctx.visitBlock({ kind: 'Block', body: restStmts } as Block, lines, depth + 1);
+        p(`} else {`);
+        ctx._emitCatchBodies(catches, resName, calleeSym, lines, depth + 1);
+        p('}');
+      }
     } else {
       // Non-void: value is used; check if there are subsequent statements
-      const callIdx = tryStmts.indexOf(callStmt);
       const restStmts = tryStmts.slice(callIdx + 1);
       if (restStmts.length === 0 && !assignExpr) {
         // No rest stmts: if (!ok) { catch }
@@ -368,7 +390,9 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
         // #372: same live-tracking as the no-catch pose above — early exits
         // inside the happy block must release before leaving
         if (arcInner) ctx._arcLocalStack.push(varName!);
-        for (const s of restStmts) ctx.visitStmt(s, lines, depth + 1);
+        // #444: the rest region is a proper block (arm-scoped releases —
+        // same rationale as the no-catch pose above)
+        if (restStmts.length > 0) ctx.visitBlock({ kind: 'Block', body: restStmts } as Block, lines, depth + 1);
         if (arcInner) {
           // #372: block-end release — only when the block can still fall
           // through (a trailing unconditional exit already flushed the arc).

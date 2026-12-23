@@ -1,0 +1,12 @@
+// #444: statements around a caught throws call in the try body used to be
+// silently dropped (only the call itself was emitted). The full body runs:
+// before unconditionally, rest on the happy path only, catch on the error
+// path.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function mayfail(p: string): void throws AppError {
+    if (p === "bad") { throw new AppError("boom: " + p); }
+}
+function main(): void {
+    try { console.log("before-1"); mayfail("ok"); console.log("after-1"); } catch (e: AppError) { console.log("caught-1"); }
+    try { console.log("before-2"); mayfail("bad"); console.log("after-2"); } catch (e: AppError) { console.log("caught-2"); }
+}
