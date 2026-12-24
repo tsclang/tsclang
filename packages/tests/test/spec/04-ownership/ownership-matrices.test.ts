@@ -100,3 +100,18 @@ describe('ownership coverage map: honesty', () => {
     expect(new Set(keys).size).toBe(keys.length); // trivially true for a Record; guards future list forms
   });
 });
+
+// Stage C gate (#429): every defined cell is covered. The axis-value rule
+// (04-invariants.md) requires the covering case in the same commit that adds
+// a cell to ownership.ts — this makes the rule mechanical, mirroring
+// matrix-audit.ts's exit-1-on-debt in the engine suite.
+describe('ownership coverage: stage C gate', () => {
+  test('every defined cell is covered by a mapped case', () => {
+    const covered = new Set<string>();
+    for (const entry of Object.values(COVERAGE_MAP)) {
+      for (const cell of entry.cells) covered.add(cell);
+    }
+    const debt = ALL_CELLS.filter((c) => !covered.has(c));
+    expect(debt.join('\n')).toBe('');
+  });
+});

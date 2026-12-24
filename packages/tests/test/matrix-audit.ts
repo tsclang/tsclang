@@ -1,20 +1,23 @@
-// Ownership matrix audit (#429 stage B).
+// Ownership matrix audit (#429 stage B; hard-fail gate = stage C).
 //
 // Usage: pnpm exec tsx test/matrix-audit.ts [domain filters...]
 //   e.g. pnpm exec tsx test/matrix-audit.ts array-store death
 //
-// Report mode (stage B): prints the debt list — defined cells not covered by
-// any mapped case — plus rot checks. Exit code 0 either way; stage C (runner
-// hard-fail per domain) will gate on this data.
+// Stage C gate: a defined cell not covered by any mapped case (debt) is a
+// FAILURE — the domain reached 105/105 coverage, and the axis-value rule
+// (04-invariants.md) already requires the covering case in the same commit
+// that defines the cell. The planned per-domain rollout dissolved: every
+// domain hit zero debt, so the gate is global. Debt still prints as the
+// priced list; it just also exits 1.
 //
-// Rot checks (these are LOUD even in report mode):
+// Rot checks:
 //   - a mapped case dir is missing on disk (renamed/deleted case)
 //   - a mapped cell is not a defined cell (typo / removed axis value)
 //   - a case kind contradicts the cell contract ([E] cell needs an
 //     expected.error case; ok-cell needs expected.c) — kind inference mirrors
 //     runner.ts classifyTest.
 //
-// A debt row is not a failure: it is the priced backlog for stage D.
+// A debt row is a failure (stage C): stage D paid the last of it.
 
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -102,6 +105,7 @@ if (debt.length === 0) {
 const text = lines.join('\n');
 console.log(text);
 
-// Rot is a hard error even in report mode: the map must never lie.
-// Debt is the report's whole point — exit 0 so CI/CLI keep running.
-process.exit(rot.length > 0 ? 1 : 0);
+// Rot is a hard error: the map must never lie. Debt is a hard error too
+// (stage C): a defined-but-uncovered cell means the axis-value rule was
+// broken — the defining commit owes the covering case.
+process.exit(rot.length > 0 || debt.length > 0 ? 1 : 0);
