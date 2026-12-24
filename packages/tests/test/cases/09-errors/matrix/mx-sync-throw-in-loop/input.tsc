@@ -1,0 +1,21 @@
+// SYNC throw-site: the throw fires from inside a loop nested in the try
+// body. Invariant: it still lands in the nearest catch; the error payload
+// is owned exactly once (arm-end free); loop rounds leak nothing (#447 E1).
+// Direct throw statement: the throws-call variant of this pose is red —
+// false E415 braced / silent swallow braceless (#450).
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function main(): void {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    let rounds: i32 = 0;
+    try {
+        for (let i: i32 = 0; i < 3; i++) {
+            console.log("round");
+            rounds++;
+            if (i === 1) throw new AppError("boom");
+        }
+        console.log("unreachable");
+    } catch (e: AppError) {
+        console.log(e.message);
+    }
+    native "(void)printf(\"rounds=%u after=%u\n\", (unsigned)rounds, (unsigned)tsc_debug_live_strings());";
+}

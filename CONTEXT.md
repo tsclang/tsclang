@@ -2619,3 +2619,38 @@ engine-сюите («stage C gate», guard 17/17). Красный прогон �
 Смена процесса (04-invariants.md): красный кейс живёт в issue, клетка НЕ
 определяется до фикса — определённая клетка без кейса роняет гейт; клетка+кейс
 приходят вместе коммитом фикса (так реально ложились #432–#435).
+
+## 82. Stage E / #447 E1 — домен throw-site: 4 клетки + три бага на зондах (2026-12-24)
+
+Зонт #447 (оси stage E: throw-site, move, borrow, Arc/Weak, clone; стратегия
+D-1 — честный маппинг готового корпуса, потом дописка дыр). E1 throw-site:
+`throw-site:ctx={sync,async};site=...` — инвариант «бросок из любой позиции
+try-тела доезжает до ближайшего catch, payload у ровно одного слота,
+live-слоты смываются ровно один раз». Продукт асимметричен НЕ по ошибке:
+**blocked-клетки не определяются до фикса** (правило stage C) — axes несут
+комментарий-реестр blocked-поз с номерами ишью.
+
+Зелёные клетки (4): sync top (`try-catch/sync-throw-catch-basic`), sync in-if
+(`sync-throw-in-if`), sync in-loop (новый `mx-sync-throw-in-loop`, [R],
+before=0/round/round/boom/rounds=2 after=0), async top (расширена запись
+mx-async-multi-throw-loop вторым cell). Аудит 109/109/0, guard 18/18 (+1
+продукт-тест throw-site), 09-errors 174.
+
+**Матрица сразу отбилась: три бага, все найдены зондами до коммита.**
+#448: catchless-try (finally-only) внутри объемлющего try/catch → ложный E415
+«must declare throws» (match.ts:249 / async-stmt.ts:1577 — чекер не видит
+объемлющий try). #449: await внутри if/loop в try-регионе деградирует в
+«returns a promise, not a value» вместо предписанного спекой (10-async.md:922)
+явного slicing-отказа — вне try-региона сообщение корректное. #450 (худший):
+throws-call внутри control flow в try-теле — braced → ложный E415
+(«use try/catch» при наличии try/catch; control-flow.ts:~399 `!ctx._throwsCtx`
+не установлен в control-flow потомках try-тела), **braceless → молчаливое
+проглатывание** (компилируется, catch не срабатывает, программа едет дальше —
+p5-зонд: печатается unreachable, EXIT=0). Контроль: прямой `throw new` в тех
+же позициях зелёный — баг на маршруте throws-call. Зонды в
+`.tsclang-tmp/probe447/` (t2/p1..p6 — изоляция; красные input'ы blocked-клеток
+там же, в корпус не кладутся).
+
+Готча переноса строк: heredoc с `\n` даёт в файле двойной бэкслеш; лечится
+одиночным `\n` в quoted-heredoc (дом-стиль), верифицировать `od -c` — sed-фикс
+`s/\\n/\n/` превратил `\n` в реальный перевод строки и разорвал native-строку.

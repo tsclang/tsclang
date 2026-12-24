@@ -246,6 +246,18 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   '09-errors/matrix/mx-sync-rethrow-wrap-call': { cells: ['error-exit:ctx=sync;exit=rethrow-wrap'] },
   '09-errors/matrix/mx-sync-finally-with-catch': { cells: ['error-exit:ctx=sync;exit=finally-with-catch'] },
   '09-errors/matrix/mx-sync-finally-no-catch': { cells: ['error-exit:ctx=sync;exit=finally-no-catch'] },
+  '09-errors/try-catch/sync-throw-catch-basic': {
+    cells: ['throw-site:ctx=sync;site=top'],
+    note: 'direct `throw new` at the top of the try body: lands in the catch, dead code after (#447 E1)',
+  },
+  '09-errors/try-catch/sync-throw-in-if': {
+    cells: ['throw-site:ctx=sync;site=in-if'],
+    note: 'direct throw inside an if in the try body; the throws-call variant of this pose is red (#450)',
+  },
+  '09-errors/matrix/mx-sync-throw-in-loop': {
+    cells: ['throw-site:ctx=sync;site=in-loop'],
+    note: 'throw from mid-loop inside the try body: 2 rounds then catch, payload owned once (direct throw; the call variant is red, #450)',
+  },
   '09-errors/matrix/mx-sync-multi-throw-loop': {
     cells: ['error-exit:ctx=sync;exit=union-catch'],
     note: 'union-catch binds the shared base; e is a borrow, Result_free owns',
@@ -284,8 +296,8 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     note: 'finally-local hoisted into a state field inside a loop — drop-on-overwrite covers every round but the last (#433)',
   },
   '09-errors/matrix/mx-async-multi-throw-loop': {
-    cells: ['error-exit:ctx=async;exit=union-catch'],
-    note: 'union-catch arm: OR-of-tags guard + TscError base borrow, Result_free owns per round (#434)',
+    cells: ['error-exit:ctx=async;exit=union-catch', 'throw-site:ctx=async;site=top'],
+    note: 'union-catch arm: OR-of-tags guard + TscError base borrow, Result_free owns per round (#434); try body = single top-site awaited throw (#447 E1)',
   },
 
   // -----------------------------------------------------------------------

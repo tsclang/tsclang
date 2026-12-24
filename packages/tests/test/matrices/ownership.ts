@@ -101,6 +101,32 @@ export const ERROR_EXITS = [
 ] as const;
 
 // ---------------------------------------------------------------------------
+// Domain: throw-site — WHERE in the try body the throw happens (#447 E1).
+// Spec: 09-errors/09-cleanup.md (sync), 10-async/10-async-ownership.md
+// (async). Corpus suite: 09-errors/matrix mx-* + 09-errors/try-catch.
+// Core invariant: a throw from any site lands in the nearest matching catch
+// with the payload owned exactly once; live slots at the throw point are
+// flushed exactly once (before/after live-strings = 0).
+// The product is deliberately asymmetric — blocked sites define their cell
+// only when the covering case can land (stage C rule, 04-invariants.md):
+//   nested-try (sync+async): catchless inner try false-E415s inside an
+//     enclosing try/catch (#448);
+//   async in-if / in-loop: state-machine slicing not implemented — await
+//     degrades inside control flow in the try region (#449, #450);
+//   sync in-loop throws-CALL variant: false E415 braced / silent swallow
+//     braceless (#450) — the cell ships on the direct-throw pose only.
+
+export const THROW_SITES_SYNC = [
+  'top',    // throw (or awaited throwing call) directly in the try body
+  'in-if',  // throw nested in an if inside the try body
+  'in-loop', // throw inside a loop inside the try body
+] as const;
+
+export const THROW_SITES_ASYNC = [
+  'top', // awaited throwing call directly in the try body
+] as const;
+
+// ---------------------------------------------------------------------------
 // Domain: spawn-join — worker error routes (flat scenarios, not a product).
 // Spec: 10-async/10-async-ownership.md (#355 p.13). The join must surface
 // the worker's error; env freed on every route; payload moves exactly once.
@@ -153,7 +179,12 @@ export const SPAWN_CELLS: string[] = SPAWN_ROUTES.map((r) => `spawn-join:route=$
 export const CASCADE_CELLS: string[] = CASCADE_WHAT.map((w) => `cascade:what=${w}`);
 export const ERROR_PLATFORM_CELLS: string[] = ERROR_PLATFORMS.map((p) => `error-path:platform=${p}`);
 
-export const OWNERSHIP_DOMAINS = ['death', 'array-store', 'error-exit', 'spawn-join', 'cascade', 'error-path'] as const;
+export const THROW_SITE_CELLS: string[] = [
+  ...THROW_SITES_SYNC.map((s) => `throw-site:ctx=sync;site=${s}`),
+  ...THROW_SITES_ASYNC.map((s) => `throw-site:ctx=async;site=${s}`),
+];
+
+export const OWNERSHIP_DOMAINS = ['death', 'array-store', 'error-exit', 'spawn-join', 'cascade', 'error-path', 'throw-site'] as const;
 
 // Sorted lexicographically (guarded by the spec suite): stable order for
 // debt reports and cheap human diffing.
@@ -164,6 +195,7 @@ export const ALL_CELLS: string[] = [
   ...SPAWN_CELLS,
   ...CASCADE_CELLS,
   ...ERROR_PLATFORM_CELLS,
+  ...THROW_SITE_CELLS,
 ].sort();
 
 export function domainOf(cell: string): string {
@@ -187,6 +219,6 @@ export function expectedKindOf(cell: string): 'ok' | 'error' {
     }
     return 'ok';
   }
-  // spawn-join / error-exit / cascade / error-path
+  // spawn-join / error-exit / cascade / error-path / throw-site
   return cell.includes('e415') ? 'error' : 'ok';
 }

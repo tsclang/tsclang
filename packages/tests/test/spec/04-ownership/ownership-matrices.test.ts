@@ -10,6 +10,7 @@ import {
   ARRAY_RECEIVERS,
   DEATH_CELLS,
   ERROR_EXIT_CELLS,
+  THROW_SITE_CELLS,
   OWNERSHIP_DOMAINS,
   expectedKindOf,
 } from '../../matrices/ownership.ts';
@@ -52,6 +53,13 @@ describe('ownership matrices: structure', () => {
 
   test('error-exit product = contexts x exits', () => {
     expect(ERROR_EXIT_CELLS.length).toBe(2 * 14);
+  });
+
+  // #447 E1: the throw-site product is asymmetric by design — blocked sites
+  // (nested-try #448, async in-if/in-loop #449/#450) define their cell only
+  // when the covering case can land (stage C rule).
+  test('throw-site product = sync sites + async sites', () => {
+    expect(THROW_SITE_CELLS.length).toBe(3 + 1);
   });
 
   test('expectedKindOf classifies every cell', () => {
