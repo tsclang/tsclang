@@ -34,6 +34,7 @@ void _tsc_main(void) {
         tsc_out_ch('\n');
         tsc_string_release(_tmp_1);
         tsc_string_release(t);
+        tsc_string_release(s);
     } else {
         (void)_res_0.error;
         tsc_out_str("caught\n");

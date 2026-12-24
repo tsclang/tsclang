@@ -1,0 +1,11 @@
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function make(tag: string): string throws AppError {
+    return "built: " + tag;
+}
+async function main(): void {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    for (let i: i32 = 0; i < 3; i++) {
+        try { await make("a.txt"); } catch (e: AppError) { console.log(e.message); }
+    }
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

@@ -235,6 +235,10 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     cells: ['error-exit:ctx=sync;exit=return-value'],
     note: 'same VALUE exit in goto-fn form (#431 remap)',
   },
+  '09-errors/matrix/mx-sync-catch-return-error': {
+    cells: ['error-exit:ctx=sync;exit=return-error'],
+    note: 'return e where the error class doubles as the return type — the value arm lands in the caller pose binding, which now owns and releases it (#432)',
+  },
   '09-errors/matrix/mx-sync-throw-new-from-catch': { cells: ['error-exit:ctx=sync;exit=throw-new'] },
   '09-errors/matrix/mx-sync-rethrow-ident': { cells: ['error-exit:ctx=sync;exit=rethrow-ident'] },
   '09-errors/matrix/mx-sync-rethrow-alias': { cells: ['error-exit:ctx=sync;exit=rethrow-alias'] },
@@ -261,6 +265,14 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   '09-errors/matrix/mx-async-return-from-catch': {
     cells: ['error-exit:ctx=async;exit=return-value'],
     note: 'return a value from the arm: flush live slots, await-lift temps',
+  },
+  '09-errors/matrix/mx-async-catch-return-error': {
+    cells: ['error-exit:ctx=async;exit=return-error'],
+    note: 'return e as VALUE through the state machine: hoisted slot classified by its free fn + release-on-overwrite at extraction (#432)',
+  },
+  '09-errors/matrix/mx-async-value-slot-dropped': {
+    cells: ['error-exit:ctx=async;exit=value-slot'],
+    note: 'bare await in try drops the value arm — happy-path release after the divert (#432)',
   },
   '09-errors/matrix/mx-async-finally-no-catch': { cells: ['error-exit:ctx=async;exit=finally-no-catch'] },
 

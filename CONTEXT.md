@@ -2489,7 +2489,40 @@ bare `try {}` — невалидный TS, парсер пропускает (н
 Кейсы: mx-sync-try-body-{sequence,rest-owned,void-rest-owned} ([R],
 gcc-green: порядок before/after/caught, release rest-биндинга ВНУТРИ ok-арма),
 mx-sync-try-{two-calls,throw-stmt} ([E] E415); rest-owned пинует только
-rest-регион — его s-биндинг (value-слот pose) получит релиз в коммите #432.
+rest-регион — его s-биндинг (value-слот pose) получил релиз в коммите #432.
+
+**#432 закрыт** (value-плечо Result не имело владельца; 3 красных репро, все
+after=3 → 0): корень — `Result_T_E_free` освобождает только error-плечо, у
+value-плеча единственный владелец = назначение извлечения, но (a) sync
+VarDecl-поза `const s = try { f() } catch {...}` не регистрировала release
+биндинга; (b) async hoisted-слоты классифицировались по `_getStringFields` —
+throws-класс владеет только `_base.message`, список пуст → слот не доходил до
+`_cleanup`; (c) promoted-extraction `self->x = _result.value` перезаписывал
+владельца без release-old; (d) голый `await f()` в try после divert-строки
+дропал value-плечо. Характерная семантика кейса: `return e` из catch в фн, чей
+return-тип — сам класс ошибки → `.ok=true, .value=e` (happy-path!), value доезжает
+до биндинга позы ВЫЗЫВАЮЩЕГО. Фикс 4 точки: (A) match.ts обе позы — arm-клинап-фрейм
+`{list:[rel], set, scopeIdx}` под rest-блоком (rest-биндинги умирают первыми,
+биндинг позы последним — обратный C-порядку деклараций; ранние выходы смывают
+через `_emitFuncCleanup` — flush после выхода пуст, ровно один release на пути;
+гварды `_stmtTerminates` как у Arc) + owned-биндинг позы теряет C-`const`
+(release мутирует слот — то же правило, что у обычного VarDecl); (B)
+async-emit.ts + generator.ts — классификация по `_ensureClassFree` +
+`_classFreeFn`, не по String-полям; (C) async-stmt.ts extraction —
+`_selfSlotReleaseOld` по классификации слота перед присваиванием (zero-filled
+раунд — no-op, все release-функции нуль-безопасны); (D) async-stmt.ts statement-
+await — `if (ok) { rel }` после divert (зеркало sync-discard). Готчи: async-слот
+живёт до `_cleanup` фн — счётчик живых строк ДО завершения видит законного
+владельца (after=1 ≠ утечка): острый голд «ноль утечек» — через await-обёртку
+churn (её `_cleanup` отрабатывает до возобновления вызывающего) — mx-async-
+catch-return-error так и построен; catch-параметр в async — C-локаль poll-кейса,
+НЕ hoisted-слот (UAF-опасение по фикс B в relay не подтвердилось); regen: 2 голда
+усилились (mx-sync-try-body-rest-owned + throw-plain-error-union — новая строка
+`tsc_string_release(s)` в arm-end). Кейсы: mx-{sync,async}-catch-return-error,
+mx-async-value-slot-dropped ([R], gcc-green after=0×3); coverage-map +3 клетки.
+Follow-up (новое ишью): Promise.all group-extraction кладёт значения в C-локали
+кейса без релиза + непродвинутая локальная extraction-ветка — тот же корень,
+отдельный дизайн (локали через resumption-границы, пересекается с #435).
 
 Аудит окупился дважды прямо при написании: поймал ложный пин в моей же карте
 (push-move = E002-кейс, не рост) и guard — две ошибки структуры (несортированный

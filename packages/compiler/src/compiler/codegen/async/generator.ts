@@ -86,12 +86,13 @@ export function emitGeneratorFunc(ctx: CodeGenContext, node: FuncDecl) {
       } else {
         const cls = ctx.classes.get(f.ctype);
         if (cls) {
-          const sFields2 = ctx._getStringFields(f.ctype);
-          if (sFields2.length > 0) {
-            ctx._ensureClassFree(f.ctype);
-            const freeFn = ctx.classes.get(f.ctype)?._classFreeFn;
-            if (freeFn) classFreeFields.push({ name: f.name, freeFn });
-          }
+          // #432: classify by the emitted free function, not by own String
+          // fields — a throws class owns only its _base.message, so
+          // _getStringFields comes back empty and its hoisted slot never
+          // reached _cleanup
+          ctx._ensureClassFree(f.ctype);
+          const freeFn = ctx.classes.get(f.ctype)?._classFreeFn;
+          if (freeFn) classFreeFields.push({ name: f.name, freeFn });
         }
       }
     }

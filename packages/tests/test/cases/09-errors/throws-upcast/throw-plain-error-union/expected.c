@@ -46,6 +46,7 @@ void _tsc_main(void) {
         String s = _res_1.value;
         tsc_out_string(s);
         tsc_out_ch('\n');
+        tsc_string_release(s);
     } else {
         TscError e = _res_1.error._1;
         tsc_out_string(e.message);
@@ -57,6 +58,7 @@ void _tsc_main(void) {
         String s = _res_2.value;
         tsc_out_string(s);
         tsc_out_ch('\n');
+        tsc_string_release(s);
     } else {
         TscError e = _res_2.error._1;
         tsc_out_string(e.message);

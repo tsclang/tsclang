@@ -160,6 +160,21 @@ function _recordDivertSite(ctx: CodeGenContext, lines: string[], I: string, idx:
   ctx._asyncDivertSites.push({ k: ctx._asyncTryCatchK, lineIdx: lines.length - 1, idx, name, indent: I, stmt });
 }
 
+// #432: release-on-overwrite expression for a promoted self-> slot, by its
+// _cleanup classification (String / class-with-free / array); null when the
+// slot owns nothing. Safe on the zero-filled first round: every release
+// function is a no-op on a zeroed slot.
+function _selfSlotReleaseOld(ctx: CodeGenContext, name: string): string | null {
+  const self = ctx._selfCtx;
+  if (!self) return null;
+  if (self.stringFields.includes(name)) return `tsc_string_release(self->${name});`;
+  const cf = self.classFreeFields.find((f) => f.name === name);
+  if (cf) return `${cf.freeFn}(&self->${name});`;
+  const af = self.arrayFields?.find((f) => f.name === name);
+  if (af) return `tsc_array_free_${af.elemIdent}(&self->${name});`;
+  return null;
+}
+
 // Emit a `throw` statement in async context (#355). Three routes:
 //  1. Inside a try: divert to the try's error label through a marker line —
 //     the destination slot (bind await or synthesized local Result) is only
@@ -682,6 +697,11 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           _recordDivertSite(ctx, lines, I, awaitIdx, ai.kind === 'async' ? (ai.name ?? null) : null, s);
         }
         if (ctx._selfCtx!.promoted.has(s.name) && ai.resultCType) {
+          // #432: release-on-overwrite — a promoted slot is an owner, and the
+          // extraction overwrites whatever it held (a loop repopulates it
+          // every round). No-op on the zero-filled first round.
+          const relOld = _selfSlotReleaseOld(ctx, s.name);
+          if (relOld) lines.push(`${I}${relOld}`);
           lines.push(`${I}self->${s.name} = self->_await_${awaitIdx}._result.value;`);
         } else if (ai.resultCType) {
           lines.push(`${I}${ai.resultCType} ${s.name} = self->_await_${awaitIdx}._result.value;`);
@@ -1109,6 +1129,13 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         } else if (ctx._asyncTryCatchDivert) {
           lines.push(`${I}if (!self->_await_${awaitIdx}._result.ok) ${ctx._asyncTryCatchDivert};`);
           _recordDivertSite(ctx, lines, I, awaitIdx, ai.kind === 'async' ? (ai.name ?? null) : null, s);
+        }
+        // #432: statement-position await drops the value arm — nobody moved
+        // it, so the happy path releases it (the error path already left via
+        // autoprop or divert). Mirrors the sync discard release.
+        if (ai.resultCType) {
+          const drel = droppedValueRelease(ctx, ai.resultCType, `self->_await_${awaitIdx}._result.value`);
+          if (drel) lines.push(`${I}if (self->_await_${awaitIdx}._result.ok) { ${drel} }`);
         }
       }
       return;

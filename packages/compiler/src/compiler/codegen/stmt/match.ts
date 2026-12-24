@@ -251,29 +251,41 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
       const restStmts = tryStmts.slice(callIdx + 1);
       if (restStmts.length > 0 || assignExpr) {
         p(`if (${resName}.ok) {`);
+        // #432: the pose binding owns the moved value arm — Result_free only
+        // frees the error arm by design, so the binding must register a
+        // scope-exit release like any owned local (arm frame below). Computed
+        // up front because an owned binding also drops the C const qualifier:
+        // its release mutates the slot (same rule as a plain VarDecl).
+        const valType0 = calleeSym?._resultValueType ?? 'int32_t';
+        const poseRel0 = (!assignExpr && !_arcValueSlotInner(ctx, valType0))
+          ? (droppedValueRelease(ctx, valType0, varName!)?.replace(/;$/, '') ?? null)
+          : null;
         if (assignExpr) {
           if (ctx.inferType(assignExpr.left) === 'String') {
             lines.push(`${II}tsc_string_release(${varName});`);
           }
           lines.push(`${II}${varName} = ${resName}.value;`);
-        } else {
-          const valType = calleeSym?._resultValueType ?? 'int32_t';
+        } else if (_arcValueSlotInner(ctx, valType0)) {
           // Arc value slot (#370): mutable pointer + -> routing + release at
           // block end — same as the main extraction path below
-          if (_arcValueSlotInner(ctx, valType)) {
-            lines.push(`${II}${valType} ${varName} = ${resName}.value;`);
-          } else {
-            const qualifier = (varKind === 'const' && valType !== 'String') ? 'const ' : '';
-            lines.push(`${II}${qualifier}${valType} ${varName} = ${resName}.value;`);
-          }
+          lines.push(`${II}${valType0} ${varName} = ${resName}.value;`);
+        } else {
+          const qualifier = (varKind === 'const' && !poseRel0) ? 'const ' : '';
+          lines.push(`${II}${qualifier}${valType0} ${varName} = ${resName}.value;`);
         }
         ctx.pushScope();
         if (!assignExpr) {
-          const valType = calleeSym?._resultValueType ?? 'int32_t';
-          const arcInner0 = _arcValueSlotInner(ctx, valType);
-          if (arcInner0) ctx.define(varName!, { ctype: valType, varKind, isPointer: true, isArc: true, derefType: arcInner0 });
-          else ctx.define(varName!, { ctype: valType, varKind });
+          const arcInner0 = _arcValueSlotInner(ctx, valType0);
+          if (arcInner0) ctx.define(varName!, { ctype: valType0, varKind, isPointer: true, isArc: true, derefType: arcInner0 });
+          else ctx.define(varName!, { ctype: valType0, varKind });
         }
+        // #432: arm cleanup frame for the pose binding — it sits under the
+        // rest block's own frame (visitBlock below pushes on top), so rest
+        // bindings release first and the pose binding last (reverse C
+        // declaration order), and early exits flush it via _emitFuncCleanup
+        // exactly like a local's registered cleanup. Arc slots keep their
+        // own _arcLocalStack path.
+        if (poseRel0) ctx._blockCleanupStack.push({ list: [poseRel0], set: new Set(), scopeIdx: ctx.scopes.length - 1 });
         // #372: track the binding as live while the rest statements are
         // emitted — early exits (return/throw/break/continue) flush it via
         // _emitArcLocalReleases; popped once the block-end release below
@@ -294,6 +306,16 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
             lines.push(`${II}${_arcSlotReleaseC(ctx, varName!)};`);
           }
           ctx._arcLocalStack.pop();
+        }
+        if (poseRel0) {
+          // #432: arm-end flush — an early exit that ran _emitFuncCleanup
+          // cleared the frame's list (its entries were already emitted
+          // before the exit, so no double release); a trailing terminator
+          // made this position unreachable (same guard as the Arc release)
+          const armEnd0 = ctx._blockCleanupStack.pop()!;
+          if (restStmts.length === 0 || !_stmtTerminates(restStmts[restStmts.length - 1])) {
+            for (let i = armEnd0.list.length - 1; i >= 0; i--) lines.push(`${II}${armEnd0.list[i]};`);
+          }
         }
         ctx.popScope();
         p('}');
@@ -368,6 +390,14 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
         // reference — bind it mutable (no const; release mutates the count),
         // route members through ->, and release before the block closes
         const arcInner = assignExpr ? null : _arcValueSlotInner(ctx, valType);
+        // #432: the pose binding owns the moved value arm — Result_free only
+        // frees the error arm by design, so the binding registers a
+        // scope-exit release like any owned local (arm frame below); an
+        // owned binding also drops the C const qualifier (its release
+        // mutates the slot, same rule as a plain VarDecl)
+        const poseRel = (!assignExpr && !arcInner)
+          ? (droppedValueRelease(ctx, valType, varName!)?.replace(/;$/, '') ?? null)
+          : null;
         if (assignExpr) {
           // Move into the existing slot: release the old owned string, then
           // transfer ownership of the Result's value arm (Result_free never
@@ -379,7 +409,7 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
         } else if (arcInner) {
           lines.push(`${II}${valType} ${varName} = ${resName}.value;`);
         } else {
-          const qualifier = (varKind === 'const' && valType !== 'String') ? 'const ' : '';
+          const qualifier = (varKind === 'const' && !poseRel) ? 'const ' : '';
           lines.push(`${II}${qualifier}${valType} ${varName} = ${resName}.value;`);
         }
         ctx.pushScope();
@@ -387,6 +417,11 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
           if (arcInner) ctx.define(varName!, { ctype: valType, varKind, isPointer: true, isArc: true, derefType: arcInner });
           else ctx.define(varName!, { ctype: valType, varKind });
         }
+        // #432: arm cleanup frame for the pose binding — under the rest
+        // block's own frame (rest bindings release first, the pose binding
+        // last); early exits flush it via _emitFuncCleanup like a local's.
+        // Arc slots keep their own _arcLocalStack path.
+        if (poseRel) ctx._blockCleanupStack.push({ list: [poseRel], set: new Set(), scopeIdx: ctx.scopes.length - 1 });
         // #372: same live-tracking as the no-catch pose above — early exits
         // inside the happy block must release before leaving
         if (arcInner) ctx._arcLocalStack.push(varName!);
@@ -402,6 +437,16 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
             lines.push(`${II}${_arcSlotReleaseC(ctx, varName!)};`);
           }
           ctx._arcLocalStack.pop();
+        }
+        if (poseRel) {
+          // #432: arm-end flush — an early exit that ran _emitFuncCleanup
+          // cleared the frame's list (entries already emitted before the
+          // exit, no double release); a trailing terminator made this
+          // position unreachable (same guard as the Arc release)
+          const armEnd = ctx._blockCleanupStack.pop()!;
+          if (restStmts.length === 0 || !_stmtTerminates(restStmts[restStmts.length - 1])) {
+            for (let i = armEnd.list.length - 1; i >= 0; i--) lines.push(`${II}${armEnd.list[i]};`);
+          }
         }
         ctx.popScope();
         p('} else {');

@@ -1,0 +1,13 @@
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(p: string): void throws AppError { throw new AppError("e: " + p); }
+function relay(p: string): AppError throws AppError {
+    try { fail(p); } catch (e: AppError) { return e; }
+    return new AppError("unreachable");
+}
+function main(): void {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    for (let i: i32 = 0; i < 3; i++) {
+        try { const e = relay("a"); console.log(e.message); } catch (e: AppError) { console.log("outer"); }
+    }
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}
