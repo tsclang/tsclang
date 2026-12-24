@@ -1,0 +1,16 @@
+// Promoted Arc/@heap slots re-declared inside a loop: every round replaces
+// the previous reference — drop-on-overwrite must release it (inner string
+// fields included), the single _cleanup pass covers only the last round.
+class Node { tag: string = "n"; }
+@heap class HNode { tag: string = "h"; }
+async function churn(): void {
+    for (let i: i32 = 0; i < 3; i++) {
+        const a = new Arc<Node>();
+        const h = new HNode();
+    }
+}
+async function main(): Promise<void> {
+    native "(void)printf(\"before s=%u arcs=%u heap=%u\n\", (unsigned)tsc_debug_live_strings(), (unsigned)tsc_debug_live_arcs(), (unsigned)tsc_debug_live_heap());";
+    await churn();
+    native "(void)printf(\"after s=%u arcs=%u heap=%u\n\", (unsigned)tsc_debug_live_strings(), (unsigned)tsc_debug_live_arcs(), (unsigned)tsc_debug_live_heap());";
+}

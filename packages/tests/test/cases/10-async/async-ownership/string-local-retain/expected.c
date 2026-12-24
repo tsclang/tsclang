@@ -28,6 +28,7 @@ static void process_poll(process_state *self) {
             fetch_poll(&self->_await_0);
             if (!self->_await_0._done) return;
             self->raw = self->_await_0._result;
+            tsc_string_release(self->copy);
             self->copy = self->raw;
             tsc_string_retain(self->copy);
             tsc_out_string(self->copy);

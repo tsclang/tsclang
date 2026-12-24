@@ -335,6 +335,10 @@ export function _emitAsyncSyncThrowsCall(ctx: CodeGenContext, stmt: Stmt, lines:
   if (pose === 'vardecl' && !isVoid && varName) {
     const isPtr = !!valType && valType.endsWith(' *');
     if (sctx?.promoted.has(varName)) {
+      // #433: release-on-overwrite — the same owner contract as the await
+      // extraction site; a loop re-runs this call every round
+      const relOld = _selfSlotReleaseOld(ctx, varName);
+      if (relOld) lines.push(`${I}${relOld}`);
       lines.push(`${I}self->${varName} = ${resName}.value;`);
       ctx.define(varName, { ctype: valType!, varKind: varKind ?? 'const', isPointer: isPtr });
     } else {
@@ -1810,6 +1814,18 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
             arcInner = (stmt.typeAnn.typeArgs[0] as TypeRef).name;
           }
           if (arcInner) {
+            // #433: release-on-overwrite — a re-executed declaration (loop
+            // round) replaces the previous reference; drop it first, same
+            // form as _cleanup. Null-guarded: the first round sees the
+            // zero-filled slot (tsc_arc_release is not NULL-safe).
+            lines.push(`${I}if (self->${name} != NULL) {`);
+            if (ctx._getStringFields(arcInner).length > 0) {
+              ctx._ensureClassFree(arcInner);
+              const innerFree = ctx.classes.get(arcInner)?._classFreeFn;
+              if (innerFree) lines.push(`${I}    ${innerFree}(self->${name});`);
+            }
+            lines.push(`${I}    tsc_arc_release(self->${name});`);
+            lines.push(`${I}}`);
             lines.push(`${I}self->${name} = tsc_arc_alloc(sizeof(${arcInner}));`);
             _emitAsyncArcFieldInits(ctx, `self->${name}`, arcInner, lines, I);
             ctx.define(name, { ctype: `${arcInner} *`, varKind: stmt.varKind ?? 'const', isPointer: true, isArc: true, derefType: arcInner });
@@ -1847,6 +1863,13 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
               const pre: string[] = [];
               const tmp = ctx._selfE(init, { pre });
               for (const l of pre) lines.push(I + l);
+              // #433: drop-on-overwrite — a re-executed declaration (loop
+              // round) replaces the old object; run its death policy first
+              // (null-guarded, arena-POD drops vanish with the guard)
+              const dropOld = ctx._heapDeathDrop(init.name, `self->${name}`);
+              if (dropOld) {
+                lines.push(`${I}if (self->${name} != NULL) { ${dropOld}; }`);
+              }
               lines.push(`${I}self->${name} = ${tmp};`);
               ctx.define(name, { ctype: `${init.name} *`, varKind: stmt.varKind ?? 'const', isPointer: true, derefType: init.name, _isHeap: true });
               ctx._ensureClassFree(init.name);
@@ -1874,6 +1897,12 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
           let initC = ctx._selfE(init);
           ctx._expectedType = prevExpected;
           if (initC === '{0}' && ct) initC = `(${ct}){0}`;
+          // #433: a promoted slot is an owner — a re-executed declaration
+          // (loop iteration, re-polled finally) overwrites the previous
+          // round's value. Release it first; no-op on the zero-filled
+          // first round.
+          const relOld = _selfSlotReleaseOld(ctx, name);
+          if (relOld) lines.push(`${I}${relOld}`);
           lines.push(`${I}self->${name} = ${initC};`);
           if (sctx!.stringFields.includes(name) &&
               (init.kind === 'Ident' || init.kind === 'Member' || init.kind === 'Index')) {

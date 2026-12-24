@@ -39,6 +39,7 @@ static void Result_void_JobErr_free(Result_void_JobErr *r) {
 static void main_poll(main_state *self) {
     switch (self->_state) {
         case 0:
+            tsc_string_release(self->tag);
             self->tag = STR_LIT("job-42"); {
             self->_env_0 = malloc(sizeof(_spawn_0_env));
             self->_env_0->tag = self->tag;

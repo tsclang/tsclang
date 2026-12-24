@@ -2525,6 +2525,29 @@ Follow-up #445: Promise.all group-extraction кладёт значения в C-
 (async-stmt.ts:706-707) — тот же корень, отдельный дизайн (локали через
 resumption-границы, пересекается с #435).
 
+**#433 закрыт (release-on-overwrite у всех райтеров promoted-слота).** Корень:
+`_cleanup`-релиз один на слот, а слот перезаписывается каждый раунд цикла
+(finally-локал `const marker = "fin"+"!"` → after=3). Фиксы (все в
+async-stmt.ts `_emitAsyncRegStmt` VarDecl-ветка + sync-call-extraction):
+(1) generic VarDecl-init — `_selfSlotReleaseOld` (хелпер #432) перед
+`self->x = initC`; (2) sync-throws-extraction value-плеча — тот же хелпер
+перед `self->x = _res_N.value`; (3) Arc-ветка — NULL-guarded innerFree +
+`tsc_arc_release` перед `tsc_arc_alloc` (`tsc_arc_release` НЕ NULL-safe —
+гвард обязателен, zero-filled первый раунд); (4) @heap-ветка —
+`ctx._heapDeathDrop(cls, 'self->x')` под NULL-guard перед присваиванием temp
+(каноническая форма `_cleanup`). Red-журнал: finally after=3→0, sync-throws
+after=2→0, Arc/heap arcs=2 heap=2→0 (через временный RED-CHECK-коммент —
+точечное отключение фикса, не stash). Кейсы: mx-async-finally-with-catch
+(матрица, клетка async finally-with-catch — долг 105/103/2), async-ownership/
+{loop-arc-heap-overwrite, sync-throws-loop-overwrite}. ГОТЧА: after=1 на
+печати до `_cleanup` — легальный владелец последнего раунда (как #432):
+острый голд через await-обёртку churn. Реген 11 голдов (4 async-ownership +
+7 в 10-async: async-arrays×3, spawn-capture×3, state-machine — новое
+усиление «release перед init» на promoted String/класс/массив/Arc/heap).
+Спека: 10-async-ownership §7.2 «Re-init слота» + §7.9 (Arc/heap drop),  
+09-cleanup.md буллет #433. Порядок в раунде: release старого → assign →
+retain (Ident/Member/Index init).
+
 Аудит окупился дважды прямо при написании: поймал ложный пин в моей же карте
 (push-move = E002-кейс, не рост) и guard — две ошибки структуры (несортированный
 ALL_CELLS, заглушенный N/A-чек). Готч: сьюты `test/spec/**` импортируют движок

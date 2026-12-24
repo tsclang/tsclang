@@ -29,6 +29,7 @@ static inline Array_i32 _arrlit_1(void) {
 static void foo_poll(foo_state *self) {
     switch (self->_state) {
         case 0:
+            tsc_array_free_i32(&self->arr);
             self->arr = _arrlit_1();
             self->_await_0 = (getValue_state){0};
             self->_state = 1;

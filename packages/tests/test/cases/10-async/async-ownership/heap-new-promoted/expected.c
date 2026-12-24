@@ -18,6 +18,7 @@ static void mk_poll(mk_state *self) {
         case 0:
             HNode *_heap_0 = (HNode *)tsc_malloc(sizeof(HNode));
             *_heap_0 = (HNode){0};
+            if (self->h != NULL) { HNode_free(self->h); tsc_free(self->h); }
             self->h = _heap_0;
             self->h->value = self->tag;
             self->_result = self->h->value;

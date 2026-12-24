@@ -1,0 +1,27 @@
+// ASYNC try/catch/finally in a loop: the finally-scoped owned local
+// (dynamic string) is hoisted into a state-machine field. Each iteration
+// overwrites the slot — the old value must be released (drop-on-overwrite),
+// the single _cleanup release covers only the last round. The loop lives in
+// a wrapper so `after` prints after the wrapper's _cleanup already ran
+// (main's own slots may legally own until its end). Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+async function churn(): void {
+    for (let i: i32 = 0; i < 3; i++) {
+        try {
+            await fail("a.txt");
+        } catch (e: AppError) {
+            console.log(e.message);
+        } finally {
+            const marker = "fin" + "!";
+            console.log(marker);
+        }
+    }
+}
+async function main(): void {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    await churn();
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

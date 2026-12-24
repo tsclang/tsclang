@@ -11,6 +11,9 @@ typedef struct {
 static void make_poll(make_state *self) {
     switch (self->_state) {
         case 0:
+            if (self->n != NULL) {
+                tsc_arc_release(self->n);
+            }
             self->n = tsc_arc_alloc(sizeof(Node));
             self->n->value = self->tag;
             self->_result = self->n->value;

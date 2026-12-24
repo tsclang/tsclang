@@ -20,6 +20,7 @@ typedef struct {
 static void main_poll(main_state *self) {
     switch (self->_state) {
         case 0:
+            tsc_string_release(self->msg);
             self->msg = STR_LIT("hello-from-frame"); {
             _spawn_0_env *_env_0 = malloc(sizeof(_spawn_0_env));
             _env_0->msg = self->msg;

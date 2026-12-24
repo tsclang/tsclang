@@ -1,0 +1,22 @@
+// A sync throws-call in VarDecl pose inside an async loop: the value arm is
+// extracted into the promoted slot every round — release-on-overwrite, same
+// owner contract as the await extraction (#433).
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function mk(tag: string): string throws AppError {
+    return "v: " + tag;
+}
+async function churn(): void {
+    for (let i: i32 = 0; i < 3; i++) {
+        try {
+            const v = mk("x");
+            console.log(v);
+        } catch (e: AppError) {
+            console.log(e.message);
+        }
+    }
+}
+async function main(): Promise<void> {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    await churn();
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

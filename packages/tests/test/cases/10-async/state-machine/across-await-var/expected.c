@@ -28,6 +28,7 @@ static void process_poll(process_state *self) {
             fetch_poll(&self->_await_0);
             if (!self->_await_0._done) return;
             self->raw = self->_await_0._result;
+            tsc_string_release(self->result);
             self->result = tsc_string_concat(self->raw, STR_LIT("!"));
             self->_result = self->result;
             goto _cleanup;

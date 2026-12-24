@@ -275,6 +275,10 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     note: 'bare await in try drops the value arm — happy-path release after the divert (#432)',
   },
   '09-errors/matrix/mx-async-finally-no-catch': { cells: ['error-exit:ctx=async;exit=finally-no-catch'] },
+  '09-errors/matrix/mx-async-finally-with-catch': {
+    cells: ['error-exit:ctx=async;exit=finally-with-catch'],
+    note: 'finally-local hoisted into a state field inside a loop — drop-on-overwrite covers every round but the last (#433)',
+  },
 
   // -----------------------------------------------------------------------
   // spawn-join — 09-errors/matrix mx-spawn-* (#355 p.13)

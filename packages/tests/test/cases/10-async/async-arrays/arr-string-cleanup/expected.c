@@ -15,6 +15,7 @@ static inline Array_string _arrlit_1(void) {
 static void foo_poll(foo_state *self) {
     switch (self->_state) {
         case 0:
+            tsc_array_free_string(&self->arr);
             self->arr = _arrlit_1();
             tsc_out_u64((uint64_t)self->arr.length);
             tsc_out_ch('\n');

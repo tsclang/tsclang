@@ -74,6 +74,8 @@ tsc_string_retain(self->copy);
 | Member (`self->obj.field`) | Да | Новый владелец |
 | Index (`self->arr.data[i]`) | Да | Новый владелец |
 
+**Re-init слота: release-on-overwrite (#433).** Promoted-поле — единственный владелец значения, а декларация в теле цикла (или в re-polled `finally`) исполняется каждый раунд: `_cleanup`-релиз покрывает только последний. Поэтому **каждый** писатель значения в promoted-слот эмитит release старого значения перед присваиванием — generic VarDecl-init (`tsc_string_release(self->x);` / `X_free(&self->x);` / `tsc_array_free_E(&self->x);` по классификации слота), await-extraction и sync-throws-extraction value-плеча (`#432`), Arc/`@heap`-аллокации (§7.9). Zero-filled первый раунд — no-op (все release-функции безопасны на нулевом слоте). Порядок внутри раунда: release старого → присваивание нового → retain (если init — Ident/Member/Index).
+
 ### 7.3 Cleanup — `goto _cleanup`
 
 Все exit points SM (return, throw, implicit done, catch fallthrough) перенаправляются на единую метку `_cleanup` внутри switch. Cleanup освобождает все string-поля, вызывает `_free()` для классов с string-полями, и вызывает `tsc_array_free_*` для array-полей:
@@ -229,8 +231,8 @@ Throwing spawn: worker хранит исход в `env->result` и **не** ос
 
 Промоученная VarDecl с `new` в теле async-функции — честная аллокация в поле state-структуры (раньше generic-путь эмитил `(Node *){0}` — нулевой указатель без аллокации, dot-доступ вместо arrow, ownership молча терялся):
 
-- `const n: Arc<T> = new T()` / `const n = new Arc<T>()` — `self->n = tsc_arc_alloc(sizeof(T));` + полевые дефолты (`ptr->f = …`), доступ через `->`, `_cleanup` релизит: `X_free(self->n)` (классы со string-полями) + `tsc_arc_release(self->n)`, оба под NULL-guard — `tsc_arc_release`/`X_free` не NULL-safe, а state-структура стартует обнулённой.
-- `const h = new HHeapClass()` (@heap-класс) — temp `_heap_N` (malloc + ctor pre-lines) сохраняется в `self->h`, `_cleanup` зовёт `HHeapClass_free(self->h)` + `tsc_free(self->h)` под NULL-guard (#394 Ф3: единая drop-функция X_free; класс без owned-полей — только `tsc_free`).
+- `const n: Arc<T> = new T()` / `const n = new Arc<T>()` — `self->n = tsc_arc_alloc(sizeof(T));` + полевые дефолты (`ptr->f = …`), доступ через `->`, `_cleanup` релизит: `X_free(self->n)` (классы со string-полями) + `tsc_arc_release(self->n)`, оба под NULL-guard — `tsc_arc_release`/`X_free` не NULL-safe, а state-структура стартует обнулённой. Re-declaration в цикле — drop-on-overwrite (#433): NULL-guarded `X_free(self->n)` + `tsc_arc_release(self->n)` перед новой аллокацией, той же формой что `_cleanup`.
+- `const h = new HHeapClass()` (@heap-класс) — temp `_heap_N` (malloc + ctor pre-lines) сохраняется в `self->h`, `_cleanup` зовёт `HHeapClass_free(self->h)` + `tsc_free(self->h)` под NULL-guard (#394 Ф3: единая drop-функция X_free; класс без owned-полей — только `tsc_free`). Re-declaration в цикле — drop-on-overwrite через ту же death-policy (`_heapDeathDrop`) под NULL-guard (#433).
 - `return n;` / `return h;` — move-out: поле зануляется (`self->n = NULL;`) до записи результата, чтобы `_cleanup` не сделал второй release/free — перемещённой ссылкой владеет caller.
 - Границы: Arc/@heap **параметры** async-функции не освобождаются (callee не владеет); await-источники (`const r = await makeArc()`) живут по контракту слота await, а не `_cleanup`-поля — освобождение на стороне полученного значения.
 

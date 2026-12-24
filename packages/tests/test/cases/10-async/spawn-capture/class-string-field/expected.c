@@ -26,6 +26,7 @@ static void Label_free(Label *self) {
 static void main_poll(main_state *self) {
     switch (self->_state) {
         case 0:
+            Label_free(&self->tag);
             self->tag = (Label){0};
             { String _tsc_tmp = STR_LIT("label-x"); tsc_string_release(self->tag.text); self->tag.text = _tsc_tmp; } {
             _spawn_0_env *_env_0 = malloc(sizeof(_spawn_0_env));
