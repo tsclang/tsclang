@@ -1,0 +1,13 @@
+class Inner {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+}
+function take(x: Inner): void {
+    console.log(x.tag);
+}
+function fwd(p: Inner): void {
+    take(p);
+}
+function main(): void {
+    fwd(new Inner("bolt"));
+}

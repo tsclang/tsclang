@@ -1,0 +1,15 @@
+class Inner {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+}
+class Outer {
+    inner: Inner;
+    constructor(i: Inner) { this.inner = i; }
+}
+function pick(): Inner {
+    let o = new Outer(new Inner("bolt"));
+    return o.inner;
+}
+function main(): void {
+    console.log(pick().tag);
+}

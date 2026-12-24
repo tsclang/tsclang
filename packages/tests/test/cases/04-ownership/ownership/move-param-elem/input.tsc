@@ -1,0 +1,12 @@
+class Inner {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+}
+function fwd(p: Inner): void {
+    let xs: Inner[] = [];
+    xs.push(p);
+    console.log(xs[0].tag);
+}
+function main(): void {
+    fwd(new Inner("bolt"));
+}

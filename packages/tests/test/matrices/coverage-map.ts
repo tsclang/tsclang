@@ -322,6 +322,92 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     cells: ['error-path:platform=avr-no-heap'],
     note: 'no malloc/free on the error path; ring-pool strings; release is a no-op',
   },
+
+  // -----------------------------------------------------------------------
+  // move — 04-ownership/ownership (#447 E2). Transfer positions (assign/arg/
+  // return) destroy the source; store positions (class-field store, array
+  // push) retain a copy and stay legal from any readable source. Bug-blocked
+  // cells live in MOVE_NA until their fixes land (#451/#453).
+  // -----------------------------------------------------------------------
+  '04-ownership/ownership/move-assign': { cells: ['move:src=local;pos=assign'] },
+  '04-ownership/ownership/move-to-fn': { cells: ['move:src=local;pos=arg'] },
+  '04-ownership/ownership/move-local-return': { cells: ['move:src=local;pos=return'] },
+  '04-ownership/ownership/move-local-field': {
+    cells: ['move:src=local;pos=field'],
+    note: 'copy-store: retained copy into the field, free-old on overwrite',
+  },
+  '04-ownership/ownership/fwd-array-elem-order': { cells: ['move:src=local;pos=elem'] },
+  '04-ownership/ownership/move-param-let': { cells: ['move:src=param;pos=assign'] },
+  '04-ownership/ownership/move-param-arg': { cells: ['move:src=param;pos=arg'] },
+  '04-ownership/ownership/move-param-return': { cells: ['move:src=param;pos=return'] },
+  '04-ownership/ownership/ctor-array-param-field': {
+    cells: ['move:src=param;pos=field'],
+    note: 'ctor param into an array field: memcpy + free of the param handle — a true move',
+  },
+  '04-ownership/ownership/move-param-elem': { cells: ['move:src=param;pos=elem'] },
+  '04-ownership/ownership/err-move-from-const': { cells: ['move:src=const;pos=assign'] },
+  '04-ownership/ownership/err-field-move-let-const-array-e003': {
+    cells: ['move:src=const;pos=assign'],
+    note: 'const-owned field read joins the const axis: E003, not E007',
+  },
+  '04-ownership/ownership/err-move-const-arg-e003': { cells: ['move:src=const;pos=arg'] },
+  '04-ownership/ownership/move-const-return': {
+    cells: ['move:src=const;pos=return'],
+    note: 'legal move-out at return: the frame dies with the binding (#454 pins it)',
+  },
+  '04-ownership/ownership/move-const-field': {
+    cells: ['move:src=const;pos=field'],
+    note: 'copy-store stays legal: retain-copy into the field, const keeps its value',
+  },
+  '04-ownership/ownership/err-move-const-elem-e003': { cells: ['move:src=const;pos=elem'] },
+  '04-ownership/ownership/err-move-from-ref': { cells: ['move:src=ref;pos=assign'] },
+  '04-ownership/ownership/err-ref-to-owned-call': {
+    cells: ['move:src=ref;pos=arg'],
+    note: 'Ref<T> into an owned param: E016, the borrow cannot transfer',
+  },
+  '04-ownership/ownership/move-field': {
+    cells: ['move:src=field;pos=assign'],
+    note: 'let-init from a let/global-owned field: retain-copy for string fields',
+  },
+  '04-ownership/ownership/move-field-let-array': {
+    cells: ['move:src=field;pos=assign'],
+    note: 'array-field read: handle move + memset zero-out of the owner slot',
+  },
+  '04-ownership/ownership/err-field-move-arg-local-e007': { cells: ['move:src=field;pos=arg'] },
+  '04-ownership/ownership/err-field-move-return-local-e007': { cells: ['move:src=field;pos=return'] },
+  '04-ownership/ownership/move-field-to-field': {
+    cells: ['move:src=field;pos=field'],
+    note: 'store-to-store from a let-owned field: retain-copy + free-old on the target',
+  },
+  '04-ownership/ownership/move-field-elem': { cells: ['move:src=field;pos=elem'] },
+  '04-ownership/ownership/err-field-move-let-param-e007': { cells: ['move:src=field-param;pos=assign'] },
+  '04-ownership/ownership/err-field-move-arg-this-e007': { cells: ['move:src=field-param;pos=arg'] },
+  '04-ownership/ownership/err-field-move-return-param-e007': {
+    cells: ['move:src=field-param;pos=return'],
+    note: 'let-this/let-param-array/return-this(-array) variants pin the same cell',
+  },
+  '04-ownership/ownership/move-fieldparam-elem': {
+    cells: ['move:src=field-param;pos=elem'],
+    note: 'push retains a copy of this.inner — sound from a param/this owner (unlike the class-field store, #453)',
+  },
+  '04-ownership/ownership/err-move-from-array': {
+    cells: ['move:src=elem;pos=assign'],
+    note: 'const-init from a[i]: E009, the array keeps the value',
+  },
+  '04-ownership/ownership/err-field-array-assign-elem-e009': {
+    cells: ['move:src=elem;pos=assign'],
+    note: 'same E009 with an array-field destination',
+  },
+  '04-ownership/ownership/err-elem-move-arg-e009': { cells: ['move:src=elem;pos=arg'] },
+  '04-ownership/ownership/err-elem-move-return-e009': { cells: ['move:src=elem;pos=return'] },
+  '04-ownership/ownership/move-elem-field-class': {
+    cells: ['move:src=elem;pos=field'],
+    note: 'xs[0] into a class field: retain-copy, the array keeps the element',
+  },
+  '04-ownership/ownership/move-elem-elem-flat': {
+    cells: ['move:src=elem;pos=elem'],
+    note: 'flat-array push keeps the retain-copy sound; nested arrays are blocked by #452',
+  },
 };
 
 // Narrow the accidental-typo surface: array-store cells in this map must be

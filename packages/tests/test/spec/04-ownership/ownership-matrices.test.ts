@@ -10,6 +10,10 @@ import {
   ARRAY_RECEIVERS,
   DEATH_CELLS,
   ERROR_EXIT_CELLS,
+  MOVE_CELLS,
+  MOVE_NA,
+  MOVE_POSITIONS,
+  MOVE_SOURCES,
   THROW_SITE_CELLS,
   OWNERSHIP_DOMAINS,
   expectedKindOf,
@@ -60,6 +64,26 @@ describe('ownership matrices: structure', () => {
   // when the covering case can land (stage C rule).
   test('throw-site product = sync sites + async sites', () => {
     expect(THROW_SITE_CELLS.length).toBe(3 + 1);
+  });
+
+  // #447 E2: the move product is sources x positions minus bug-blocked cells
+  // (#451 ref escapes, #453 spurious E003) — blocked cells ship with their
+  // covering case once the fix lands (stage C rule).
+  test('move product = sources x positions minus bug-blocked cells', () => {
+    expect(MOVE_CELLS.length).toBe(MOVE_SOURCES.length * MOVE_POSITIONS.length - Object.keys(MOVE_NA).length);
+    expect(Object.keys(MOVE_NA).length).toBe(4);
+  });
+
+  test('move N/A entries are real product members with a reason', () => {
+    const product: string[] = [];
+    for (const src of MOVE_SOURCES) {
+      for (const pos of MOVE_POSITIONS) product.push(`move:src=${src};pos=${pos}`);
+    }
+    for (const [cell, reason] of Object.entries(MOVE_NA)) {
+      expect(product).toContain(cell);
+      expect(reason ?? '').toBeTruthy();
+      expect(MOVE_CELLS).not.toContain(cell);
+    }
   });
 
   test('expectedKindOf classifies every cell', () => {

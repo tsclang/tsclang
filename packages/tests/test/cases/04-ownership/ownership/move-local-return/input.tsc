@@ -1,0 +1,12 @@
+class Inner {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+}
+function make(): Inner {
+    let v = new Inner("bolt");
+    return v;
+}
+function main(): void {
+    const v = make();
+    console.log(v.tag);
+}

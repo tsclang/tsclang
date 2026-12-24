@@ -1,0 +1,12 @@
+// elem x elem on a flat array: push retains a copy of the element, src keeps
+// ownership. Nested arrays (T[][]) are blocked by the missing helper in #452.
+class Inner {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+}
+function main(): void {
+    let src: Inner[] = [new Inner("bolt")];
+    let dst: Inner[] = [];
+    dst.push(src[0]);
+    console.log(dst[0].tag);
+}

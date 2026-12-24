@@ -89,15 +89,38 @@ catch-return, значит проверяет return e») вскрывается
 | AVR: без malloc/free на ошибке; ring-pool; release = no-op (осознанный трейд-офф) | — | `error-path:platform=avr-no-heap` | покрыто 1/1 |
 | Бросок из любой позиции try-тела доезжает до ближайшего подходящего catch; payload в собственности ровно одного слота; live-слоты в точке броска смываются ровно один раз (#447 E1) | — | `throw-site:ctx={sync,async};site={top,in-if,in-loop(sync)}` | покрыто 4/4 (продукт асимметричен: nested-try — **красный: catchless-try даёт ложный E415 внутри объемлющего try** #448; async in-if/in-loop — **красный: await деградирует в control flow try-региона** #449; throws-call-вариант in-loop/in-if — **красный: ложный E415 (в скобках) / молчаливое проглатывание (без скобок)** #450 — прямые throw-позы зелёные) |
 
-## 4. Документированные инварианты вне матриц (stage E — триаж)
+## 4. Move — перенос владения (source × position)
+
+Генеральный инвариант (#447 E2): позиции потребления значения делятся на
+**destructive-transfer** — assign (let-init) / arg / return: источник обязан
+умереть (zero-out слота или смерть фрейма), и на нём стоят все запреты — и на
+**copy-store** — class-field store / array push: значение копируется с retain
+(на перезаписи поля — release-old), источник остаётся владельцем, поэтому
+store-позиции легальны из любого читаемого источника. Спека: 04-ownership.md,
+07-classes/07-classes-ownership.md, 08-collections/08-arrays-ownership.md.
+
+Ось `field` требует уточнения владельца: `field` = чтение `o.f`, где у `o`
+есть zero-out-слот (let-локал или глобаль); `field-param` = владелец —
+`this`/value-параметр (слота нет). Поле const-владельца относится к оси
+`const`. Спека: 07-classes-ownership.md §let/arg/return.
+
+| Инвариант | Диагностика | Матрица | Статус |
+|---|---|---|---|
+| let-локал и by-value параметр (callee-owned локал) переносятся во все 5 позиций: transfer — zero-out/смерть фрейма, store — retain-copy | — | `move:src={local,param}` | покрыто 10/10 |
+| const-источник: transfer-позиции запрещены — let-init/arg/push → E003 (strict-режим: W008 + zero-out); `return` и class-field store **легальны** — фрейм умирает вместе с биндингом / копия с retain | E003 (W008 strict) | `move:src=const` | покрыто 5/5; асимметрия return-vs-остальное закреплена кейсом `move-const-return` — investigation **#454** (задокументировать как легальное, Rust-паритет: move из non-mut биндинга легален) |
+| `Ref<T>` — не владелец: assign → E004, arg (в owned-параметр) → E016; escape-позиции return/field/elem — **красные: молча эмитится invalid C (pointer as value)** | E004 / E016 | `move:src=ref` | покрыто 2/2 живых клетки; return/field/elem вне продукта до фикса — **#451** |
+| Поле с zero-out-владельцем (let/глобаль): let-init легален (string-поле — retain-copy, array-поле — перенос хэндла + memset zero-out); arg/return → E007 при любом владельце поля | E007 | `move:src=field` | покрыто 5/5 |
+| Поле `this`/param-владельца (без zero-out-слота): let-init/arg/return → E007; elem-push легален — retain-копия, владелец не теряет значение | E007 | `move:src=field-param` | покрыто 4/4 живых; class-field store — **красный: паразитный E003 на звуковой retain-копии** (та же поза с let/const-владельцем зелёная) — **#453** |
+| Элемент массива (`a[i]`): transfer-позиции → E009 (массив остаётся владельцем); store-позиции легальны — class-field store и **плоский** push дают retain-copy | E009 | `move:src=elem` | покрыто 5/5; вложенный `T[][]` push — **красный: неопределённый хелпер `tsc_array_push_Array_Inner` (invalid C) + push-форма обходит E009-гейт** — **#452** |
+| Store массива-поля целиком (`o.arr = src`) двигает хэндл массива — это домен array-store, не move; источник всё равно проходит E003/E009-гейт | E003/E009 | `array-store:recv=field;op=write-existing` | покрыто (домен 2) |
+| strict-релаксация move из const (W008 + zero-out вместо E003) | W008 | нет (осознанно: режимная ветка, не отдельная клетка; пиннинг — кейсы `warn-move-const-*`) | покрыто кейсами |
+
+## 5. Документированные инварианты вне матриц (stage E — триаж)
 
 Перечислены компактно; у каждого уже есть спека и диагностика, но нет
 машиночитаемой матрицы. Появление повторяющихся багов в теме = сигнал
 вывести её осями. Полная семантика — в разделах ниже по ссылкам.
 
-- **Move-семантика (T)**: zero-out источника; E002/E003/E004/E006/E007/E009
-  по позициям (assign/arg/return/field/element); move-метод (#385); обходы
-  Ref/clone. Спека: 04-ownership.md, 07-classes-ownership.md. **Матрица: нет.**
 - **Borrow (Ref/Mut)**: aliasing XOR mutability; скоуп-лайфтаймы; правила
   1–5 (глобал, return-локал, Conservative Union, через await, замыкания-ARC);
   E128; матрица совместимости caller/callee. Спека: 04-borrow.md. **Матрица: нет.**

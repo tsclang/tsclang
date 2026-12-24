@@ -1,0 +1,15 @@
+// #454: move-out of a const binding at return is sound (the frame dies with
+// the binding, so no zero-out is needed). let-init / arg / push from const
+// stay E003. Pinned as legal here pending the #454 investigation write-up.
+class Inner {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+}
+function make(): Inner {
+    const v = new Inner("bolt");
+    return v;
+}
+function main(): void {
+    const v = make();
+    console.log(v.tag);
+}

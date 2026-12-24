@@ -1,0 +1,20 @@
+// field-param x elem: push retains a copy of this.inner, the owner keeps its
+// value — sound store from a param/this-owned field (unlike the class-field
+// store position, which is blocked by the spurious E003 in #453).
+class Inner {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+}
+class Src {
+    inner: Inner;
+    constructor() { this.inner = new Inner("bolt"); }
+    ship(): void {
+        let xs: Inner[] = [];
+        xs.push(this.inner);
+        console.log(xs[0].tag);
+    }
+}
+function main(): void {
+    const s = new Src();
+    s.ship();
+}

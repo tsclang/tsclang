@@ -2654,3 +2654,35 @@ p5-зонд: печатается unreachable, EXIT=0). Контроль: пря
 Готча переноса строк: heredoc с `\n` даёт в файле двойной бэкслеш; лечится
 одиночным `\n` в quoted-heredoc (дом-стиль), верифицировать `od -c` — sed-фикс
 `s/\\n/\n/` превратил `\n` в реальный перевод строки и разорвал native-строку.
+
+## 83. Stage E / #447 E2 — домен move: 31 клетка, transfer vs copy-store + 4 бага (2026-12-24)
+
+E2 move: `move:src={local,param,const,ref,field,field-param,elem};pos={assign,arg,return,field,elem}`
+— продукт 7×5−4 blocked = 31. Ключевая семантика оси: позиции делятся на
+**destructive-transfer** (assign/arg/return — источник умирает: zero-out или
+смерть фрейма; на них все запреты E003/E004/E007/E009/E016) и **copy-store**
+(class-field store / array push — retain-copy + release-old, легальны из любого
+читаемого источника). Ось `field` = чтение o.f с zero-out-владельцем
+(let-локал/глобаль); `field-param` = this/value-param владелец; поле
+const-владельца относится к оси `const`. `field×assign` покрыт ДВУМЯ механиками:
+string-поле → retain-copy (`move-field`), array-поле → перенос хэндла + memset
+(`move-field-let-array`). Массив-field store целиком — домен array-store, не move.
+
+Кейсы: 16 новых (13 [R] + 3 [E]), 260 passed в 04-ownership; аудит 140/140/0;
+guard +2 (move product, MOVE_NA membership). Спека: 04-invariants.md §4 (новый),
+триаж §5. Ещё 4 бага на зондах (все до коммита, красные input'ы в issues):
+#451 — Ref-источник в return/field/elem молча эмитит invalid C (`Inner _t = r`
+при `const Inner *r`); #452 — `dst.push(src[0])` на `T[][]` вызывает
+неопределённый `tsc_array_push_Array_Inner` + push-форма обходит E009-гейт;
+#453 — store в class-field из поля param/this-владельца даёт паразитный E003
+(let/const-владельцы той же позы — звуковая retain-copy); #454 (investigation) —
+`return constBinding` молча легален и звук (let-init/arg/push — E003);
+рекомендация: закрепить как легальное (Rust-паритет: move из non-mut биндинга).
+
+Готчи: (1) node execSync с `PATH="..." gcc` префиксом на win32 молча врёт
+(cmd.exe не парсит) — gcc-валидация только из Git Bash вручную; (2) regen.ts
+берёт только директории с УЖЕ существующим expected.c — для нового кейса
+создать пустой expected.c как триггер; (3) ручная gcc-валидация без -Wall
+-Werror — runtime.h и неиспользуемые классы дают unused-шум, это не дефекты
+кодогена (раннер так не компилирует); (4) expected.out пишется по факту
+запуска скомпилированного бинарника, не по догадке.

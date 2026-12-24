@@ -1,0 +1,14 @@
+class Inner {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+}
+class Holder {
+    inner: Inner;
+    constructor() { this.inner = new Inner("d"); }
+}
+function main(): void {
+    let xs: Inner[] = [new Inner("bolt")];
+    const h = new Holder();
+    h.inner = xs[0];
+    console.log(h.inner.tag);
+}

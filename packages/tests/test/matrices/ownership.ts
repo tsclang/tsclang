@@ -127,6 +127,63 @@ export const THROW_SITES_ASYNC = [
 ] as const;
 
 // ---------------------------------------------------------------------------
+// Domain: move — which sources may give up ownership, and where (#447 E2).
+// Spec: 04-const-vs-let.md (E003, strict W008), 04-borrow.md (E004/E016),
+// 07-classes/07-classes-ownership.md (#384 E007), 08-collections/
+// 08-arrays-ownership.md (#394 E009). Corpus suite: 04-ownership/ownership.
+// Core invariant (#385): a destructive transfer (assign/arg/return) moves the
+// block and needs the source slot zeroed or dying — that is for owners only.
+// A copy-store is legal from any readable source: class-field store emits
+// retain + free-old, array push emits a retain-copy of the element.
+//   local/param — owners: transfer and copy-stores all legal;
+//   const      — destructive transfer refused (E003; strict: W008 + zero-out,
+//                pinned by warn-move-const-* outside the matrix), but return
+//                moves out soundly (#454) and copy-stores are fine;
+//   ref        — never an owner: E004 (assign), E016 (arg); return/field/elem
+//                silently emit invalid C (#451, cells blocked);
+//   field      — E007 in transfer positions (#384; the let-absorption
+//                exception needs a zero-out slot in the owner), copy-stores
+//                are fine;
+//   field-param — same E007s (owner has no zero-out slot at all); its
+//                copy-store is blocked by a spurious E003 (#453);
+//   elem       — E009 in transfer positions (#394), copy-stores are fine
+//                (flat elements; nested T[][] push is invalid C, #452).
+// Array-field stores move the handle (E003/E009 sources still refuse) —
+// pinned under array-store:recv=field;op=write-existing. Read-after-move is
+// pinned by death:form=read-after (E002/E006).
+
+export const MOVE_SOURCES = [
+  'local',       // let binding — owned, transfers through every position
+  'param',       // by-value parameter — callee-owned local, same as local
+  'const',       // const binding (or const-owned field read) — E003 family
+  'ref',         // Ref<T> borrow — not an owner (E004/E016)
+  'field',       // o.f read, owner has a zero-out slot (let local / global)
+  'field-param', // o.f read, owner is this / a value param (no zero-out slot)
+  'elem',        // a[i] read — the array keeps the value
+] as const;
+
+export const MOVE_POSITIONS = [
+  'assign', // let b = src — destructive absorption, source zeroed
+  'arg',    // f(src) — callee owns the value, caller zeroes
+  'return', // return src — ownership leaves the dying frame
+  'field',  // dst.f = src — class field: retain + free-old copy-store
+  'elem',   // dst[i] = src / dst.push(src) — element retain-copy
+] as const;
+
+export type MoveCell =
+  `move:src=${(typeof MOVE_SOURCES)[number]};pos=${(typeof MOVE_POSITIONS)[number]}`;
+
+// Cells blocked by open bugs: they ship with their covering case once the
+// fix lands (stage C rule, 04-invariants.md).
+export const MOVE_NA: Partial<Record<MoveCell, string>> = {
+  'move:src=ref;pos=return': 'Ref return silently emits invalid C (pointer as value) — #451',
+  'move:src=ref;pos=field': 'Ref field-store silently emits invalid C — #451',
+  'move:src=ref;pos=elem': 'Ref element-store silently emits invalid C — #451',
+  'move:src=field-param;pos=field':
+    'param/this-owned field store gives a spurious E003 (let/const owners emit a sound retain-copy) — #453',
+};
+
+// ---------------------------------------------------------------------------
 // Domain: spawn-join — worker error routes (flat scenarios, not a product).
 // Spec: 10-async/10-async-ownership.md (#355 p.13). The join must surface
 // the worker's error; env freed on every route; payload moves exactly once.
@@ -184,7 +241,10 @@ export const THROW_SITE_CELLS: string[] = [
   ...THROW_SITES_ASYNC.map((s) => `throw-site:ctx=async;site=${s}`),
 ];
 
-export const OWNERSHIP_DOMAINS = ['death', 'array-store', 'error-exit', 'spawn-join', 'cascade', 'error-path', 'throw-site'] as const;
+export const MOVE_CELLS: string[] = cross(MOVE_SOURCES, MOVE_POSITIONS, (s, p) => `move:src=${s};pos=${p}`)
+  .filter((c) => !(c in MOVE_NA));
+
+export const OWNERSHIP_DOMAINS = ['death', 'array-store', 'error-exit', 'spawn-join', 'cascade', 'error-path', 'throw-site', 'move'] as const;
 
 // Sorted lexicographically (guarded by the spec suite): stable order for
 // debt reports and cheap human diffing.
@@ -196,6 +256,7 @@ export const ALL_CELLS: string[] = [
   ...CASCADE_CELLS,
   ...ERROR_PLATFORM_CELLS,
   ...THROW_SITE_CELLS,
+  ...MOVE_CELLS,
 ].sort();
 
 export function domainOf(cell: string): string {
@@ -218,6 +279,20 @@ export function expectedKindOf(cell: string): 'ok' | 'error' {
       return 'error';
     }
     return 'ok';
+  }
+  // move: destructive transfer (assign/arg/return) is for owners only —
+  // const returns soundly instead (#454); borrows/fields/elements refuse
+  // (E004/E016, E003, E007, E009). Copy-stores (field/elem) are legal from
+  // every readable source except const pushes (E003).
+  if (cell.startsWith('move:')) {
+    const src = /src=([^;]+)/.exec(cell)?.[1] ?? '';
+    const pos = /pos=([^;]+)$/.exec(cell)?.[1] ?? '';
+    if (src === 'local' || src === 'param') return 'ok';
+    if (src === 'const') return pos === 'return' || pos === 'field' ? 'ok' : 'error';
+    if (src === 'ref') return 'error';
+    if (src === 'field') return pos === 'arg' || pos === 'return' ? 'error' : 'ok';
+    if (src === 'field-param') return pos === 'elem' ? 'ok' : 'error';
+    return pos === 'field' || pos === 'elem' ? 'ok' : 'error'; // elem source
   }
   // spawn-join / error-exit / cascade / error-path / throw-site
   return cell.includes('e415') ? 'error' : 'ok';
