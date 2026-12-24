@@ -1,0 +1,2 @@
+error[E415]
+catch clause type 'WeirdError' does not match the errors (FileError | NetError) thrown in this try

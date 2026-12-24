@@ -2548,6 +2548,25 @@ after=2→0, Arc/heap arcs=2 heap=2→0 (через временный RED-CHECK
 09-cleanup.md буллет #433. Порядок в раунде: release старого → assign →
 retain (Ident/Member/Index init).
 
+**#434 закрыт (async union-catch bind).** Корень: `catch (e: A | B)` —
+`resolveType(TypeUnion)` даёт `'void *'` → клауза проваливалась в wildcard-ветку
+диспетчера, `emitArm` пропускал бинд → тело писало `e.message` без декларации
+(invalid C; sync-зеркало работало). Фикс (async-stmt.ts, try/catch-эмиссия):
+(1) нормализация клауз детектит `typeAnn.kind === 'TypeUnion'` → `unionMembers`
+(dedupe, `Error→TscError`), каждый член обязан входить в слот try — иначе E415;
+(2) диспетчер union-слота: guard — дизъюнкция тегов (`tag == _Err_A || tag == _Err_B`),
+члены регистрируются в `matchedCls`; (3) `emitArm`: бинд `TscError e = tag ? _0._base : _1._base`
+(тернарник по слайсам `._base`, последний arm — default; СДВИГ sync-паттерна из
+match.ts isUnionCatch), `e` — borrow, `Result_free` arm-а владеет. Готча: бинд
+не эмитится если param не используется (sync-чётность). Кейсы:
+mx-async-multi-throw-loop ([R], клетка async union-catch → аудит 105/104/1),
+mx-async-union-catch-mismatch ([E], E415 на член вне слота). ГОТЧА проектирования:
+`catch (e: Error)` на union-слоте в async — по-прежнему E415 (нет базового арма,
+осознанное расхождение с sync #356 p2, задокументировано в §7.7 E415-контрактах) —
+если понадобится, это отдельная фича (wildcard+бинд базы), не баг. Дрейфа голдов
+нет (10-async 241 без изменений). Спека: 10-async-ownership §7.7 «Union-catch
+клауза» + E415-контракты, 09-errors.md буллет union-catch (кросс-ссылка).
+
 Аудит окупился дважды прямо при написании: поймал ложный пин в моей же карте
 (push-move = E002-кейс, не рост) и guard — две ошибки структуры (несортированный
 ALL_CELLS, заглушенный N/A-чек). Готч: сьюты `test/spec/**` импортируют движок

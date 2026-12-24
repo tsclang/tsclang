@@ -279,6 +279,10 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     cells: ['error-exit:ctx=async;exit=finally-with-catch'],
     note: 'finally-local hoisted into a state field inside a loop — drop-on-overwrite covers every round but the last (#433)',
   },
+  '09-errors/matrix/mx-async-multi-throw-loop': {
+    cells: ['error-exit:ctx=async;exit=union-catch'],
+    note: 'union-catch arm: OR-of-tags guard + TscError base borrow, Result_free owns per round (#434)',
+  },
 
   // -----------------------------------------------------------------------
   // spawn-join — 09-errors/matrix mx-spawn-* (#355 p.13)

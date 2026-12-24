@@ -1418,7 +1418,25 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         const clauses = (s.catches ?? []).map((cc: CatchClause) => {
           if (cc.param && !cc.typeAnn) throw ctx.errorCode('E111', cc);
           let cpct: string | null = null;
-          if (cc.param) {
+          // #434: a union annotation (catch (e: A | B)) resolves as 'void *'
+          // and used to fall through to the wildcard arm — the body then
+          // referenced an undeclared `e` (invalid C). Normalize it like the
+          // sync path (#356): the arm is guarded by the member tags and
+          // binds the shared TscError base. cpct stays null — the arm is
+          // driven by unionMembers instead of a single slot class.
+          let unionMembers: string[] | null = null;
+          if (cc.param && cc.typeAnn?.kind === 'TypeUnion') {
+            const dstNames = slotErrNames.length > 1 ? slotErrNames : [slotErrCls!];
+            unionMembers = [...new Set(cc.typeAnn.types.map((t) => {
+              const m = ctx.resolveType(t);
+              return m === 'Error' ? 'TscError' : m;
+            }))];
+            for (const m of unionMembers) {
+              if (m === 'void *' || !dstNames.includes(m)) {
+                throw ctx.errorCode('E415', cc, { detail: `TypeError: catch clause type '${m}' does not match the errors (${dstNames.join(' | ')}) thrown in this try` });
+              }
+            }
+          } else if (cc.param) {
             const annRaw = ctx.resolveType(cc.typeAnn!);
             cpct = annRaw === 'Error' ? 'TscError' : annRaw;
             const dstNames = slotErrNames.length > 1 ? slotErrNames : [slotErrCls!];
@@ -1426,21 +1444,33 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
               throw ctx.errorCode('E415', cc, { detail: `TypeError: catch clause type '${annRaw}' does not match the errors (${dstNames.join(' | ')}) thrown in this try` });
             }
           }
-          return { cc, cpct };
+          return { cc, cpct, unionMembers };
         });
         const allCatchParams = (s.catches ?? []).map((c2: CatchClause) => c2.param).filter((pn): pn is string => !!pn);
         // One arm's emission: bind (borrow), body with live-slot
         // registration, and the fall-through free.
-        const emitArm = (cc: CatchClause, cpct: string | null, errExpr: string): void => {
+        const emitArm = (cc: CatchClause, cpct: string | null, errExpr: string, unionMembers: string[] | null = null): void => {
           const paramUsed = cc.param ? JSON.stringify(cc.body).includes(`"name":"${cc.param}"`) : false;
-          if (cc.param && cpct && cpct !== 'void *') {
+          if (cc.param && unionMembers) {
+            // #434: TS union semantics — only members common to every arm
+            // are reachable, so `e` binds the shared TscError `_base` slice
+            // (a borrow: the Result slot keeps ownership), mirroring the
+            // sync union-catch (#356). The arm guard has already pinned the
+            // tag to one of the members; the ternary picks the slice.
+            const sliceOf = (m: string) => `${errExpr}${slotErrNames.length > 1 ? `._${slotErrNames.indexOf(m)}` : ''}${m === 'TscError' ? '' : '._base'}`;
+            const bindExpr = unionMembers.length === 1
+              ? sliceOf(unionMembers[0])
+              : unionMembers.slice(0, -1).map((m) => `${errExpr}.tag == _Err_${m} ? ${sliceOf(m)} : `).join('') + sliceOf(unionMembers[unionMembers.length - 1]);
+            if (paramUsed) lines.push(`${I}    TscError ${cc.param} = ${bindExpr};`);
+          } else if (cc.param && cpct && cpct !== 'void *') {
             lines.push(`${I}    ${paramUsed ? `${cpct} ${cc.param} = ${errExpr};` : `(void)${errExpr};`}`);
           }
           // Define the catch param in scope so member access on it (e.message)
           // resolves through the Ident route (inherited `._base` fix), not as
           // a bare unknown symbol.
           ctx.pushScope();
-          if (cc.param && cpct && cpct !== 'void *') ctx.define(cc.param, { ctype: cpct });
+          if (cc.param && unionMembers) ctx.define(cc.param, { ctype: 'TscError' });
+          else if (cc.param && cpct && cpct !== 'void *') ctx.define(cc.param, { ctype: cpct });
           if (freeFn) ctx._resultSlotStack.push({ res: slotRes, freeFn, catchParams: allCatchParams });
           for (const cs of cc.body?.body || []) ctx._emitAsyncRegStmt(cs, lines, actx, I + '    ');
           ctx._resultSlotStack.pop();
@@ -1463,21 +1493,27 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           const matchedCls = new Set<string>();
           let chainOpened = false;
           let sawWildcard = false;
-          for (const { cc, cpct } of clauses) {
+          for (const { cc, cpct, unionMembers } of clauses) {
             if (sawWildcard) continue; // dead after the catch-all arm (TS order)
-            const isWildcard = !cc.param || cpct === 'void *';
+            const isWildcard = !cc.param || (!unionMembers && cpct === 'void *');
+            // #434: a union clause matches any of its member tags
+            const tagTest = unionMembers
+              ? unionMembers.map((m) => `${slotRes}.error.tag == _Err_${m}`).join(' || ')
+              : `${slotRes}.error.tag == _Err_${cpct}`;
             const guard = isWildcard
               ? `${chainOpened ? '} else' : 'if (1)'} {`
-              : `${chainOpened ? '} else if' : 'if'} (${slotRes}.error.tag == _Err_${cpct}) {`;
+              : `${chainOpened ? '} else if' : 'if'} (${tagTest}) {`;
             lines.push(`${I}    ${guard}`);
             chainOpened = true;
             if (isWildcard) {
               sawWildcard = true;
+            } else if (unionMembers) {
+              for (const m of unionMembers) matchedCls.add(m);
             } else {
               matchedCls.add(cpct!);
             }
-            const errExpr = isWildcard ? `${slotRes}.error._0` : `${slotRes}.error._${slotErrNames.indexOf(cpct!)}`;
-            emitArm(cc, cpct, errExpr);
+            const errExpr = isWildcard ? `${slotRes}.error._0` : unionMembers ? `${slotRes}.error` : `${slotRes}.error._${slotErrNames.indexOf(cpct!)}`;
+            emitArm(cc, cpct, errExpr, unionMembers);
           }
           const unmatched = slotErrNames.filter((c) => !matchedCls.has(c));
           if (!sawWildcard && unmatched.length > 0) {
@@ -1522,8 +1558,8 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           // Single-class slot: the first clause catches everything the try
           // throws; later clauses of the same class are unreachable per TS
           // catch order (all clauses were validated above).
-          const { cc, cpct } = clauses[0];
-          emitArm(cc, cpct, `${slotRes}.error`);
+          const { cc, cpct, unionMembers } = clauses[0];
+          emitArm(cc, cpct, `${slotRes}.error`, unionMembers);
         }
         lines.push(`${I}}`);
       } else {

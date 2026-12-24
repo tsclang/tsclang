@@ -1,0 +1,10 @@
+// #434 (negative): a union catch clause naming a class this try cannot
+// throw is a loud E415 — it used to resolve as 'void *', silently become
+// the wildcard arm and emit the body against an undeclared `e`.
+class FileError extends Error { constructor(msg: string) { super(msg); } }
+class NetError extends Error { constructor(msg: string) { super(msg); } }
+class WeirdError extends Error { constructor(msg: string) { super(msg); } }
+async function failF(p: string): void throws FileError | NetError { throw new FileError(p); }
+async function main(): void {
+    try { await failF("a.txt"); } catch (e: FileError | WeirdError) { console.log(e.message); }
+}
