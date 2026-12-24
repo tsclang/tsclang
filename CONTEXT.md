@@ -2520,9 +2520,10 @@ catch-return-error так и построен; catch-параметр в async �
 усилились (mx-sync-try-body-rest-owned + throw-plain-error-union — новая строка
 `tsc_string_release(s)` в arm-end). Кейсы: mx-{sync,async}-catch-return-error,
 mx-async-value-slot-dropped ([R], gcc-green after=0×3); coverage-map +3 клетки.
-Follow-up (новое ишью): Promise.all group-extraction кладёт значения в C-локали
-кейса без релиза + непродвинутая локальная extraction-ветка — тот же корень,
-отдельный дизайн (локали через resumption-границы, пересекается с #435).
+Follow-up #445: Promise.all group-extraction кладёт значения в C-локали
+кейса без релиза (репро after=6) + непродвинутая локальная extraction-ветка
+(async-stmt.ts:706-707) — тот же корень, отдельный дизайн (локали через
+resumption-границы, пересекается с #435).
 
 Аудит окупился дважды прямо при написании: поймал ложный пин в моей же карте
 (push-move = E002-кейс, не рост) и guard — две ошибки структуры (несортированный
