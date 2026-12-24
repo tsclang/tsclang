@@ -45,6 +45,11 @@ export interface SymbolInfo {
   _movedFields?: string[];
   _movedLine?: number;
   _movedSourceNode?: unknown;
+  // #435: catch param and its alias chain — `catch (e) { const t = e; ... }`.
+  // The bound error is a borrow of the Result slot's payload (or the TscError
+  // base union-ternary); aliases do NOT take ownership, so no cleanup is
+  // registered for them and the flag propagates through further aliases.
+  _catchBorrow?: boolean;
   _refBorrowCount?: number;
   _mutBorrowed?: boolean;
   _mutQuarantined?: boolean;

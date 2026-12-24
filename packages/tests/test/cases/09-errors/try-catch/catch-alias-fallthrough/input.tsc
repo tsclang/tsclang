@@ -1,0 +1,15 @@
+// A catch-param alias in a fall-through arm: const t = e; console.log(t.message).
+// The alias is a borrow of the Result slot's payload — the struct copy shares
+// the refcounted message. It must NOT register its own AppError_free (that
+// was a second release on refcount 1: the slot's Result_free owns it).
+// Target: message printed once, before=0 / after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+function relayFall(path: string): void {
+    try { fail(path); } catch (e: AppError) { const t = e; console.log(t.message); }
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+relayFall("a.txt");
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

@@ -2263,7 +2263,26 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
         // #391 flags (_inferredArcInner / _isInferredArc) are computed near
         // suppressConst above — the declaration needs them for the const
         // qualifier decision.
+        // #435: `const t = e` where `e` is a catch param — the alias is a
+        // borrow of the Result slot's payload (struct copy shares the
+        // refcounted buffer), NOT an owned instance: the slot's own release
+        // (Result_free / arm fall-through slot free) owns it. Registering a
+        // cleanup here would be a second release on refcount 1.
+        const _catchAlias = init?.kind === 'Ident' && ctx.lookup(init.name)?._catchBorrow === true;
+        if (_catchAlias) {
+          // Register the alias name in the live slot that owns the source
+          // catch param: `throw t` must skip that slot's free exactly like
+          // `throw e` does — the struct copy in the propagated result shares
+          // the refcounted payload, a slot release under it is a premature
+          // free (#435). Innermost-first keeps nested try scoping correct,
+          // and chains (`const u = t`) recurse through the same check.
+          for (let i = ctx._resultSlotStack.length - 1; i >= 0; i--) {
+            const sl = ctx._resultSlotStack[i];
+            if (sl.catchParams.includes(init.name)) { sl.catchParams.push(name); break; }
+          }
+        }
         ctx.define(name, { ctype, varKind, constValue, initNode: init,
+                            ...(_catchAlias ? { _catchBorrow: true } : {}),
                             ...(isStringRef ? { isStringRef: true } : {}),
                             ...(_refInnerType ? { isPointer: true, derefType: _refInnerType } : {}),
                             ...(_isPtrByCtype ? { isPointer: true } : {}),
@@ -2282,11 +2301,12 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
         }
         // Register cleanup for class variables with owned resources: string
         // fields, a throws _base message, or class-typed fields that cascade
-        // into their own _free (#354)
+        // into their own _free (#354). Skipped for catch-param aliases (#435):
+        // the slot release owns the payload, an alias free would double-release.
         if (init && ctx.classes.has(ctype)) {
           ctx._ensureClassFree(ctype);
           const freeFn = ctx.classes.get(ctype)?._classFreeFn;
-          if (freeFn) ctx._registerCleanup(`${freeFn}(&${name})`);
+          if (freeFn && !_catchAlias) ctx._registerCleanup(`${freeFn}(&${name})`);
         }
         // Track pool vars for auto-drop at block exit
         if (ctype?.endsWith(' *') && ctx._currentBlockPoolVars) {

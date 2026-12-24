@@ -256,6 +256,10 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   '09-errors/matrix/mx-async-catch-break': { cells: ['error-exit:ctx=async;exit=break'] },
   '09-errors/matrix/mx-async-catch-continue': { cells: ['error-exit:ctx=async;exit=continue'] },
   '09-errors/matrix/mx-async-rethrow-ident': { cells: ['error-exit:ctx=async;exit=rethrow-ident'] },
+  '09-errors/matrix/mx-async-rethrow-alias': {
+    cells: ['error-exit:ctx=async;exit=rethrow-alias'],
+    note: 'catch-param alias rethrow: _catchBorrow chain — no cleanup registration, alias joins the slot catchParams so the rethrow skips the slot free (#435)',
+  },
   '09-errors/matrix/mx-async-rethrow-wrap': {
     cells: ['error-exit:ctx=async;exit=rethrow-wrap'],
     note: 'identity wrapper: conservative transfer across the state machine (#431)',

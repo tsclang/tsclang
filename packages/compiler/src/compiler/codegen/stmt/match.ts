@@ -566,7 +566,7 @@ export function _emitCatchBodies(ctx: CodeGenContext, catches: CatchClause[], re
           lines.push(`${I}TscError ${c.param} = ${bindExpr};`);
         }
         ctx.pushScope();
-        if (paramUsed && errTypes.length > 0) ctx.define(c.param!, { ctype: 'TscError' });
+        if (paramUsed && errTypes.length > 0) ctx.define(c.param!, { ctype: 'TscError', _catchBorrow: true });
         ctx.visitBlock(c.body, lines, depth);
         ctx.popScope();
       } else {
@@ -587,7 +587,7 @@ export function _emitCatchBodies(ctx: CodeGenContext, catches: CatchClause[], re
           lines.push(`${I}(void)${errExpr};`);
         }
         ctx.pushScope();
-        ctx.define(c.param!, { ctype: errClass });
+        ctx.define(c.param!, { ctype: errClass, _catchBorrow: true });
         ctx.visitBlock(c.body, lines, depth);
         ctx.popScope();
       }
@@ -624,7 +624,7 @@ export function _emitCatchBodies(ctx: CodeGenContext, catches: CatchClause[], re
           lines.push(`${II}(void)${errExpr};`);
         }
         ctx.pushScope();
-        ctx.define(c.param!, { ctype: errClass });
+        ctx.define(c.param!, { ctype: errClass, _catchBorrow: true });
         ctx.visitBlock(c.body, lines, depth + 1);
         ctx.popScope();
       }

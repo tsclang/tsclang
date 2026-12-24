@@ -1,0 +1,19 @@
+// #431 matrix error-exit:ctx=async;exit=rethrow-alias — rethrow through a
+// local alias: const t = e; throw t; The arm-local declaration must be
+// emitted in the poll fn (hoisted into the state struct when it must
+// survive resumption). The alias shares the slot's single reference — no
+// double release, no leak. Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+async function relay(path: string): void throws AppError {
+    try { await fail(path); } catch (e: AppError) { const t = e; throw t; }
+}
+async function main(): void {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    for (let i: i32 = 0; i < 3; i++) {
+        try { await relay("a.txt"); } catch (e: AppError) { console.log(e.message); }
+    }
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

@@ -2567,6 +2567,36 @@ mx-async-union-catch-mismatch ([E], E415 на член вне слота). ГО�
 нет (10-async 241 без изменений). Спека: 10-async-ownership §7.7 «Union-catch
 клауза» + E415-контракты, 09-errors.md буллет union-catch (кросс-ссылка).
 
+**#435 закрыт (catch-param alias = формализованный borrow).** Корень длиннее,
+чем в issue: декларация `AppError t = e;` в arm-е эмитилась корректно (попутно
+починено #444), invalid C давал СТРАЙ-ФРИ — scan.ts мистайпит `t` (Ident-init
+от catch-параметра не в preScanTypes → inferType → `int32_t`) → не промоутится →
+async-stmt фолбэк `ctx.visitStmt` → vardecl регистрирует `AppError_free(&t)` →
+top-level cleanup-стек (async-тела не пушат frames) → драйвер флашит в
+`int main(void)`. Три ноги фикса: (1) флаг `_catchBorrow` на SymbolInfo — ставят
+все define catch-параметров (async emitArm ×2, sync match.ts ×3), vardecl при
+`const t = e` от borrow-символа не регистрирует cleanup и пропагейтит флаг
+(цепочки `const u = t`); (2) алиас регистрируется в `catchParams` живого слота
+(innermost-first) — `throw t` пропускает слот-фри как `throw e`, без этого
+`self->_result = {.error = t}` + `Result_free` слота = преждевременный release
+(мусор в message — поймано рантайм-зондом, НЕ компиляцией!); (3) sync
+fall-through-поза (`const t = e; log(t.message)`) — тот же double-release был
+замаскированным UAF (freed counter читался как 0), выживал по везению
+аллокатора — теперь единственный release это слот-фри. ГОТЧА окружения: gcc в
+этом шелле молча падает exit-1 (DLL-shadowing в PATH) — лечится префиксом
+`PATH=/c/msys64/mingw64/bin:$PATH`; syncfall.mjs-зонд печатает в stdout, а не
+пишет файл — редайректить. ГОТЧА теста: голд бутстрапить ПОСЛЕ полного фикса
+(мой первый бутстрап с промежуточной версии без ноги-2). Кейсы:
+mx-async-rethrow-alias ([R], клетка async rethrow-alias, долг аудита закрыт
+105/105/0), try-catch/catch-alias-fallthrough ([R], sync UAF-поза). Дрейфа
+голдов нет (09 172, 10-async 241, 04-ownership 244, 05/07 C-compare чисто);
+sync throw-поза не изменилась (throw-suppression существовал и до фикса).
+Follow-up подан: await-crossing alias (`const t = e; await x; throw t`) —
+мистайп + непромоутен = invalid C, нужна промоушен+owner-семантика. Спека:
+09-cleanup.md Ident-поза bullet (контракт borrow), 09-errors.md #375-буллет,
+10-async-ownership §7.7 «Алиас catch-параметра» (включая известное ограничение
+await-crossing).
+
 Аудит окупился дважды прямо при написании: поймал ложный пин в моей же карте
 (push-move = E002-кейс, не рост) и guard — две ошибки структуры (несортированный
 ALL_CELLS, заглушенный N/A-чек). Готч: сьюты `test/spec/**` импортируют движок

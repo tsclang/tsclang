@@ -1469,8 +1469,8 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           // resolves through the Ident route (inherited `._base` fix), not as
           // a bare unknown symbol.
           ctx.pushScope();
-          if (cc.param && unionMembers) ctx.define(cc.param, { ctype: 'TscError' });
-          else if (cc.param && cpct && cpct !== 'void *') ctx.define(cc.param, { ctype: cpct });
+          if (cc.param && unionMembers) ctx.define(cc.param, { ctype: 'TscError', _catchBorrow: true });
+          else if (cc.param && cpct && cpct !== 'void *') ctx.define(cc.param, { ctype: cpct, _catchBorrow: true });
           if (freeFn) ctx._resultSlotStack.push({ res: slotRes, freeFn, catchParams: allCatchParams });
           for (const cs of cc.body?.body || []) ctx._emitAsyncRegStmt(cs, lines, actx, I + '    ');
           ctx._resultSlotStack.pop();
