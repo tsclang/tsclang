@@ -1,0 +1,16 @@
+// [R] #457 arc-assign:rhs=call;form=reassign — transfer the rc=1 call
+// result + drop-old release (after=0).
+class Node { value: i32; }
+function mk(v: i32): Arc<Node> {
+    let n = new Arc<Node>();
+    n.value = v;
+    return n;
+}
+function run(): void {
+    let a = new Arc<Node>();
+    a = mk(5);
+    console.log(a.value);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_arcs());";
+run();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_arcs());";

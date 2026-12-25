@@ -3221,3 +3221,39 @@ BORROW_LOCAL_NA очищена → 268 клеток / 0 debt; coverage-map +2; �
 04-borrow.md (правило 2 — оба порядка + код ошибки) и 04-invariants.md
 (строка ref-при-mut → покрыто). Счётчики: 04-ownership 293 (+2), 05/06/07/08
 без изменений.
+
+## 99. #457 — Arc reassign: drop-old release + retain/transfer/borrow по RHS (2026-12-25)
+
+**Рана**: присваивание в уже инициализированный Arc-слот эмитилось голым
+C-store: displaced-блок никогда не релизился (after=1 во всех 5 RHS-позах);
+handle-поза дополнительно без retain (двойной release на scope-exit),
+field-read — borrow-copy в cleanup-слот (лишний release чужого владения).
+
+**Фикс — `_tryArcLocalAssign`** (arc-helpers.ts, вызов из assignToC после
+Ident-гейтов/E001): перехватчик всего стейтмента по образцу
+`_tryArcFieldAssign`. RHS-позы: new → alloc в temp + ctor/дефолты + drop-old;
+handle (isArc-Ident того же inner) → retain-первым (self-assign безопасен) +
+drop-old; Call (вкл. clone/upgrade) → temp + drop-old + transfer; Member
+field-read → drop-old + borrow; null → drop-old + NULL. Не-Arc RHS → false
+(generic-путь, прежнее поведение).
+
+**Состояния владения слота** (триада, флаги на SymbolInfo через index
+signature): `_arcShareRef` (retain-копия: cleanup release-only, drop-old
+release-only — ресурсы pointee принадлежат primary) / `_arcBorrowSlot`
+(field-read|null: cleanup снят, дропать нечего) / default primary (X_free +
+release). vardecl handle-init помечает `_arcShareRef`. Каждый reassign
+ресинкает cleanup: `ctx._arcCleanupRemove(name)` (новый метод codegen.ts —
+точный матчер двух форм регистрации, в отличие от substring-широкого
+`_suppressCleanupFor`) + `_registerSymCleanup` нужной формы. Один слот может
+гулять primary → share → primary → borrow (пин arc-reassign-ownership-walk).
+
+**Готча**: `_registerSymCleanup` кладёт в фрейм ОБЪЯВЛЕНИЯ слота (не текущий
+блок) — слот, объявленный вне цикла, не релизится на каждой итерации.
+CLI `build` сгенерил CMakeLists.txt в кейс-папках — удалять после генерации
+expected.c. `tsc_arc_release` не NULL-safe — все drop-old NULL-guarded.
+
+**Изменения**: 6 [R]-кейсов arc-reassign-{new,handle,call,clone,field-read,
+ownership-walk} (after=0); ARC_ASSIGN_NA очищена → 273 клетки / 0 debt;
+coverage-map +6 записей; спека 04-arc-weak.md (таблица +4 reassign-строки,
+абзац «состояния владения и ресинк cleanup») и 04-invariants.md (reassign →
+покрыто 5/5). Счётчики: 04-ownership 299 (+6), 05–08 без изменений.

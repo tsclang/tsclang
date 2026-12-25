@@ -336,8 +336,9 @@ export type BorrowAwaitCell =
 //   clone      — a deep copy is a fresh block with refcount=1;
 //   field-read — o.inner into a fresh slot is a borrow: no retain, no slot
 //                cleanup — the owner stays the sole owner.
-// form=reassign (drop-old release + the RHS rule) is blocked by #457:
-// reassign emits a bare store — the displaced block is never released.
+// form=reassign (#457): the same RHS rules plus a drop-old release of the
+// displaced reference; the slot's scope cleanup is resynced to the new
+// ownership state (share → release-only, borrow → none).
 
 export const ARC_ASSIGN_RHS = [
   'new-arc',   // new T() under an Arc expectation — fresh block
@@ -352,16 +353,9 @@ export const ARC_ASSIGN_FORMS = ['init', 'reassign'] as const;
 export type ArcAssignCell =
   `arc-assign:rhs=${(typeof ARC_ASSIGN_RHS)[number]};form=${(typeof ARC_ASSIGN_FORMS)[number]}`;
 
-// Blocked by open bug #457 (stage C rule): reassign on an Arc binding never
-// releases the displaced block (handle/field reassign also skip the retain)
-// — every reassign pose leaks exactly one block (after=1).
-export const ARC_ASSIGN_NA: Partial<Record<ArcAssignCell, string>> = {
-  'arc-assign:rhs=new-arc;form=reassign': 'reassign emits a bare store — the displaced block is never released — #457',
-  'arc-assign:rhs=handle;form=reassign': 'reassign emits a bare store — no release of the old, no retain of the new — #457',
-  'arc-assign:rhs=call;form=reassign': 'reassign emits a bare store — the displaced block is never released — #457',
-  'arc-assign:rhs=clone;form=reassign': 'reassign emits a bare store — the displaced block is never released — #457',
-  'arc-assign:rhs=field-read;form=reassign': 'reassign emits a bare store — the displaced block is never released — #457',
-};
+// #457 fixed every reassign pose (drop-old + the RHS rule above) — no cell
+// is blocked anymore.
+export const ARC_ASSIGN_NA: Partial<Record<ArcAssignCell, string>> = {};
 
 // ---------------------------------------------------------------------------
 // Domain: arc-field — Arc-valued class fields through the owner lifecycle
@@ -696,8 +690,7 @@ export function expectedKindOf(cell: string): 'ok' | 'error' {
     return 'error';
   }
   // arc/weak (#447 E4): rejects are compile errors; a Weak deref without
-  // upgrade is E022; everything else is a legal-behavior pin (arc-assign
-  // reassign cells are NA'd out upstream — #457).
+  // upgrade is E022; everything else is a legal-behavior pin.
   if (cell.startsWith('arc-reject:')) {
     return 'error';
   }

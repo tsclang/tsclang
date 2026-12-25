@@ -700,9 +700,9 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
 
   // -----------------------------------------------------------------------
   // arc-assign — 04-ownership/arc (#447 E4). 04-arc-weak.md retain rules:
-  // what the RHS is when it lands in an Arc slot. The reassign half of the
-  // product is NA'd upstream (#457: a bare store never releases the
-  // displaced block); these pin the init half.
+  // what the RHS is when it lands in an Arc slot. Init poses pin the base
+  // rules; reassign poses (#457) pin drop-old release + the same RHS rule
+  // with the slot cleanup resynced to the new ownership state.
   // -----------------------------------------------------------------------
   '04-ownership/arc/arc-create': {
     cells: ['arc-assign:rhs=new-arc;form=init'],
@@ -723,6 +723,30 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   '04-ownership/arc/arc-field-read-init': {
     cells: ['arc-assign:rhs=field-read;form=init'],
     note: 'reading o.inner into a fresh slot is a borrow — no retain, no slot cleanup',
+  },
+  '04-ownership/arc/arc-reassign-new': {
+    cells: ['arc-assign:rhs=new-arc;form=reassign'],
+    note: '#457: drop-old release before the new tsc_arc_alloc lands (after=0)',
+  },
+  '04-ownership/arc/arc-reassign-handle': {
+    cells: ['arc-assign:rhs=handle;form=reassign'],
+    note: '#457: retain the borrowed handle + drop-old — both slots own their own ref',
+  },
+  '04-ownership/arc/arc-reassign-call': {
+    cells: ['arc-assign:rhs=call;form=reassign'],
+    note: '#457: transfer the rc=1 call result + drop-old release',
+  },
+  '04-ownership/arc/arc-reassign-clone': {
+    cells: ['arc-assign:rhs=clone;form=reassign'],
+    note: '#457: transfer the fresh clone block + drop-old release',
+  },
+  '04-ownership/arc/arc-reassign-field-read': {
+    cells: ['arc-assign:rhs=field-read;form=reassign'],
+    note: '#457: the slot turns into a borrow — no retain, its scope cleanup is removed',
+  },
+  '04-ownership/arc/arc-reassign-ownership-walk': {
+    cells: ['arc-assign:rhs=handle;form=reassign', 'arc-assign:rhs=call;form=reassign', 'arc-assign:rhs=field-read;form=reassign'],
+    note: '#457: one slot walks primary → share → primary → borrow; every transition drops the displaced ref and resyncs the cleanup',
   },
 
   // -----------------------------------------------------------------------

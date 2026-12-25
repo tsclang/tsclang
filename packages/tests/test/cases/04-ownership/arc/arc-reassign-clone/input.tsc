@@ -1,0 +1,14 @@
+// [R] #457 arc-assign:rhs=clone;form=reassign — transfer the fresh clone
+// block + drop-old release (after=0).
+class Node implements Clone { value: i32; }
+function run(): void {
+    let a = new Arc<Node>();
+    a.value = 7;
+    let c = new Arc<Node>();
+    c = a.clone();
+    console.log(a.value);
+    console.log(c.value);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_arcs());";
+run();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_arcs());";

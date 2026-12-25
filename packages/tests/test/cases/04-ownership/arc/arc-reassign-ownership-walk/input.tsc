@@ -1,0 +1,31 @@
+// [R] #457 ownership-state walk on one slot: primary(new) -> share(handle
+// retain) -> primary(call transfer) -> borrow(field-read, cleanup removed).
+// Every transition drops the displaced reference and resyncs the slot's
+// scope cleanup (after=0).
+class Inner { v: i32; }
+class Owner {
+    inner: Arc<Inner>;
+    constructor() {
+        this.inner = new Inner();
+        this.inner.v = 3;
+    }
+}
+function mk(v: i32): Arc<Inner> {
+    let n = new Arc<Inner>();
+    n.v = v;
+    return n;
+}
+function run(): void {
+    let x = new Arc<Inner>();      // primary
+    let y = new Arc<Inner>();      // primary
+    x = y;                          // x becomes share (retain y, drop old x-block)
+    console.log(x.v);
+    x = mk(5);                      // x becomes primary again (transfer rc=1)
+    console.log(x.v);
+    let o = new Owner();
+    x = o.inner;                    // x becomes borrow (no retain, no cleanup)
+    console.log(x.v);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_arcs());";
+run();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_arcs());";

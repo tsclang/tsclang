@@ -902,7 +902,10 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           if (initSym3?.isArc) {
             const innerType3 = initSym3.derefType;
             p(`${innerType3} *${name} = tsc_arc_retain(${init.name});`);
-            ctx.define(name, { ctype: `${innerType3} *`, varKind, isPointer: true, isArc: true, derefType: innerType3 });
+            // #457: a retain copy is a SHARE slot — its reassign drop-old is
+            // release-only (the pointee's resources belong to the primary
+            // owner), tracked through _arcShareRef.
+            ctx.define(name, { ctype: `${innerType3} *`, varKind, isPointer: true, isArc: true, derefType: innerType3, _arcShareRef: true });
             ctx._registerCleanup(`tsc_arc_release(${name})`);
             return;
           }

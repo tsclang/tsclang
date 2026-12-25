@@ -17,6 +17,10 @@ let node: Arc<Node> = new Node();  // refcount = 1
 | `let b = a` / `let b: Arc<T> = a` (#414) | ARC Retain | `Node *b = tsc_arc_retain(a);` + cleanup: `tsc_arc_release(b);` |
 | `const b = a` / `const b: Arc<T> = a` (#414) | ARC Retain | `Node *b = tsc_arc_retain(a);` + cleanup: `tsc_arc_release(b);` |
 | `b = a` (reassign) | ARC Retain | retain new + release old + assign |
+| `x = new T(...)` / `x = new Arc<T>()` (reassign, #457) | Drop-old + новый блок | alloc в temp + ctor/дефолты + drop-old + assign |
+| `x = mk()` / `x = a.clone()` (reassign, #457) | Drop-old + transfer | drop-old + assign (результат уже `refcount = 1`, без retain) |
+| `y = o.inner` (reassign, #457) | Заём | drop-old + assign без retain; cleanup слота снимается — слот перестаёт владеть (как init-поза заёма выше) |
+| `x = null` (reassign, #457) | Drop-old | drop-old + `x = NULL;` — слот перестаёт владеть |
 | `a.clone()` / `structuredClone(a)` | **Deep copy** — новый Arc, не retain (#387) | `Counter *b = Counter_clone(a);` — `tsc_arc_alloc` + копия полей, `refcount = 1`; требует `implements Clone` (см. [04-clone.md](04-clone.md)) |
 
 Инферред-биндинги (без аннотации типа) владеют ссылкой наравне с аннотированными (#391):
@@ -29,6 +33,12 @@ let node: Arc<Node> = new Node();  // refcount = 1
 | `let y = a.field` / `let e = arr[i]` | **Заём** — копия хендла, владелец жив | `Node *y = a->field;` — без cleanup |
 
 **Правило смерти слота (#394).** Каждая точка смерти Arc-слота, владеющего единственной ссылкой, дропает pointee по конвенции primary-slot: `X_free(p); tsc_arc_release(p)` — `X_free` каскадом освобождает ресурсы самого класса (string/array/nested-class/weak/arc-поля), а голый `tsc_arc_release` остаётся только когда классу нечем владеть (нет `X_free` — нет и вызова). Точки: объявление слота, reassign (drop-old), выход из блока, unwrap throws-результата в `try`-ok-ветке, `w.upgrade()` во временный слот, отброшенное значение value-arm Result, копия-retain. Retain-копии (`let b = a`) регистрируют только `tsc_arc_release` — чужая ссылка не даёт права разбирать pointee.
+
+**Состояния владения слота и ресинк cleanup (#457).** Reassign-поза меняет не только значение, но и состояние владения слота, а с ним — форму его scope-cleanup (пере-регистрируется на каждую смену, «resync»):
+- **primary** — слот владеет единственной ссылкой (init из `new`/`mk()`/`clone()`/unwrap): cleanup `X_free(x); tsc_arc_release(x)`, drop-old по конвенции primary;
+- **share** — retain-копия (`let b = a`, `x = y`): cleanup `tsc_arc_release(x)`, drop-old — только release (ресурсы pointee принадлежат primary-владельцу);
+- **borrow** — заём (`y = o.inner`, `x = null`): cleanup отсутствует, drop-old нечего дропать — слот перестал владеть.
+Последующие reassign-позы переводят слот между состояниями (primary → share → primary → borrow — пин-кейс `arc-reassign-ownership-walk`); самоприсваивание `x = x` безопасно: retain идёт до drop-old.
 
 C-квалификатор `const` на Arc-биндингах не эмитится: `tsc_arc_release` декрементирует `_refcount` pointee, а const-указатель делает его read-only. Семантическая константность `const` (запрет переприсваивания) проверяется на уровне TSClang.
 

@@ -1,0 +1,13 @@
+// [R] #457 arc-assign:rhs=new-arc;form=reassign — drop-old release
+// before the new tsc_arc_alloc lands in the slot (after=0).
+class Node { value: i32; }
+function run(): void {
+    let x = new Arc<Node>();
+    x.value = 1;
+    x = new Arc<Node>();
+    x.value = 2;
+    console.log(x.value);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_arcs());";
+run();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_arcs());";

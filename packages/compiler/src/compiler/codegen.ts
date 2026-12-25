@@ -2089,6 +2089,31 @@ class Context {
     }
   }
 
+  // #457: strip an Arc slot's scope-exit release from every cleanup frame
+  // (block / loop-body / throws-owned). Unlike _suppressCleanupFor's
+  // substring matchers, only the slot's exact registration shapes match —
+  // `tsc_arc_release(x)` and `X_free(x); tsc_arc_release(x)` — so nothing
+  // belonging to another variable can be caught. Used when a reassign
+  // changes the slot's ownership state (share/borrow resync).
+  _arcCleanupRemove(varName: string) {
+    const matches = (s: string) =>
+      s === `tsc_arc_release(${varName})` ||
+      (s.endsWith(`; tsc_arc_release(${varName})`) && s.includes(`(${varName}); `));
+    for (let b = this._blockCleanupStack.length - 1; b >= 1; b--) {
+      const level = this._blockCleanupStack[b];
+      for (let i = level.list.length - 1; i >= 0; i--) {
+        if (matches(level.list[i])) level.list.splice(i, 1);
+      }
+      level.set = new Set(level.list);
+    }
+    if (this._loopBodyCleanups) {
+      this._loopBodyCleanups = this._loopBodyCleanups.filter((s) => !matches(s));
+    }
+    if (this._throwsOwnedVars) {
+      this._throwsOwnedVars = this._throwsOwnedVars.filter((s) => !matches(s));
+    }
+  }
+
   _suppressCleanupFor(varName: string, includeMainScope = false) {
     const matchers = [
       `&${varName})`, `(${varName})`, `(${varName},`, `(${varName}_env)`, `(${varName}.env)`,

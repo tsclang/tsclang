@@ -1,0 +1,20 @@
+// [R] #457 arc-assign:rhs=field-read;form=reassign — the slot turns into a
+// borrow (no retain, its scope cleanup is removed): the owner stays the
+// sole owner (after=0).
+class Inner { v: i32; }
+class Owner {
+    inner: Arc<Inner>;
+    constructor() {
+        this.inner = new Inner();
+        this.inner.v = 9;
+    }
+}
+function run(): void {
+    let o = new Owner();
+    let y = new Arc<Inner>();
+    y = o.inner;
+    console.log(y.v);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_arcs());";
+run();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_arcs());";

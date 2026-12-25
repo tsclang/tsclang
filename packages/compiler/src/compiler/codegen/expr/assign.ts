@@ -6,7 +6,7 @@ import { _moveZeroableC } from '../stmt/vardecl.js';
 import { classInitLiteral } from '../misc/new-expr.js';
 import { _tryArrayFieldAssign } from '../misc/array-field-assign.js';
 import { _tryArrayIndexAssign } from '../misc/array-index-assign.js';
-import { _tryArcFieldAssign } from '../misc/arc-helpers.js';
+import { _tryArcFieldAssign, _tryArcLocalAssign } from '../misc/arc-helpers.js';
 // assign.ts
   // Assignment
 export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], depth: number): string | null {
@@ -126,6 +126,14 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
           }
         }
       }
+    }
+    // #457: reassignment into an Arc<T> local slot — the whole statement is
+    // owned by the local-assign interceptor (retain the borrowed handle /
+    // transfer the fresh source / borrow a field read; drop-old release on
+    // every path, the slot's scope cleanup resynced). The const/E001 gate
+    // above has already run.
+    if (node.op === '=' && node.left.kind === 'Ident') {
+      if (_tryArcLocalAssign(ctx, node, lines, depth)) return null;
     }
     // Weak<T> assignment: w = new Weak<T>(src) → w = tsc_weak_create(src)
     if (node.left.kind === 'Ident' && node.op === '=') {

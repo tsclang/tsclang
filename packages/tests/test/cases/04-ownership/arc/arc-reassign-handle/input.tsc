@@ -1,0 +1,13 @@
+// [R] #457 arc-assign:rhs=handle;form=reassign — retain the borrowed
+// handle + drop-old release: both slots own their own ref (after=0).
+class Node { value: i32; }
+function run(): void {
+    let a = new Arc<Node>();
+    let b = new Arc<Node>();
+    b = a;
+    console.log(a.value);
+    console.log(b.value);
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_arcs());";
+run();
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_arcs());";
