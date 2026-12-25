@@ -48,6 +48,21 @@ export function _templateToC(ctx: CodeGenContext, node: TemplateLit, lines: stri
       let t = ctx.inferType(exprNode);
       // #318: Result<T,E> is a box, not a value — `${result}` is a type error
       _guardResultValue(ctx, exprNode, t);
+      // #424: same widening as #285 (console.*) — a mixed-size integer
+      // Binary promotes under C usual arithmetic conversions
+      // (i32 + usize → size_t), so the interpolation formatter must follow
+      // the effective type; a '%d' format on a size_t value prints the low
+      // 32 bits. Widening only: everything else keeps the TS-type decision
+      // (number literals stay f64 under defaultNumber, #325)
+      if (exprNode.kind === 'Binary') {
+        const eff = ctx._effectiveType(exprNode);
+        if (eff === 'size_t' || eff === 'ptrdiff_t') t = eff;
+      }
+      // size_t/ptrdiff_t have no branch in the formatter below — normalize
+      // to the 64-bit one (a plain `${arr.length}` infers size_t and would
+      // fall into the '%d' else otherwise, the same silent truncation)
+      if (t === 'size_t') t = 'uint64_t';
+      else if (t === 'ptrdiff_t') t = 'int64_t';
       let c = ctx.exprToC(exprNode, lines, depth);
       // TscBlob in template → tsc_blob_to_string
       if (t === 'TscBlob' || (exprNode.kind === 'Ident' && ctx.lookup(exprNode.name)?._isTscBlob)) {

@@ -1,0 +1,8 @@
+// [R] template interpolation ${...} picks the formatter by the TS type of the
+// expression — same hole as #285 (console.*): i32 + usize computes as size_t
+// under C usual arithmetic conversions, and a plain ${arr.length} infers
+// size_t; '%d' on either prints the low 32 bits (#424)
+const s = new Array<i32>(3);
+s[0] = 7;
+console.log(`len=${s[0] + s.length}`);
+console.log(`n=${s.length}`);

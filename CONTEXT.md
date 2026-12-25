@@ -3416,3 +3416,27 @@ view-infer-expr}` [R] — все три краснели именно invalid-C 
 
 **Готч:** CLI-пробы после правки compiler-типов всё ещё красные, пока не
 `pnpm build` — dist/*.js не пересобирается от typecheck.
+
+## 105. #424 — template-интерполяция: usize-промоушен форматтера (2026-12-25)
+
+**Рана.** Дыра класса #285 в шаблонных строках: `_templateToC`
+(misc/closures.ts) выбирал ветку форматтера по `inferType` без
+`_effectiveType`. `${s[0] + s.length}` (i32 + size_t → C size_t) печатался
+`%d` — младшие 32 бита. Бонус той же раны: прямой `${arr.length}` (infer
+и есть size_t) падал в else-ветку форматтера → тоже `%d` — веток
+size_t/ptrdiff_t там просто не было.
+
+**Фикс** (симметрично #285, только-расширяюще):
+- Binary-аргументы интерполяции консультируют `_effectiveType`; при
+  `size_t`/`ptrdiff_t` тип подменяется (широкая версия ломает семантику
+  number-литералов #325: `3 + 4` обязан печататься f64).
+- Нормализация `size_t → uint64_t`, `ptrdiff_t → int64_t` перед
+  форматтером — покрывает прямой usize без Binary.
+
+**Тест:** `14-stdlib/console/tpl-usize-promotion` [R] — обе позы в одном
+кейсе (Binary-промоушен + прямой `.length`); c-compare пинит
+`tsc_string_format("len=%llu", (unsigned long long)s.data[0] + s.length)`.
+Готч: `new Array<i32>(3); s[0]=7` → length=1 (запись растит), expected
+`len=8`, не `10`. Спека без правок (как #285 — правило ширины usize уже
+документировано для console; интерполяция в 02-formatting — только
+синтаксис). Счётчики: 14-stdlib 404 (+1), все фазы зелёные.
