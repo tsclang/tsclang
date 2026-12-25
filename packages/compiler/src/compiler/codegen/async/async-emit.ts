@@ -112,7 +112,20 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl, opts?: { this
     // (or a forward reference to a not-yet-emitted async fn) must resolve to
     // this poll fn, otherwise the await state is marked unknown and the poll
     // function is silently dropped, leaving an undeclared reference in C.
-    ctx._asyncFuncs.set(name, { stateType, pollFn, resultCType, innerResultCType: innerResultCType ?? undefined, throwsKey: throwsKey ?? null, throwsNames, params });
+    // #403: resultTSName is the TS spelling of the declared return type for
+    // diagnostics — the C ctype would print 'Promise<int32_t>' where the
+    // user wrote 'Promise<i32>'.
+    const tsNameOf = (t: unknown): string => {
+      const n = t as { kind?: string; name?: string; typeArgs?: unknown[]; types?: unknown[] } | null | undefined;
+      if (!n?.kind) return 'void';
+      if (n.kind === 'TypeRef') {
+        const args = (n.typeArgs ?? []).map(tsNameOf);
+        return args.length ? `${n.name}<${args.join(', ')}>` : (n.name ?? '?');
+      }
+      if (n.kind === 'TypeUnion') return (n.types ?? []).map(tsNameOf).join(' | ');
+      return n.name ?? '?';
+    };
+    ctx._asyncFuncs.set(name, { stateType, pollFn, resultCType, innerResultCType: innerResultCType ?? undefined, throwsKey: throwsKey ?? null, throwsNames, params, resultTSName: returnType ? tsNameOf(returnType) : 'void' });
     ctx.define(name, {
       ctype: resultCType ?? 'int', funcName: name,
       _isAsync: true, _stateType: stateType, _pollFn: pollFn, params,
@@ -157,6 +170,17 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl, opts?: { this
         const n = nd as Record<string, unknown>;
         // Don't recurse into nested function bodies
         if (n.kind === 'FuncDecl' || n.kind === 'ArrowFunc') return;
+        // #403: a spawn(task()) callee declared below the spawner — same
+        // forward-pull need (and same mid-walk hazard if left to emit time).
+        // The call form is a bare Spawn statement (no ExprStmt wrapper).
+        if (n.kind === 'Spawn') {
+          const cn = (n.call as { callee?: { kind?: string; name?: string } } | undefined)?.callee;
+          if ((n as { call?: unknown }).call && cn?.kind === 'Ident'
+              && ctx._asyncFuncNames.has(cn.name as string)
+              && !ctx._asyncFuncs.has(cn.name as string)) {
+            ctx.tryPullPendingFunc(cn.name as string);
+          }
+        }
         if (n.kind === 'VarDecl') {
           const init = n.init as Record<string, unknown> | undefined;
           const callee = init?.callee as Record<string, unknown> | undefined;

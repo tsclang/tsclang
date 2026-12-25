@@ -241,7 +241,7 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
         // spawn { ... } / spawn throws T { ... } as VarDecl init
         if (init?.kind === 'Spawn') {
           const hasThrows = (init.throwsTypes?.length ?? 0) > 0;
-          const threadVar = ctx._emitSpawnBlock(hasThrows ? null : name, init.body, init.throwsTypes ?? null, lines, depth);
+          const threadVar = ctx._emitSpawnBlock(hasThrows ? null : name, init.body ?? { kind: 'Block', body: [] }, init.throwsTypes ?? null, lines, depth);
           if (hasThrows) {
             ctx.define(name, { ctype: 'tsc_thread_t', varKind, _cAlias: threadVar, _isThread: true });
             p(`(void)${threadVar};`);

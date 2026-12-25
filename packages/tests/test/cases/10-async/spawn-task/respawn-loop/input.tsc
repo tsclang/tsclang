@@ -1,0 +1,16 @@
+// #403: one spawn site owns a single static task slot (embassy-style) —
+// respawning the site while its previous run is still unfinished suspends
+// the caller (serialization, no panic). A loop therefore runs its spawns
+// strictly one after another: job 0 must fully finish before job 1 starts.
+async function job(n: i32): Promise<void> {
+    console.log("job", n);
+}
+
+async function main(): Promise<void> {
+    let i: i32 = 0;
+    while (i < 3) {
+        spawn(job(i));
+        i = i + 1;
+    }
+    console.log("main done");
+}

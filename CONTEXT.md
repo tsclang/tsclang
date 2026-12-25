@@ -3565,3 +3565,60 @@ owning-аллокаций НЕ существует, `Node` в аннотаци�
 и абзац в конце #405.
 
 Счётчики: 04-ownership 302 (+2), всего 2992 passed / 8 skipped.
+
+## §109 — #403: фоновые задачи `spawn(task())` (call-форма spawn)
+
+**Суть.** `spawn(task(args));` — statement, регистрирующий фоновую
+кооперативную задачу на ВСЕХ платформах (блок-форма `spawn { }` осталась
+OS-потоком). Каждый spawn-сайт = статический слот в BSS (`_bg_task_N` +
+`_bg_task_N_started`), eager старт в точке spawn, busy-сайт сериализуется
+suspend'ом caller'а, задача переживает спавнера, процесс не выходит пока
+жива хоть одна задача. v1-гейты (все E415): внутри async, callee — Ident
+async-функции, `Promise<void>`, без throws, без Ref/Mut-параметров.
+
+**Ключевой готча сессии: statement-форма парсинга.** `parseSpawn()` (вызов
+из statement-диспетчера parser.ts:457) возвращает Spawn как **голый Stmt** —
+БЕЗ ExprStmt-обёртки (ExprStmt-путь — это expression-грамматика `spawn { }`
+в parser.ts:1899). Первая реализация матчила `s.kind === 'ExprStmt' &&
+s.expr.kind === 'Spawn'` — ветка молча не срабатывала, стейтмент проваливался
+в `_emitAsyncRegStmt` → sync stmt() → control-flow `case 'Spawn'` → ложный
+E415 «only inside async» ВНУТРИ async main. Все новые ветки матчат
+`s.kind === 'Spawn' && s.call`: async-stmt.ts (эмиссия сайта), scan.ts
+`_livenessScan` (touch аргументов — иначе `i` из `spawn(job(i))` не
+промоутится в frame), async-emit.ts `_pullStoredCallees` (forward-pull callee
+по паттерну #409 — ленивый pull в момент эмиссии чистил бы registries
+mid-walk).
+
+**Механика эмиссии сайта** (`_emitSpawnCallSite`, async-stmt.ts): resume-point
+ДО busy-check (join-await паттерн: `self->_state = K; case K:
+if (started && !done) return;`), затем `slot = (stateType){0}` +
+`copyAwaitArgs(..., slotExpr)` (новый параметр — слот вместо `self->_await_N`)
++ `started = true`. Слоты и `_bgTasks[]` пишутся в `ctx.topLevel` при обходе
+тела спавнера — к assemble-времени список полон.
+
+**Драйвер main** (codegen.ts assemble): bgAlive/bgPolls-хелперы расширяют
+(а) цикл `@static`-задач, (б) async main: libuv+bg → idle-cb в
+`lateLines` (`_main_sm` становится static global — cb обязан её видеть;
+lateLines пушатся ДО `_pushSection(this._output.lateLines, parts)`, дописывать
+после уже поздно), cooperative+bg → inline `while (!main._done || bgAlive)`.
+Без bg — прежнее TSC_RUN_ASYNC/while.
+
+**Кейсы** (`10-async/spawn-task/`): basic [R] (before/after/job 7 — драйвер
+ждет задачу), outlives-frame [R] (caller завершён, задача доживает),
+respawn-loop [R] (сериализация: job 0, job 1, main done, job 2), 4 × [E]
+(sync callee / throws / nonvoid `Promise<i32>` / вне async).
+
+**Прочее:**
+- Nonvoid-диагностика печатает TS-имя: `AsyncFuncInfo.resultTSName`
+  (tsNameOf из returnType при регистрации в async-emit.ts) — resultCType
+  дал бы `Promise<int32_t>`.
+- Живые пробы gcc на Windows: голый gcc из Git Bash падает exit 1 с ПУСТЫМ
+  выводом (MSYS2 cc1-окружение) — компилировать через
+  `C:/msys64/usr/bin/bash -lc 'gcc … -I<runtime> -lpthread -lm -lws2_32'`.
+
+Спека: 10-async.md — раздел «Фоновые задачи — spawn(task()) (#403)» после
+«Модели параллельности» (семантика + C-output); INDEX — сводка 10-async
+(счётчик 260).
+
+Счётчики: 10-async 260 кейсов (259 passed + 1 skipped), spawn-task 7;
+регресс 11-concurrency 52, book 6; всего 2999 passed / 8 skipped.

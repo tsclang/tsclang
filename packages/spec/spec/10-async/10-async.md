@@ -486,6 +486,85 @@ async function main(): void {
 кооперативно и никогда не возвращается — для bare metal это норма. Никакого
 heap, никакого ручного планировщика.
 
+### Фоновые задачи — `spawn(task())` (#403)
+
+Call-форма spawn — **фоновая кооперативная задача** на всех платформах
+(не путать с блок-формой `spawn { … }` — OS-поток, см. 11-concurrency и
+10-async-ownership §7.8):
+
+```ts
+async function job(n: i32): Promise<void> { console.log("job", n); }
+
+async function main(): Promise<void> {
+    spawn(job(7));        // зарегистрировать и продолжить сразу
+    console.log("after"); // печатается до "job 7"
+}
+```
+
+Семантика:
+
+- **Eager старт** — задача стартует в точке spawn (в отличие от ленивых
+  stored-промисов #362, которые ждут первого await). Caller продолжается
+  в том же poll-шаге.
+- **Слот на сайт** (embassy-style single-slot task): каждый spawn-сайт
+  получает собственный статический слот в BSS — `_bg_task_N` (state-структура
+  задачи) + флаг `_bg_task_N_started`. Лимита задач нет: число сайтов известно
+  на компиляции, память — static, без heap (П1).
+- **Сериализация busy-сайта**: повторный spawn сайта, чей предыдущий запуск
+  ещё жив, приостанавливает caller'а (suspend до завершения предыдущего
+  запуска) — без паники и без перезаписи живого состояния. Цикл спавнов
+  сайта выполняется строго последовательно.
+- **Задача переживает спавнера**: слот глобален, драйвер main поллит его и
+  после того, как фрейм спавнера завершился (и даже после завершения самого
+  async main).
+- **Процесс не выходит**, пока жива хоть одна фоновая задача: драйвер
+  (`while (!main._done || any task alive)`) поллит main-машину и каждый
+  запущенный слот; на libuv — idle-callback c `uv_run`, на cooperative —
+  busy-spin, на embedded — тот же цикл в `main()`.
+- **Аргументы — move в слот** (контракт copyAwaitArgs): значения копируются в
+  поля слота на poll-entry, String-поля ретайнятся по общим правилам async.
+  Borrow-параметры (`Ref<T>` / `Mut<T>`) у задачи — **E415**: задача переживает
+  фрейм спавнера, заём оказался бы висячим.
+
+Ограничения v1 (все — E415, диагностика в момент эмиссии сайта):
+
+- `spawn(task(args))` только внутри async-функции — фоновой задаче нужен
+  кооперативный драйвер async main;
+- callee — простое имя async-функции (`spawn(job(7))`; методы/цепочки — нет);
+- сигнатура задачи — `Promise<void>`: не-void результат никогда не
+  наблюдается (владеющие значения утекли бы); throws-функция — фоновый канал
+  ошибок не имеет наблюдателя (используй блок-форму с `await t.join()`).
+
+C-output (desktop, cooperative-цикл в `main`):
+
+```c
+static job_state _bg_task_0;
+static bool _bg_task_0_started;
+
+static void main_poll(main_state *self) {
+    switch (self->_state) {
+        case 0:
+            self->_state = 1;
+        case 1:                                    /* resume point сайта */
+            if (_bg_task_0_started && !_bg_task_0._done) return;  /* сериализация */
+            _bg_task_0 = (job_state){0};           /* eager старт в месте spawn */
+            _bg_task_0.n = 7;                      /* move аргументов в слот */
+            _bg_task_0_started = true;
+            /* caller продолжается в том же poll-шаге */
+    }
+}
+
+int main(void) {
+    TSC_INIT();
+    main_state _main_sm = {0};
+    while (!_main_sm._done || (_bg_task_0_started && !_bg_task_0._done)) {
+        if (!_main_sm._done) main_poll(&_main_sm);
+        if (_bg_task_0_started && !_bg_task_0._done) job_poll(&_bg_task_0);
+    }
+    return 0;
+}
+```
+
 ### Правила await
 
 - `await` только внутри `async` функции — иначе ошибка компилятора

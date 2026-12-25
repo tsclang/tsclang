@@ -58,7 +58,8 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
         if (!s) continue;
 
         // Spawn VarDecl: pre-emit env struct + fn to topLevel, add thread var to body fields
-        if (s.kind === 'VarDecl' && s.init?.kind === 'Spawn') {
+        // (#403: the call form has no block — it is site-emitted, not pre-emitted)
+        if (s.kind === 'VarDecl' && s.init?.kind === 'Spawn' && !s.init.call && s.init.body) {
           if (!seen.has(s.name)) seen.add(s.name);
           const spawnIdx = ctx._spawnCount ?? 0;
           // #358: inlined consts (const n = 41) are not env captures — they
@@ -455,6 +456,14 @@ export function _livenessScan(ctx: CodeGenContext, body: Block | null, localVarN
 
         if (s.kind === 'VarDecl' && s.init?.kind === 'Spawn') {
           touch(s.name);
+          continue;
+        }
+
+        // #403: spawn(task(args)) — a bare Spawn statement; its argument
+        // expressions are live in the poll body (copied into the task slot),
+        // so their idents must be touched like any other use.
+        if (s.kind === 'Spawn' && (s as unknown as { call?: unknown }).call) {
+          scanExpr((s as unknown as { call: Expression }).call);
           continue;
         }
 

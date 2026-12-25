@@ -1,0 +1,9 @@
+// #403: spawn(task()) needs a cooperative driver — the main bootstrap loop.
+// Outside an async function there is nothing to poll the background slot.
+async function job(): Promise<void> {
+    console.log("job");
+}
+
+function main(): void {
+    spawn(job());
+}

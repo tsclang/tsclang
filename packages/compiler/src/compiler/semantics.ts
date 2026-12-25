@@ -625,6 +625,9 @@ class SemanticChecker {
         this.popScope();
         return;
       case 'Spawn':
+        // #403 call form: type the call's argument expressions; the async /
+        // throws / void legality checks live in codegen (E415)
+        if (s.call) { this.expr(s.call); return; }
         for (const t of s.throwsTypes ?? []) this.type(t);
         this.pushScope(true);
         this.stmts(s.body?.body);
@@ -879,6 +882,7 @@ class SemanticChecker {
       case 'Match':
         return this.match(e);
       case 'Spawn':
+        if (e.call) { this.expr(e.call); return; }
         for (const t of e.throwsTypes ?? []) this.type(t);
         this.pushScope(true);
         this.stmts(e.body?.body);

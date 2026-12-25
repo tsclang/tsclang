@@ -1,0 +1,17 @@
+// #403: the background task outlives the frame that spawned it — `caller`
+// returns (its state machine is done and gone) while `job` has not run a
+// single poll yet; the slot is global, so the driver still finishes the task
+// after every spawning frame is gone.
+async function job(): Promise<void> {
+    console.log("bg done");
+}
+
+async function caller(): Promise<void> {
+    spawn(job());
+    console.log("caller done");
+}
+
+async function main(): Promise<void> {
+    await caller();
+    console.log("main done");
+}

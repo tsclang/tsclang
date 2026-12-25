@@ -299,6 +299,14 @@ export interface StaticTask {
   pollFn: string;
 }
 
+// #403: a background cooperative task — one static slot per spawn(task())
+// site, polled by the main driver alongside the async main state machine.
+export interface BgTaskInfo {
+  slot: string;
+  stateType: string;
+  pollFn: string;
+}
+
 export interface AsyncFuncInfo {
   stateType: string;
   pollFn: string;
@@ -311,6 +319,9 @@ export interface AsyncFuncInfo {
   /** Normalized throws classes ([ErrA, ErrB, …]) — the union-aware
    *  companion to throwsKey (#356 p3) */
   throwsNames?: string[];
+  /** TS spelling of the declared return type ('Promise<i32>'), for
+   *  diagnostics — resultCType prints the C name (#403) */
+  resultTSName?: string | null;
   params: unknown[];
 }
 
@@ -559,6 +570,9 @@ class Context {
   _tasksStateCount!: number;
   _fromEntriesCount!: number;
   _staticTasks!: StaticTask[];
+  // #403: background cooperative tasks (spawn(task()) sites), in emission order
+  _bgTasks!: BgTaskInfo[];
+  _bgTaskCount!: number;
   _asyncFuncs!: Map<string, AsyncFuncInfo>;
   // #398 Ф2: names of ALL async functions in the program, collected before
   // any emission phase runs (Phase A.0 funcRef VarDecls and forward refs are
@@ -984,6 +998,8 @@ class Context {
     this._tasksStateCount = 0;
     this._fromEntriesCount = 0;
     this._staticTasks = [];
+    this._bgTasks = [];
+    this._bgTaskCount = 0;
     this._asyncFuncs = new Map();
     this._asyncFuncNames = new Set();
     this._deferredPromises = new Map();
@@ -2485,6 +2501,24 @@ class Context {
     _pushSection(fwdKept, parts);
     _pushSection(this.lambdaLines, parts);
     _pushSection(this.topLevel, parts);
+    // #403: libuv driver for background tasks — one idle callback polls the
+    // async main machine and every task slot, stopping when all are done.
+    // Lives in lateLines (before main) because _main_sm must be a static
+    // global for the callback to see it.
+    if (this._bgTasks?.length && this._asyncMainPollFn && this._asyncName === 'libuv') {
+      const allDone = this._bgTasks.map((t: BgTaskInfo) => `(!${t.slot}_started || ${t.slot}._done)`).join(' && ');
+      this._output.lateLines.push('');
+      this._output.lateLines.push(`/* #403: cooperative background tasks (libuv driver) */`);
+      this._output.lateLines.push(`static ${this._asyncMainStateType} _main_sm;`);
+      this._output.lateLines.push(`static void _tsc_bg_uv_idle_cb(uv_idle_t *h) {`);
+      this._output.lateLines.push(`    (void)h;`);
+      this._output.lateLines.push(`    if (!_main_sm._done) ${this._asyncMainPollFn}(&_main_sm);`);
+      for (const t of this._bgTasks) {
+        this._output.lateLines.push(`    if (${t.slot}_started && !${t.slot}._done) ${t.pollFn}(&${t.slot});`);
+      }
+      this._output.lateLines.push(`    if (_main_sm._done${allDone ? ` && ${allDone}` : ''}) { uv_idle_stop(h); uv_stop(h->loop); }`);
+      this._output.lateLines.push(`}`);
+    }
     _pushSection(this._output.lateLines, parts);
 
     {
@@ -2499,32 +2533,59 @@ class Context {
         parts.push(`${this.ind()}Array_string _argv = tsc_make_argv(argc, argv);`);
       }
       parts.push(...this.mainStmts.map((s: string) => s.startsWith('#') ? s : this.ind() + s));
+      // #403: background cooperative tasks join every driver loop — the
+      // program does not exit while a spawned task is still alive.
+      const bg = this._bgTasks ?? [];
+      const bgAlive = bg.map((t: BgTaskInfo) => `(${t.slot}_started && !${t.slot}._done)`).join(' || ');
+      const bgPolls = (ind: string): string[] =>
+        bg.map((t: BgTaskInfo) => `${ind}if (${t.slot}_started && !${t.slot}._done) ${t.pollFn}(&${t.slot});`);
       // Cooperative scheduler loop for @static tasks
       if (this._staticTasks?.length) {
         const I = this.ind();
         if (this._staticTasks.length === 1) {
           const t = this._staticTasks[0];
-          parts.push(`${I}while (!_${t.name}_instance._done) {`);
+          parts.push(`${I}while (!_${t.name}_instance._done${bg.length ? ` || ${bgAlive}` : ''}) {`);
           parts.push(`${I}    ${t.pollFn}(&_${t.name}_instance);`);
+          for (const l of bgPolls(`${I}    `)) parts.push(l);
           parts.push(`${I}}`);
         } else {
           const cond = this._staticTasks.map((t: StaticTask) => `!_${t.name}_instance._done`).join(' || ');
-          parts.push(`${I}while (${cond}) {`);
+          parts.push(`${I}while (${cond}${bg.length ? ` || ${bgAlive}` : ''}) {`);
           for (const t of this._staticTasks) {
             parts.push(`${I}    if (!_${t.name}_instance._done) ${t.pollFn}(&_${t.name}_instance);`);
           }
+          for (const l of bgPolls(`${I}    `)) parts.push(l);
           parts.push(`${I}}`);
         }
       }
       // Async main bootstrap
       if (this._asyncMainPollFn) {
-        parts.push(`${this.ind()}${this._asyncMainStateType} _main_sm = {0};`);
-        if (this._asyncName === 'libuv') {
-          parts.push(`${this.ind()}TSC_RUN_ASYNC(${this._asyncMainStateType}, ${this._asyncMainPollFn}, &_main_sm);`);
+        const I = this.ind();
+        if (this._asyncName === 'libuv' && bg.length) {
+          // #403 libuv driver: the callback (in lateLines above) polls the
+          // main machine and every task slot; _main_sm is a static global
+          // so the callback can see it.
+          parts.push(`${I}uv_loop_t *_loop = uv_default_loop();`);
+          parts.push(`${I}uv_idle_t _idle_h;`);
+          parts.push(`${I}uv_idle_init(_loop, &_idle_h);`);
+          parts.push(`${I}uv_idle_start(&_idle_h, _tsc_bg_uv_idle_cb);`);
+          parts.push(`${I}uv_run(_loop, UV_RUN_DEFAULT);`);
+          parts.push(`${I}uv_loop_close(_loop);`);
+        } else if (bg.length) {
+          parts.push(`${I}${this._asyncMainStateType} _main_sm = {0};`);
+          parts.push(`${I}while (!_main_sm._done || ${bgAlive}) {`);
+          parts.push(`${I}    if (!_main_sm._done) ${this._asyncMainPollFn}(&_main_sm);`);
+          for (const l of bgPolls(`${I}    `)) parts.push(l);
+          parts.push(`${I}}`);
         } else {
-          parts.push(`${this.ind()}while (!_main_sm._done) {`);
-          parts.push(`${this.ind()}    ${this._asyncMainPollFn}(&_main_sm);`);
-          parts.push(`${this.ind()}}`);
+          parts.push(`${I}${this._asyncMainStateType} _main_sm = {0};`);
+          if (this._asyncName === 'libuv') {
+            parts.push(`${I}TSC_RUN_ASYNC(${this._asyncMainStateType}, ${this._asyncMainPollFn}, &_main_sm);`);
+          } else {
+            parts.push(`${I}while (!_main_sm._done) {`);
+            parts.push(`${I}    ${this._asyncMainPollFn}(&_main_sm);`);
+            parts.push(`${I}}`);
+          }
         }
       }
       // Emit cleanup in reverse registration order (LIFO)

@@ -1,0 +1,14 @@
+// #403: spawn(task()) registers a background cooperative task at the spawn
+// point (eager — the slot is initialized in place, unlike lazy stored
+// promises) and the caller continues immediately. The process does not exit
+// while the task is alive: the driver polls main and every background slot
+// in one loop, so "job 7" lands after the caller finished but before exit.
+async function job(n: i32): Promise<void> {
+    console.log("job", n);
+}
+
+async function main(): Promise<void> {
+    console.log("before");
+    spawn(job(7));
+    console.log("after");
+}

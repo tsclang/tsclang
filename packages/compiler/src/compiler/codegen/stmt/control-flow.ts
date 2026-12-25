@@ -2769,7 +2769,13 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
       }
 
       case 'Spawn': {
-        const threadVar = ctx._emitSpawnBlock(null, node.body, node.throwsTypes ?? null, lines, depth);
+        // #403: the call form has no OS thread to carry it — the background
+        // slot is polled by the cooperative driver of an async main, which a
+        // sync context simply does not have.
+        if (node.call) {
+          throw ctx.errorCode('E415', node, { detail: `TypeError: spawn(task()) is only allowed inside an async function — the background task needs the cooperative driver of an async main` });
+        }
+        const threadVar = ctx._emitSpawnBlock(null, node.body ?? { kind: 'Block', body: [] }, node.throwsTypes ?? null, lines, depth);
         p(`(void)${threadVar};`);
         break;
       }

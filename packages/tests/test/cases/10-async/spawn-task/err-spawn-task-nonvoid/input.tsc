@@ -1,0 +1,9 @@
+// #403: a fire-and-forget task must return Promise<void> — any other result
+// is discarded by the driver, so an owning value would leak.
+async function compute(): Promise<i32> {
+    return 42;
+}
+
+async function main(): Promise<void> {
+    spawn(compute());
+}

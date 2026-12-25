@@ -1,0 +1,2 @@
+TypeError: spawn(task()) expects a call of an 'async' function — 'work' is not async
+error[E415]

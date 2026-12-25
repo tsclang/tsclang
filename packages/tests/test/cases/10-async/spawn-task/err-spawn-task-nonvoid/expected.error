@@ -1,0 +1,2 @@
+TypeError: cannot spawn a task returning 'Promise<i32>' fire-and-forget — the result is never observed and owning values would leak; declare the task as 'Promise<void>' or await it instead
+error[E415]

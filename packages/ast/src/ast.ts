@@ -455,7 +455,10 @@ export interface Unsafe extends BaseNode {
 export interface Spawn extends BaseNode {
   kind: 'Spawn';
   throwsTypes?: TypeAnn[];
-  body: Block;
+  /** Block form (`spawn { ... }`, OS thread). Null for the call form. */
+  body: Block | null;
+  /** Call form (#403): `spawn(task(args))` — background cooperative task. */
+  call?: Call;
 }
 
 export interface Block extends BaseNode {

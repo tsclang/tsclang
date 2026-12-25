@@ -4,7 +4,7 @@
 import { TK, KEYWORDS } from './lexer.js';
 import { TscError } from './error.js';
 import type {
-  Token, Program, Stmt, Expression, TypeAnn, Block,
+  Token, Program, Stmt, Expression, TypeAnn, Block, Call,
   Param, Decorator, Argument, ObjLitProp, ImportName,
   SwitchCase, CatchClause, ClassMember, ArrayPatternElement,
   TypeRef, MethodSig, PropSig, MatchPattern, MatchObjLitDiscriminator, Enum,
@@ -1284,6 +1284,19 @@ export function parse(tokens: Token[], filename: string = '<input>', src: string
 
   function parseSpawn() {
     eat(TK.IDENT, 'spawn');
+    // #403 call form: spawn(task(args)) — a background cooperative task.
+    // Exactly one call of a plain function name; async/throws checks are the
+    // codegen's to make (the parser knows nothing about fn signatures).
+    if (cur().type === TK.LPAREN) {
+      eat(TK.LPAREN);
+      const call = parseExpr();
+      eat(TK.RPAREN);
+      if (call.kind !== 'Call' || !call.callee || call.callee.kind !== 'Ident') {
+        err('spawn(...) expects a single function call — spawn(task(args))');
+      }
+      eatSemi();
+      return { kind: 'Spawn', throwsTypes: [] as TypeAnn[], body: null, call: call as Call };
+    }
     let throwsTypes: TypeAnn[] = [];
     if (cur().type === TK.IDENT && cur().value === 'throws') {
       eat(TK.IDENT);

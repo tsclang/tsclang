@@ -1,0 +1,2 @@
+TypeError: spawn(task()) is only allowed inside an async function — the background task needs the cooperative driver of an async main
+error[E415]

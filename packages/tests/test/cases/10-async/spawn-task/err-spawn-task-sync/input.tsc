@@ -1,0 +1,7 @@
+// #403: spawn(task()) requires an async callee — a sync function has no
+// state machine to poll, there is nothing to run in the background.
+function work(n: i32): i32 { return n * 2; }
+
+async function main(): Promise<void> {
+    spawn(work(21));
+}

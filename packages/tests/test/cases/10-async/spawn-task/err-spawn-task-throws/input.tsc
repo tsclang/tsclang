@@ -1,0 +1,11 @@
+// #403: a throwing task cannot be spawned fire-and-forget — nobody observes
+// its error channel, the payload would leak or vanish silently.
+class Err extends Error {}
+
+async function job(): Promise<void> throws Err {
+    throw new Err("boom");
+}
+
+async function main(): Promise<void> {
+    spawn(job());
+}

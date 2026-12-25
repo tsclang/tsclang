@@ -1,0 +1,2 @@
+TypeError: cannot spawn a 'throws' function fire-and-forget — the background error channel has no observer; use spawn { } (thread form) with await t.join(), or drop 'throws' from the task signature
+error[E415]

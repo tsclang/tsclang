@@ -10,7 +10,7 @@ import { _captureOwnershipLines, _promiseExecutorInfo, _emitPromiseTypedef } fro
 
 // Mirrors the sub-async entry stored in ctx._asyncFuncs (async-emit.ts sets
 // innerResultCType for Result-returning subs; scan.ts reads it too).
-interface AsyncSub { stateType: string; pollFn: string; resultCType?: string | null; innerResultCType?: string | null; }
+interface AsyncSub { stateType: string; pollFn: string; resultCType?: string | null; innerResultCType?: string | null; throwsKey?: string | null; throwsNames?: string[]; resultTSName?: string | null; }
 
 // Direct child statements of a container statement (block bodies, loop and
 // if branches, try arms, switch cases) — for the await-host scan below.
@@ -407,9 +407,12 @@ export function _emitAsyncSyncThrowsCall(ctx: CodeGenContext, stmt: Stmt, lines:
 // #382 Ф4: an async method's receiver rides the same frame as a `_this`
 // field — written first (a method may have no args, the receiver always
 // copies).
-function copyAwaitArgs(ctx: CodeGenContext, ai: { kind: string; name?: string | null; args?: Argument[]; thisC?: string }, lines: string[], I: string, awaitIdx: number) {
+function copyAwaitArgs(ctx: CodeGenContext, ai: { kind: string; name?: string | null; args?: Argument[]; thisC?: string }, lines: string[], I: string, awaitIdx: number, slotExpr?: string) {
     if (ai.kind !== 'async' || !ai.name) return;
-    if (ai.thisC) lines.push(`${I}self->_await_${awaitIdx}._this = ${ai.thisC};`);
+    // #403: slotExpr retargets the copies from the frame's _await_N slot to
+    // any state-struct lvalue (a static background task slot)
+    const slot = slotExpr ?? `self->_await_${awaitIdx}`;
+    if (ai.thisC) lines.push(`${I}${slot}._this = ${ai.thisC};`);
     if (!ai.args?.length) return;
     const sub = ctx._asyncFuncs.get(ai.name);
     const params = (sub as { params?: { name?: string }[] } | undefined)?.params;
@@ -426,7 +429,7 @@ function copyAwaitArgs(ctx: CodeGenContext, ai: { kind: string; name?: string | 
         const pre: string[] = [];
         const argC = ctx._selfE(a.expr, { pre });
         for (const l of pre) lines.push(I + l);
-        lines.push(`${I}self->_await_${awaitIdx}.${p.name} = ${argC};`);
+        lines.push(`${I}${slot}.${p.name} = ${argC};`);
     }
 }
 
@@ -443,6 +446,53 @@ function copyAwaitItemArgs(ctx: CodeGenContext, itemExpr: Expression | null | un
         const ai = ctx._awaitInfoOf({ kind: 'Await', expr: itemExpr } as Await);
         if (ai?.kind === 'async') copyAwaitArgs(ctx, ai, lines, I, awaitIdx);
     }
+}
+
+// #403: emission of a `spawn(task(args));` site — one static slot per site
+// (embassy-style single-slot task). A respawn of a still-running site
+// suspends the caller until the previous run finishes (serialization, no
+// panic); a free site is initialized eagerly in place and the caller
+// continues in the same poll step.
+function _emitSpawnCallSite(ctx: CodeGenContext, call: Call, s: Stmt, lines: string[], actx: AsyncEmitCtx, I: string) {
+    const callee = call.callee as Ident;
+    // The forward-pull ran in _emitAsyncFuncEntry's _pullStoredCallees walk
+    // (#409 pattern), so by poll-body time the callee is registered — pulling
+    // here instead would wipe the spawner's per-function registries mid-walk.
+    const sub: AsyncSub | undefined = ctx._asyncFuncs.get(callee.name);
+    if (!sub) {
+      throw ctx.errorCode('E415', s, { detail: `TypeError: spawn(task()) expects a call of an 'async' function — '${callee.name}' is not async` });
+    }
+    if (sub.throwsKey || sub.throwsNames?.length) {
+      throw ctx.errorCode('E415', s, { detail: `TypeError: cannot spawn a 'throws' function fire-and-forget — the background error channel has no observer; use spawn { } (thread form) with await t.join(), or drop 'throws' from the task signature` });
+    }
+    if (sub.resultCType != null) {
+      throw ctx.errorCode('E415', s, { detail: `TypeError: cannot spawn a task returning '${sub.resultTSName ?? `Promise<${sub.resultCType}>`}' fire-and-forget — the result is never observed and owning values would leak; declare the task as 'Promise<void>' or await it instead` });
+    }
+    // The task outlives the spawning frame — a borrowed parameter would be
+    // dangling by the first poll after the frame is gone.
+    for (const p of ((sub as unknown as { params?: { name?: string; typeAnn?: TypeRef | null }[] }).params ?? [])) {
+      if (p.typeAnn?.kind === 'TypeRef' && (p.typeAnn.name === 'Ref' || p.typeAnn.name === 'Mut')) {
+        throw ctx.errorCode('E415', s, { detail: `TypeError: parameter '${p.name}' of '${callee.name}' is a borrow (${p.typeAnn.name}<T>) — a background task outlives the frame that spawned it, the borrow would dangle` });
+      }
+    }
+
+    const idx = ctx._bgTaskCount++;
+    const slot = `_bg_task_${idx}`;
+    // Static slot in BSS: zero-init state + a started flag so the driver
+    // never polls (and thereby starts) a task that was never spawned.
+    ctx.topLevel.push(`static ${sub.stateType} ${slot};`);
+    ctx.topLevel.push(`static bool ${slot}_started;`);
+    ctx._bgTasks.push({ slot, stateType: sub.stateType, pollFn: sub.pollFn });
+
+    // Resume point BEFORE the busy check (the join-await re-entry pattern):
+    // a suspended respawn re-evaluates the check on every poll.
+    lines.push(`${I}self->_state = ${actx.nextCase};`);
+    lines.push(`        case ${actx.nextCase}:`);
+    actx.nextCase++;
+    lines.push(`${I}if (${slot}_started && !${slot}._done) return;`);
+    lines.push(`${I}${slot} = (${sub.stateType}){0};`);
+    copyAwaitArgs(ctx, { kind: 'async', name: callee.name, args: call.args }, lines, I, -1, slot);
+    lines.push(`${I}${slot}_started = true;`);
 }
 
 export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], actx: AsyncEmitCtx, I: string) {
@@ -478,6 +528,16 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
       lines.push(`        case ${actx.nextCase}:`);
       actx.nextCase++;
       ctx.define(s.name, { ctype: 'tsc_thread_t', varKind: s.varKind, _isThread: true });
+      return;
+    }
+
+    // ── #403 spawn-call site: spawn(task(args)) registers a background
+    // cooperative task — a static slot the main driver polls alongside the
+    // async main state machine; the caller continues immediately. The parser
+    // yields the call form as a bare Spawn statement (no ExprStmt wrapper —
+    // that is the expression grammar's `spawn { }` path).
+    if (s.kind === 'Spawn' && (s as unknown as { call?: Call | null }).call) {
+      _emitSpawnCallSite(ctx, (s as unknown as { call: Call }).call, s, lines, actx, I);
       return;
     }
 
