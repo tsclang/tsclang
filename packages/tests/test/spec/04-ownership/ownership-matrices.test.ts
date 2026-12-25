@@ -28,6 +28,20 @@ import {
   BORROW_RETURN_CELLS,
   BORROW_RETURN_RETS,
   BORROW_RETURN_SOURCES,
+  ARC_ASSIGN_CELLS,
+  ARC_ASSIGN_FORMS,
+  ARC_ASSIGN_NA,
+  ARC_ASSIGN_RHS,
+  ARC_DEATH_CELLS,
+  ARC_DEATH_SLOTS,
+  ARC_ESCAPE_CELLS,
+  ARC_ESCAPE_RETS,
+  ARC_FIELD_ACTS,
+  ARC_FIELD_CELLS,
+  ARC_REJECT_CELLS,
+  ARC_REJECT_WHAT,
+  WEAK_FLOW_ACTS,
+  WEAK_FLOW_CELLS,
   DEATH_CELLS,
   ERROR_EXIT_CELLS,
   MOVE_CELLS,
@@ -162,6 +176,34 @@ describe('ownership matrices: structure', () => {
 
   test('borrow-await product = kinds x forms', () => {
     expect(BORROW_AWAIT_CELLS.length).toBe(BORROW_AWAIT_KINDS.length * BORROW_AWAIT_FORMS.length);
+  });
+
+  // #447 E4: arc/weak axes. The arc-assign product is rhs x form minus the
+  // #457-blocked reassign half (reassign never releases the displaced block);
+  // the other five axes are flat scenario lists, nothing blocked.
+  test('arc-assign product = rhs x form minus bug-blocked cells', () => {
+    expect(ARC_ASSIGN_CELLS.length).toBe(ARC_ASSIGN_RHS.length * ARC_ASSIGN_FORMS.length - Object.keys(ARC_ASSIGN_NA).length);
+    expect(Object.keys(ARC_ASSIGN_NA).length).toBe(5);
+  });
+
+  test('arc-assign N/A entries are real product members with a reason', () => {
+    const product: string[] = [];
+    for (const rhs of ARC_ASSIGN_RHS) {
+      for (const form of ARC_ASSIGN_FORMS) product.push(`arc-assign:rhs=${rhs};form=${form}`);
+    }
+    for (const [cell, reason] of Object.entries(ARC_ASSIGN_NA)) {
+      expect(product).toContain(cell);
+      expect(reason ?? '').toBeTruthy();
+      expect(ARC_ASSIGN_CELLS).not.toContain(cell);
+    }
+  });
+
+  test('arc-field / arc-death / weak-flow / arc-reject / arc-escape are flat axes', () => {
+    expect(ARC_FIELD_CELLS.length).toBe(ARC_FIELD_ACTS.length);
+    expect(ARC_DEATH_CELLS.length).toBe(ARC_DEATH_SLOTS.length);
+    expect(WEAK_FLOW_CELLS.length).toBe(WEAK_FLOW_ACTS.length);
+    expect(ARC_REJECT_CELLS.length).toBe(ARC_REJECT_WHAT.length);
+    expect(ARC_ESCAPE_CELLS.length).toBe(ARC_ESCAPE_RETS.length);
   });
 
   test('expectedKindOf classifies every cell', () => {

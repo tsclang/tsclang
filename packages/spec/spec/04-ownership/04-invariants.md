@@ -151,7 +151,23 @@ Conservative Union).
 | Заём не переживает await (правило 4): прямой биндинг и capture в замыкании — оба E019; owned-значения через await проходят (вне домена) | E019 | `borrow-await:kind={ref,mut};form={direct,closure}` | покрыто 4/4 |
 | @static let: множественный Mut разрешён (глобальный слот, алиасинга нет по построению) | — | нет (осознанно: побег из unique-Mut по построению @static; пиннинг — кейс `static-multi-mut`) | покрыто кейсом |
 
-## 7. Документированные инварианты вне матриц (stage E — триаж)
+## 7. Arc/Weak — слоты ARC и слабые ссылки (assign × field × death × weak-flow × reject × escape)
+
+Генеральный инвариант (#447 E4): семантика присваивания в Arc-слот по виду
+RHS (fresh / retain / transfer / borrow), lifecycle Arc-полей и смерть
+слотов, Weak-поток и запреты wrapper'ов. Спека: 04-ownership/04-arc-weak.md.
+
+| Инвариант | Диагностика | Матрица | Статус |
+|---|---|---|---|
+| Инициализация слота по RHS: `new` — свежий блок refcount=1; handle — retain-copy; call — transfer (уже refcount=1); clone — свежая deep-копия; `o.f` — borrow (без retain и без slot-cleanup: владелец остаётся единственным владельцем) | — | `arc-assign:rhs={new-arc,handle,call,clone,field-read};form=init` | покрыто 5/5 |
+| Reassign: drop-old release displaced-ссылки + правило RHS (retain/transfer/borrow) | — | `arc-assign:rhs=*;form=reassign` | **красный: reassign эмитит голый store — displaced-блок никогда не релизится (after=1)** — **#457** |
+| Arc-поле: store из `new T(...)` — alloc + ctor на блоке; nullable-поле стартует с null и принимает тот же store; смерть владельца релизит ссылку поля (каскад X_free) | — | `arc-field:act={store-new,store-null,owner-death}` | покрыто 3/3 |
+| Смерть слота: owned-primary платит X_free + release; empty-класс — голый release (wrapper не эмитится); string-поле умирает каскадом с блоком; retain-копия — только свой release | — | `arc-death:slot={owned-primary,owned-empty,owned-string-cascade,retain-copy}` | покрыто 4/4 |
+| Weak: копия без retain; deref только через upgrade; upgrade = null-check + refcount>0 с narrowing к живому Arc; последовательные upgrade'ы оба валидны; смерть владельца релизит его Weak-слот (weakcount падает) | E022 | `weak-flow:act={create,upgrade-live,upgrade-dead,upgrade-cond,upgrade-double,owner-death,deref-err}` | покрыто 7/7 (+ дубль-позы free / after-drop / scope-exit на клетке upgrade-dead) |
+| Запреты wrapper'ов: `Arc<@heap T>` / `Weak<@pool T>` — указательная форма уже есть; примитивы; `Shared<T>` — не тип; Arc-хэндл в owned(move)-параметр; печать композита; ARC без heap-аллокатора | E106 / E121 / E016 / E416 / E301 | `arc-reject:what={heap-class,pool-weak,primitive,unknown-type,move-method,print,alloc-none}` | покрыто 7/7 |
+| Побег из фрейма: Arc-return retain'ит источник (остаётся доступным), Weak-return — копия; карантин источника нет — в отличие от borrow-return (E010/E011 не возникает: refcount держит значение живым) | — | `arc-escape:ret={arc,weak}` | покрыто 2/2 |
+
+## 8. Документированные инварианты вне матриц (stage E — триаж)
 
 Перечислены компактно; у каждого уже есть спека и диагностика, но нет
 машиночитаемой матрицы. Появление повторяющихся багов в теме = сигнал
@@ -166,7 +182,9 @@ Conservative Union).
   Спека: 04-borrow.md.
 - **Arc/Weak**: retain/release на присваивании; primary-slot death convention
   (#394); Weak как единственный break циклов; E106. Спека: 04-arc-weak.md.
-  **Матрица: нет.**
+  Оматричены: assign × form, field-lifecycle, slot-death, weak-flow, reject,
+  escape — `arc-assign`/`arc-field`/`arc-death`/`weak-flow`/`arc-reject`/
+  `arc-escape` (E4, раздел 7).
 - **Clone**: гейт `implements Clone` (E025), вируality, @heap-указательная
   форма, Arc deep clone. Спека: 04-clone.md. **Матрица: нет.**
 - **Error-contract (E415-семейство)**: throws-покрытие, exact-name, union-порядок,
@@ -179,7 +197,9 @@ E007/E009 (move из field/element) · E010/E011 (Ref-/Mut-return каранти
 E012/E013/E014 (double-Mut / Mut из const / Mut при живом Ref) ·
 E015 (несовместимый borrow-вид) · E016 (move-метод на borrow) · E018 (заём поля const-владельца) ·
 E019 (borrow через await) · E020 (capture без Ref/Mut) · E021 (spawn-мутация глобала) ·
-E025 (no Clone gate) · E106 (Arc на heap/pool) · E128 (Ref/Mut на примитиве) · E129 (value cycle) ·
-panic E403 (arena bump) · panic E405 (array OOB) · E415 (error-contract) · E416 (drop-формы) ·
+E022 (deref Weak без upgrade) · E025 (no Clone gate) · E106 (Arc/Weak на heap/pool/примитиве) ·
+E121 (unknown Shared) · E128 (Ref/Mut на примитиве) · E129 (value cycle) ·
+panic E403 (arena bump) · panic E405 (array OOB) · E301 (ARC без heap-аллокатора) ·
+E415 (error-contract) · E416 (drop-формы) ·
 E418 (spawn env non-const capture) · E422/E423 (nullable field / static indirection) ·
 E425 (spread type mismatch) · E426 (growth на не-владельце) · W008/W014/W017.

@@ -2753,3 +2753,45 @@ E015/E018/E019/E020.
 (3) консолидация deny-поз: один err-домен даёт несколько синтаксических поз
 одной клетки (var-биндинг / аргумент / read-then-mutate) — пишутся дублями
 в карту, как E128-дубли E3a.
+
+## 86. Stage E / #447 E4 — домен arc/weak: 6 осей, баг утечки reassign (2026-12-25)
+
+E4 оматричивает 04-arc-weak.md шестью осями: `arc-assign:rhs={new-arc,
+handle,call,clone,field-read};form={init,reassign}` (правила retain/
+transfer/borrow по виду RHS), `arc-field:act={store-new,store-null,
+owner-death}` (field-таблица #394), `arc-death:slot={owned-primary,
+owned-empty,owned-string-cascade,retain-copy}` (primary-slot death #394),
+`weak-flow:act={create,upgrade-live,upgrade-dead,upgrade-cond,
+upgrade-double,owner-death,deref-err}` (lifecycle Weak, E022), `arc-reject:
+what={heap-class,pool-weak,primitive,unknown-type,move-method,print,
+alloc-none}` (E106/E121/E016/E416/E301), `arc-escape:ret={arc,weak}`
+(shared-return без карантина — не borrow-return). Итого 33 клетки
+(28 живых, 5 NA), домен владения: 221 клетка, 0 debt; runner 04-ownership
+274; guard +3 (20 total).
+
+Седьмой баг этапа — **#457**: reassign в Arc-слот эмитит голый `=` без
+drop-old release — displaced-блок течёт (все 5 RHS-поз дают after=1 при
+корректном видимом выводе; чистая утечка, не порча данных). В позах handle/
+field-read нет и retain нового → дисбаланс парности release. Init-половина
+оси корректна (эталонные кейсы after=0). Красные кейсы удалены из корпуса
+(позы в .tsclang-tmp/probe447e4), 5 клеток form=reassign в ARC_ASSIGN_NA —
+прецедент MOVE_NA/BORROW_ARG_NA. Правило RHS по спеке: new/clone — свежий
+блок refcount=1; handle — retain; call — transfer; field-read — borrow.
+
+Кейсы: 1 новый [R] (arc-field-read-init — единственная непокрытая живая
+клетка; чтение o.inner в свежий слот = borrow: `Inner *y = o.inner;` без
+retain и без slot-cleanup, after=0); остальные 27 клеток закрыты
+существующими кейсами по прочитанным input'ам (правило честности #431):
+arc/ 32 кейса + 4 в ownership/ (err-shared-primitive, err-weak-primitive,
+shared-return-no-borrow, weak-return-no-borrow) + дубли weak-поз upgrade-
+dead ×4, primitive ×2, escape ×1. Спека: 04-invariants.md §7 (новый; триаж
+→ §8, строка Arc/Weak оматричена), сводка диагностик += E022/E121/E301,
+E106 расширен.
+
+Готчи E4: (1) counters-зонд обязателен для Arc-кейсов с присваиванием —
+видимый вывод не вскрывает утечку, только before/after live_arcs; (2)
+compileTsc принимает ПУТЬ к .tsc, не исходник (probe10 упал с ENOENT,
+путь = содержимое); (3) regen-фильтр не находит директорию без существующего
+expected.c — пустой expected.c = триггер (уточнение известного правила);
+(4) pnpm exec tsx поднимает cwd к workspace-корню — зонды запускать с
+явным путём от корня.

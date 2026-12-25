@@ -579,6 +579,146 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   '10-async/borrow-await/err-mut-across-await': { cells: ['borrow-await:kind=mut;form=direct'] },
   '10-async/borrow-await/err-ref-closure-across-await': { cells: ['borrow-await:kind=ref;form=closure'] },
   '10-async/borrow-await/err-mut-closure-across-await': { cells: ['borrow-await:kind=mut;form=closure'] },
+
+  // -----------------------------------------------------------------------
+  // arc-assign — 04-ownership/arc (#447 E4). 04-arc-weak.md retain rules:
+  // what the RHS is when it lands in an Arc slot. The reassign half of the
+  // product is NA'd upstream (#457: a bare store never releases the
+  // displaced block); these pin the init half.
+  // -----------------------------------------------------------------------
+  '04-ownership/arc/arc-create': {
+    cells: ['arc-assign:rhs=new-arc;form=init'],
+    note: 'let x: Arc<Node> = new Node() — a fresh block lands with refcount=1',
+  },
+  '04-ownership/arc/shared-retain': {
+    cells: ['arc-assign:rhs=handle;form=init'],
+    note: 'let b = a retains the copied handle',
+  },
+  '04-ownership/arc/inferred-copy-cleanup': {
+    cells: ['arc-assign:rhs=call;form=init', 'arc-death:slot=retain-copy'],
+    note: 'an inferred fn-result binding transfers in (no retain) and releases at scope exit',
+  },
+  '04-ownership/arc/inferred-clone-cleanup': {
+    cells: ['arc-assign:rhs=clone;form=init'],
+    note: 'let c = a.clone() — a fresh deep-copy block, refcount=1',
+  },
+  '04-ownership/arc/arc-field-read-init': {
+    cells: ['arc-assign:rhs=field-read;form=init'],
+    note: 'reading o.inner into a fresh slot is a borrow — no retain, no slot cleanup',
+  },
+
+  // -----------------------------------------------------------------------
+  // arc-field — 04-ownership/arc (#447 E4). The 04-arc-weak.md field table
+  // (#394): stores into Arc fields and the owner's death.
+  // -----------------------------------------------------------------------
+  '04-ownership/arc/field-arc-ctor': {
+    cells: ['arc-field:act=store-new'],
+    note: 'this.inner = new Inner(...) — alloc + ctor on the block, target gets refcount fields',
+  },
+  '04-ownership/arc/field-arc-nullable-assign': {
+    cells: ['arc-field:act=store-null'],
+    note: 'a nullable Arc<T> | null field starts null and accepts the same store',
+  },
+  '04-ownership/arc/field-arc-heap-class': {
+    cells: ['arc-field:act=owner-death'],
+    note: 'the @heap owner block\'s free releases the field\'s Arc reference',
+  },
+
+  // -----------------------------------------------------------------------
+  // arc-death — 04-ownership/arc (#447 E4). Primary-slot death (#394):
+  // how each flavor of Arc slot pays its release.
+  // -----------------------------------------------------------------------
+  '04-ownership/arc/arc-new-ctor-args': {
+    cells: ['arc-death:slot=owned-primary'],
+    note: 'the owned primary pays X_free + tsc_arc_release at scope exit',
+  },
+  '04-ownership/arc/arc-empty-no-wrapper': {
+    cells: ['arc-death:slot=owned-empty'],
+    note: 'an empty class dies with a bare release — no X_free wrapper is emitted',
+  },
+  '04-ownership/arc/shared-string-cleanup': {
+    cells: ['arc-death:slot=owned-string-cascade'],
+    note: 'the string field is released with the block — live strings back to zero',
+  },
+
+  // -----------------------------------------------------------------------
+  // weak-flow — 04-ownership/arc (#447 E4). The Weak<T> lifecycle
+  // (04-arc-weak.md): non-owning copies, upgrade-or-null, E022 on deref.
+  // -----------------------------------------------------------------------
+  '04-ownership/arc/weak-field': {
+    cells: ['weak-flow:act=create'],
+    note: 'new Weak<Node>(n) — a weak handle to a live Arc, no retain',
+  },
+  '04-ownership/arc/weak-upgrade-narrow': {
+    cells: ['weak-flow:act=upgrade-live'],
+    note: 'upgrade while the owner lives → strong + null-narrowing',
+  },
+  '04-ownership/arc/weak-null-after-drop': {
+    cells: ['weak-flow:act=upgrade-dead'],
+    note: 'upgrade after the owner died → null',
+  },
+  '04-ownership/arc/weak-null-after-free': {
+    cells: ['weak-flow:act=upgrade-dead'],
+    note: 'same cell after an explicit free — duplicate pose',
+  },
+  '04-ownership/arc/weak-upgrade-after-drop': {
+    cells: ['weak-flow:act=upgrade-dead'],
+    note: 'same cell, upgrade invoked after the drop — duplicate pose',
+  },
+  '04-ownership/arc/weak-upgrade-null-after-scope': {
+    cells: ['weak-flow:act=upgrade-dead'],
+    note: 'same cell, the owner died by scope exit — duplicate pose',
+  },
+  '04-ownership/arc/weak-inline-upgrade': {
+    cells: ['weak-flow:act=upgrade-cond'],
+    note: 'inline w.upgrade() in an if-condition',
+  },
+  '04-ownership/arc/weak-double-upgrade': {
+    cells: ['weak-flow:act=upgrade-double'],
+    note: 'two sequential upgrades both succeed',
+  },
+  '04-ownership/arc/weak-field-owner-death': {
+    cells: ['weak-flow:act=owner-death'],
+    note: 'the owner\'s death releases its Weak slot — weakcount drops, after=0',
+  },
+  '04-ownership/arc/err-weak-deref': { cells: ['weak-flow:act=deref-err'] },
+
+  // -----------------------------------------------------------------------
+  // arc-reject — 04-ownership (#447 E4). Wrapper misuse that must not
+  // compile (04-arc-weak.md): E106/E121/E016/E416/E301.
+  // -----------------------------------------------------------------------
+  '04-ownership/arc/err-arc-heap-class': { cells: ['arc-reject:what=heap-class'] },
+  '04-ownership/arc/err-weak-pool-class': { cells: ['arc-reject:what=pool-weak'] },
+  '04-ownership/ownership/err-shared-primitive': {
+    cells: ['arc-reject:what=primitive'],
+    note: 'Arc<i32> — E106',
+  },
+  '04-ownership/ownership/err-weak-primitive': {
+    cells: ['arc-reject:what=primitive'],
+    note: 'same E106 cell from the Weak side — duplicate pose',
+  },
+  '04-ownership/arc/err-shared-unknown-type': { cells: ['arc-reject:what=unknown-type'] },
+  '04-ownership/arc/err-arc-move-method': { cells: ['arc-reject:what=move-method'] },
+  '04-ownership/arc/err-print-composite': { cells: ['arc-reject:what=print'] },
+  '04-ownership/arc/err-shared-no-alloc': { cells: ['arc-reject:what=alloc-none'] },
+
+  // -----------------------------------------------------------------------
+  // arc-escape — 04-ownership/ownership (#447 E4). Returning shared handles
+  // (04-arc-weak.md): an Arc return retains, a Weak return copies — neither
+  // quarantines the source (no E010/E011; the refcount keeps it alive).
+  // -----------------------------------------------------------------------
+  '04-ownership/ownership/shared-return-no-borrow': {
+    cells: ['arc-escape:ret=arc'],
+    note: 'the source stays accessible after the Arc return',
+  },
+  '04-ownership/arc/shared-retained-on-return': {
+    cells: ['arc-escape:ret=arc'],
+    note: 'same cell — retained-on-return pose, duplicate',
+  },
+  '04-ownership/ownership/weak-return-no-borrow': {
+    cells: ['arc-escape:ret=weak'],
+    note: 'the source stays accessible after the Weak return',
+  },
 };
 
 // Narrow the accidental-typo surface: array-store cells in this map must be

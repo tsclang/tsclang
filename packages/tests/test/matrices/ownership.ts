@@ -323,6 +323,109 @@ export type BorrowAwaitCell =
   `borrow-await:kind=${(typeof BORROW_AWAIT_KINDS)[number]};form=${(typeof BORROW_AWAIT_FORMS)[number]}`;
 
 // ---------------------------------------------------------------------------
+// Domain: arc-assign — what the RHS is when it lands in an Arc slot (#447 E4).
+// Spec: 04-ownership/04-arc-weak.md (retain rules, clone, inferred transfer,
+// field reads as borrows). Core invariants:
+//   new-arc    — a fresh block lands with refcount=1, the slot owns it;
+//   handle     — let b = a retains the copied handle;
+//   call       — a fn result transfers (already refcount=1, no retain);
+//   clone      — a deep copy is a fresh block with refcount=1;
+//   field-read — o.inner into a fresh slot is a borrow: no retain, no slot
+//                cleanup — the owner stays the sole owner.
+// form=reassign (drop-old release + the RHS rule) is blocked by #457:
+// reassign emits a bare store — the displaced block is never released.
+
+export const ARC_ASSIGN_RHS = [
+  'new-arc',   // new T() under an Arc expectation — fresh block
+  'handle',    // another Arc binding — retain-copy
+  'call',      // fn returning Arc<T> — transfer
+  'clone',     // a.clone() — fresh deep copy
+  'field-read' // o.f into a fresh slot — borrow
+] as const;
+
+export const ARC_ASSIGN_FORMS = ['init', 'reassign'] as const;
+
+export type ArcAssignCell =
+  `arc-assign:rhs=${(typeof ARC_ASSIGN_RHS)[number]};form=${(typeof ARC_ASSIGN_FORMS)[number]}`;
+
+// Blocked by open bug #457 (stage C rule): reassign on an Arc binding never
+// releases the displaced block (handle/field reassign also skip the retain)
+// — every reassign pose leaks exactly one block (after=1).
+export const ARC_ASSIGN_NA: Partial<Record<ArcAssignCell, string>> = {
+  'arc-assign:rhs=new-arc;form=reassign': 'reassign emits a bare store — the displaced block is never released — #457',
+  'arc-assign:rhs=handle;form=reassign': 'reassign emits a bare store — no release of the old, no retain of the new — #457',
+  'arc-assign:rhs=call;form=reassign': 'reassign emits a bare store — the displaced block is never released — #457',
+  'arc-assign:rhs=clone;form=reassign': 'reassign emits a bare store — the displaced block is never released — #457',
+  'arc-assign:rhs=field-read;form=reassign': 'reassign emits a bare store — the displaced block is never released — #457',
+};
+
+// ---------------------------------------------------------------------------
+// Domain: arc-field — Arc-valued class fields through the owner lifecycle
+// (#447 E4). Spec: 04-ownership/04-arc-weak.md (field table, #394): a store
+// from `new T(...)` allocates the block and runs the ctor on it; a nullable
+// field starts null and accepts the same store; the owner's death releases
+// the field's reference (cascade through X_free).
+
+export const ARC_FIELD_ACTS = [
+  'store-new',   // this.f = new T(...) — alloc + ctor on the block
+  'store-null',  // nullable Arc<T> | null field: null, then the store
+  'owner-death', // the owner's free releases the field's Arc reference
+] as const;
+
+// ---------------------------------------------------------------------------
+// Domain: arc-death — how an Arc slot's reference dies (#447 E4). Spec:
+// 04-ownership/04-arc-weak.md (primary-slot death, #394): the owned primary
+// pays X_free + tsc_arc_release; an empty class dies with a bare release (no
+// wrapper is emitted); string fields cascade through X_free; a retained copy
+// (handle copy / fn result) pays only its own release.
+
+export const ARC_DEATH_SLOTS = [
+  'owned-primary',        // X_free + tsc_arc_release at scope exit
+  'owned-empty',          // empty class — bare release, no X_free wrapper
+  'owned-string-cascade', // string field released with the block
+  'retain-copy',          // retained handle copy / fn result — release only
+] as const;
+
+// ---------------------------------------------------------------------------
+// Domain: weak-flow — the Weak<T> lifecycle (#447 E4). Spec: 04-ownership/
+// 04-arc-weak.md: a Weak is a non-owning copy (no retain); a deref without
+// upgrade is E022; upgrade = null-check + refcount>0, narrowing to a live
+// Arc; the owner's death releases its Weak slot (weakcount drops).
+
+export const WEAK_FLOW_ACTS = [
+  'create',         // new Weak<T>(arc) — weak handle to a live Arc
+  'upgrade-live',   // w.upgrade() while the owner lives → strong + narrowing
+  'upgrade-dead',   // upgrade after the owner died → null
+  'upgrade-cond',   // inline w.upgrade() in an if-condition
+  'upgrade-double', // two sequential upgrades both succeed
+  'owner-death',    // the owner's death releases its Weak slot
+  'deref-err',      // w.x without upgrade → E022
+] as const;
+
+// ---------------------------------------------------------------------------
+// Domain: arc-reject — Arc/Weak misuse that must not compile (#447 E4).
+// Spec: 04-ownership/04-arc-weak.md (E106 wrapper limits, E121 Shared,
+// E016 move methods, E416 print, E301 allocator).
+
+export const ARC_REJECT_WHAT = [
+  'heap-class',   // Arc<@heap T> → E106
+  'pool-weak',    // Weak<@pool T> → E106
+  'primitive',    // Arc<i32> / Weak<boolean> → E106
+  'unknown-type', // Shared<T> is not a type → E121
+  'move-method',  // Arc handle into an owned (move) param → E016
+  'print',        // console.log(arc) → E416
+  'alloc-none',   // Arc under allocator:"static" → E301
+] as const;
+
+// ---------------------------------------------------------------------------
+// Domain: arc-escape — returning shared handles (#447 E4). Spec: 04-ownership/
+// 04-arc-weak.md: an Arc return retains the source (it stays accessible); a
+// Weak return is a plain copy — neither quarantines the source (unlike
+// borrow-returns: no E010/E011; the refcount keeps the value alive).
+
+export const ARC_ESCAPE_RETS = ['arc', 'weak'] as const;
+
+// ---------------------------------------------------------------------------
 // Domain: spawn-join — worker error routes (flat scenarios, not a product).
 // Spec: 10-async/10-async-ownership.md (#355 p.13). The join must surface
 // the worker's error; env freed on every route; payload moves exactly once.
@@ -397,7 +500,20 @@ export const BORROW_QUAR_CELLS: string[] = cross(BORROW_QUAR_RETS, BORROW_QUAR_A
 
 export const BORROW_AWAIT_CELLS: string[] = cross(BORROW_AWAIT_KINDS, BORROW_AWAIT_FORMS, (k, f) => `borrow-await:kind=${k};form=${f}`);
 
-export const OWNERSHIP_DOMAINS = ['death', 'array-store', 'error-exit', 'spawn-join', 'cascade', 'error-path', 'throw-site', 'move', 'borrow-arg', 'borrow-prim', 'borrow-local', 'borrow-return', 'borrow-quarantine', 'borrow-await'] as const;
+export const ARC_ASSIGN_CELLS: string[] = cross(ARC_ASSIGN_RHS, ARC_ASSIGN_FORMS, (r, f) => `arc-assign:rhs=${r};form=${f}`)
+  .filter((c) => !(c in ARC_ASSIGN_NA));
+
+export const ARC_FIELD_CELLS: string[] = ARC_FIELD_ACTS.map((a) => `arc-field:act=${a}`);
+
+export const ARC_DEATH_CELLS: string[] = ARC_DEATH_SLOTS.map((s) => `arc-death:slot=${s}`);
+
+export const WEAK_FLOW_CELLS: string[] = WEAK_FLOW_ACTS.map((a) => `weak-flow:act=${a}`);
+
+export const ARC_REJECT_CELLS: string[] = ARC_REJECT_WHAT.map((w) => `arc-reject:what=${w}`);
+
+export const ARC_ESCAPE_CELLS: string[] = ARC_ESCAPE_RETS.map((r) => `arc-escape:ret=${r}`);
+
+export const OWNERSHIP_DOMAINS = ['death', 'array-store', 'error-exit', 'spawn-join', 'cascade', 'error-path', 'throw-site', 'move', 'borrow-arg', 'borrow-prim', 'borrow-local', 'borrow-return', 'borrow-quarantine', 'borrow-await', 'arc-assign', 'arc-field', 'arc-death', 'weak-flow', 'arc-reject', 'arc-escape'] as const;
 
 // Sorted lexicographically (guarded by the spec suite): stable order for
 // debt reports and cheap human diffing.
@@ -416,6 +532,12 @@ export const ALL_CELLS: string[] = [
   ...BORROW_RETURN_CELLS,
   ...BORROW_QUAR_CELLS,
   ...BORROW_AWAIT_CELLS,
+  ...ARC_ASSIGN_CELLS,
+  ...ARC_FIELD_CELLS,
+  ...ARC_DEATH_CELLS,
+  ...WEAK_FLOW_CELLS,
+  ...ARC_REJECT_CELLS,
+  ...ARC_ESCAPE_CELLS,
 ].sort();
 
 export function domainOf(cell: string): string {
@@ -496,6 +618,18 @@ export function expectedKindOf(cell: string): 'ok' | 'error' {
   // borrow-await: a borrow never crosses a suspend point (E019).
   if (cell.startsWith('borrow-await:')) {
     return 'error';
+  }
+  // arc/weak (#447 E4): rejects are compile errors; a Weak deref without
+  // upgrade is E022; everything else is a legal-behavior pin (arc-assign
+  // reassign cells are NA'd out upstream — #457).
+  if (cell.startsWith('arc-reject:')) {
+    return 'error';
+  }
+  if (cell.startsWith('weak-flow:')) {
+    return cell.includes('deref-err') ? 'error' : 'ok';
+  }
+  if (cell.startsWith('arc-')) {
+    return 'ok';
   }
   // spawn-join / error-exit / cascade / error-path / throw-site
   return cell.includes('e415') ? 'error' : 'ok';
