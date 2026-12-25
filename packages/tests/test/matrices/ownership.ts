@@ -148,7 +148,10 @@ export const THROW_SITES_ASYNC = [
 //   field-param — same E007s (owner has no zero-out slot at all); its
 //                copy-store is blocked by a spurious E003 (#453);
 //   elem       — E009 in transfer positions (#394), copy-stores are fine
-//                (flat elements; nested T[][] push is invalid C, #452).
+//                (flat elements). Nested T[][] pushes (#452): Index/Member
+//                sources refuse E009/E007 (the slot stores the inner Array
+//                struct by value — a copy would double-free), a let Ident
+//                source is a legal move with the source zeroed.
 // Array-field stores move the handle (E003/E009 sources still refuse) —
 // pinned under array-store:recv=field;op=write-existing. Read-after-move is
 // pinned by death:form=read-after (E002/E006).

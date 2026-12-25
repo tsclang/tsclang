@@ -153,6 +153,40 @@ const b = arr2[0].clone();                          // ✅ deep copy (элеме
 
 Массив-поля (`o.arr: Inner[]`) в move-позициях следуют правилам полей классов: `let b = o.arr` при `let`-владельце — move + `memset(&o.arr, 0, sizeof(Array_Inner))` + cleanup-регистрация получателя (`tsc_array_free_Inner(&b)` в scope выхода); `return this.arr` / `let b = param.arr` — `E007`; чтение после move — `E006` (#384 A3, детали — [07-classes-ownership.md](../07-classes/07-classes-ownership.md)).
 
+### Push во вложенный слот: `dst.push(v)` при `dst: T[][]` (#452)
+
+Слот-элемент вложенного массива хранит внутренний `Array_T` **по значению** —
+push-макрос (`Array_T _v_ = (arg)`) переносит всю структуру. Эмиттеры
+гарантируются push-сайтом: `tsc_array_push_Array_T` (чистый move, без retains —
+массивы не классы) и `tsc_array_free_Array_T` (рекурсивный static inline-хелпер
+#394: внешний стор освобождает каждый внутренний, внутренний каскадно — свои
+элементы). Источник диктует семантику — зеркало «Передачи в функцию»:
+
+| Источник | Семантика | C-вывод |
+|----------|-----------|---------|
+| `dst.push(local)` — `let` Ident | ✅ Move: push-макрос копирует структуру, источник затирается post-stmt; чтение после — `E002` | `tsc_array_push_Array_Inner(&dst, local); local = (Array_Inner){0};` |
+| `dst.push(c)` — `const` Ident | ❌ `E003` (strict: `W008` + zero-out) — тот же контракт, что move-decl #360 | — |
+| `dst.push(src[0])` — Index | ❌ `E009: cannot move out of array by index` — копия структуры оставила бы один backing store у `src` и `dst` (double free) | — |
+| `dst.push(box.arr)` — Member | ❌ `E007: cannot move out of field` — контракт #384: cleanup владельца-класса освободил бы скопированный payload | — |
+| fresh RHS (`dst.push([new Inner("x")])`, `.slice()`/`.clone()`) | ✅ escape-hatch: новый owning-массив | литерал/clone темпом, move в слот |
+
+```typescript
+let local: Inner[] = [new Inner("y")];
+let dst: Inner[][] = [];
+dst.push(local);                 // ✅ move: dst владеет элементом
+console.log(local.length);       // ❌ E002: use after move
+dst.push(local /* const */);     // ❌ E003 (источник const)
+dst.push(src[0]);                // ❌ E009 (src: Inner[][])
+dst.push(box.arr);               // ❌ E007
+```
+
+До #452 Index/Member-источники молча эмитили вызов несуществующего
+`tsc_array_push_Array_Inner` (invalid C), а легальный Ident-источник не имел
+эмиттера вовсе; `const`-источник проходил без zero-out (double free).
+Гейт стоит только на `Array_`-слотах: плоский класс-элемент
+(`xs.push(src2[0])`, `xs: Inner[]`) — звуковая retain-копия — компилируется
+как раньше.
+
 ### Запись в элемент: `arr[i] = v` (#404)
 
 Вся запись во владеющий массив (Ident-база `arr[i]` и Member-база `obj.arr[i]`, все типы

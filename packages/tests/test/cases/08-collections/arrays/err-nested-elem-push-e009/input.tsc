@@ -1,0 +1,7 @@
+class Inner { tag: string; constructor(t: string) { this.tag = t; } }
+function main(): void {
+    let src: Inner[][] = [[new Inner("x")]];
+    let dst: Inner[][] = [];
+    dst.push(src[0]);
+    console.log(dst.length);
+}

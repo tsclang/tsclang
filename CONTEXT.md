@@ -3080,3 +3080,47 @@ err-ref-elem-push-e016 (04-ownership/ownership, [E]). 04-ownership 288 (+5),
 matrix-audit: 264 cells, 0 debt (3 #451-долга закрыты). Спека:
 04-invariants.md строка 121 — `move:src=ref` покрыто 6/6. Матрицы:
 MOVE_NA −3 записи, coverage-map +5.
+
+## 94. #452 — push во вложенный слот `T[][]`: эмиттеры + гейты E009/E007/E003 (2026-12-25)
+
+**Рана** (issue #452): `dst.push(src[0])` на `Inner[][]` эмитил вызов
+несуществующего `tsc_array_push_Array_Inner` (invalid C — gcc implicit
+declaration); E009-гейт push-сайта не покрывал элемент-массив. Легальный
+`dst.push(local)` тоже не имел эмиттера: ensure-блок push-кейса гейтился
+`_pushDecBase || ctx.classes.has(et) || _isArcPtrType(etC)` — `Array_Inner`
+не класс → макросы не ensure-ились, включая free (cleanup-вызов
+`tsc_array_free_Array_Inner(&dst)` висел без определения).
+
+**Фикс** (method-dispatch.ts push-кейс, 4 правки):
+1. ensure: `|| et.startsWith('Array_')` — free-генератор УЖЕ имел #394-ветку
+   (static inline FUNCTION, не макрос — макрос-в-макросе ребиндит `_a_`;
+   рекурсивно ensure-ит внутренний struct+free, форвард-декларирует inner
+   class _free); push-макрос generic и звук для Array_-et (retains пусты —
+   `_classRetainCalls` не класс).
+2. E009/E007-гейт ДО ensure: только `et.startsWith('Array_')` (слот) +
+   `expr.kind === 'Index' || 'Member'` → `_checkMoveOutOfOwner`. НЕ звать
+   полный чек для плоских слотов: класс-элемент Index-пуш (`xs.push(src2[0])`,
+   `xs: Inner[]`) — звуковая retain-копия, Index-ветка дала бы E009 (Inner
+   имеет _classFreeFn). Member → E007 «cannot move out of field 'box.arr'»
+   (#384-контракт; зонд до фикса: double free, exit≠0, stdout-буфер потерян).
+3. const-гейт идент-источника расширен `(_pushCls || _pushIsArr)`: const
+   массив → E003 / strict W008 (тот же контракт, что #360 move-decl;
+   `_moveZeroableC(Array_*)` = true — interior-mutable, C-const снят).
+4. zero-out расширен `(_pushCls || _pushIsArr)`: `local = (Array_Inner){0}`
+   post-stmt (форма `_zeroC` уже корректна; C-const на массивах нет —
+   запись легальна). `_moved`-маркинг для Array_ уже стоял.
+
+**Готча matrix-audit**: клетки `move:src=elem;pos=elem` и `src=field;pos=elem`
+несут контракт ПЛОСКОЙ позы (expectedKind 'ok', retain-copy); аудит запрещает
+смешение ok/error в одной клетке («kind mismatch»). Вложенные err-кейсы в
+coverage-map НЕ мапятся (кейсы в корпусе, фаза 08-collections); вложенная
+семантика — в комментарии move-оси ownership.ts. Расширение оси
+(src=elem-nested) — раздувание ради 2 клеток, отклонено.
+
+**Кейсы**: err-nested-elem-push-e009 ([E] E009), err-nested-field-push-e007
+([E] E007), nested-arr-elem-push ([R] `1\ny`, gcc-компиляция через MSYS2).
+08-collections 344 (+3), 04-ownership 288, 07-classes 105, 06-functions 140,
+05-control-flow 61, matrix-audit 264/0 debt, typecheck clean. Спека:
+08-arrays-ownership.md — новый раздел «Push во вложенный слот (#452)»
+(таблица источников, зеркало «Передачи в функцию»). Матрицы: комментарий
+elem-оси переписан, coverage-map +1 (nested-arr-elem-push → local;pos=elem).

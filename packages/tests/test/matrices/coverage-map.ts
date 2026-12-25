@@ -422,6 +422,15 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     cells: ['move:src=ref;pos=elem'],
     note: '#451: borrow pushed into an owned-by-value element slot — E016',
   },
+  // #452 nested T[][] pushes: the Index/Member error poses (err-nested-elem-
+  // push-e009, err-nested-field-push-e007) stay OUT of the map — their cells
+  // (elem/elem, field/elem) carry the FLAT contract ('ok', retain-copy), and
+  // the audit forbids mixed kinds in one cell. The nested semantics live in
+  // the matrix's move-axis comment (ownership.ts) and the corpus phase.
+  '08-collections/arrays/nested-arr-elem-push': {
+    cells: ['move:src=local;pos=elem'],
+    note: '#452: nested T[][] push from a let Ident — a legal move: generated push/free emitters, source zeroed after the store',
+  },
   '04-ownership/ownership/err-ref-to-owned-call': {
     cells: ['move:src=ref;pos=arg', 'borrow-arg:src=ref;param=owned'],
     note: 'Ref<T> into an owned param: E016, the borrow cannot transfer',

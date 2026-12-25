@@ -273,6 +273,21 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
             }
           }
           const _pushArrName = `Array_${et}`;
+          // #452: a nested-array element slot (T[][]) stores the inner array
+          // BY VALUE — the push macro moves the whole struct. An Index
+          // source (`dst.push(src[0])`) would leave one payload owned by
+          // both src and dst (double free); the Index arm of
+          // _checkMoveOutOfOwner rejects it with E009, a Member source
+          // (`dst.push(box.arr)`) — same hazard through the field's class
+          // cleanup — with E007 (#384 field contract). Only Array_ element
+          // slots take this gate: a class-element Index push is a sound
+          // retain-copy and must keep compiling.
+          if (et.startsWith('Array_')) {
+            for (const _pi of _pushItems) {
+              const _pe452 = argsForC[_pi].expr;
+              if (_pe452.kind === 'Index' || _pe452.kind === 'Member') ctx._checkMoveOutOfOwner(_pe452);
+            }
+          }
           // #388 bug 1: class-element macros used to be ensured only by
           // _ensureArrayStruct's class branch — which fires just when the
           // element class is already registered at the struct's first ensure.
@@ -281,7 +296,11 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           // Ensure both macros at the push site for class elements too.
           // #405: Arc elements — et is the pointer-form ident (`Node__`),
           // absent from ctx.classes, so the arc pointer form gates instead.
-          if (_pushDecBase || ctx.classes.has(et) || _isArcPtrType(ctx, etC)) {
+          // #452: nested-array elements — same undefined-macro hazard: the
+          // call site referenced tsc_array_push_Array_Inner / _free_ that
+          // nothing ensured. The free generator's #394 branch emits the
+          // recursive static inline helper; the push macro is a plain move.
+          if (_pushDecBase || ctx.classes.has(et) || _isArcPtrType(ctx, etC) || et.startsWith('Array_')) {
             ctx._ensureArrayFreeMacro(et, _pushArrName, etC);
             ctx._ensureArrayPushMacro(et, _pushArrName, etC);
           }
@@ -330,10 +349,13 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
               if ((_pushCls?.fields || _pushIsArr)) {
                 const _pushSrcSym = ctx.lookup(_pa.expr.name);
                 if (_pushSrcSym) {
-                  if (_pushSrcSym.varKind === 'const' && _pushCls && !_pushIsArr) {
+                  if (_pushSrcSym.varKind === 'const' && (_pushCls || _pushIsArr)) {
                     // #355 item 10: push moves the value — a const source is a
                     // borrow, mirroring plain call-argument moves (E003, or
                     // W008 under strict when the source is zeroable).
+                    // #452: array sources take the same contract as the
+                    // #360 let-decl move (arrays are interior-mutable, so
+                    // _moveZeroableC is true and strict mode warns W008).
                     if (ctx._strictRules?.size && _moveZeroableC(ctx, _pushSrcSym.ctype ?? ''))
                       ctx.warnCode('W008', _pa.expr, { name: _pa.expr.name });
                     else
@@ -347,7 +369,12 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
                   // #355 item 10: honor the move in C — zero the class-typed
                   // source after the push statement, or the source's cleanup
                   // and the array's element free release the same payload.
-                  if (_pushCls && !_pushIsArr
+                  // #452: an array-typed source is the same hazard — the
+                  // push macro copies the whole inner Array struct, so the
+                  // source slot must drop its payload or both cleanups free
+                  // the same backing store. Arrays keep the C const qualifier
+                  // off (interior-mutable), so the zeroing store is legal.
+                  if ((_pushCls || _pushIsArr)
                     && (_pushSrcSym.varKind === 'let'
                       || (_pushSrcSym.varKind === 'const' && ctx._strictRules?.size && _moveZeroableC(ctx, _pushSrcSym.ctype ?? '')))) {
                     // #361: @heap pointer elements zero to NULL (struct init
