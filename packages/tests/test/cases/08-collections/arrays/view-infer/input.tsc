@@ -1,0 +1,5 @@
+let arr: Array<i32> = [10, 20, 30];
+const v = arr.view(0, 2);
+console.log(v.length);
+console.log(v[0]);
+console.log(v[1]);

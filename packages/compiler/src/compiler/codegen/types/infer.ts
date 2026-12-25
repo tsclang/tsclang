@@ -1050,6 +1050,12 @@ export function _inferMemberCall(ctx: CodeGenContext, node: Call): string | null
         }
         return objType;
       }
+      // #423: view/viewMut borrow a window, not an element copy — infer the
+      // Slice/MutSlice struct by the element type. Without this the generic
+      // fallback misinfers the elem ctype and a VarDecl emits
+      // `const int32_t v = (Slice_i32){...}` — invalid C.
+      if (prop === 'view') return `Slice_${et}`;
+      if (prop === 'viewMut') return `MutSlice_${et}`;
       if (prop === 'slice') return objType;
       if (prop === 'values') return objType;
       if (prop === 'keys') return objType;

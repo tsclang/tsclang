@@ -3394,3 +3394,25 @@ forward-await-stored-mix}` [R] + `err-stored-mutual-cycle` [E]. Mix-кейс —
 Спека: 10-async.md (Stored promises: порядок + dead + E429; E307-статус),
 10-async-ownership.md §197 digest. Счётчики: 10-async 252 (+4), все фазы
 зелёные, guard 28/28.
+
+## 104. #423 — `arr.view()` без аннотации: infer в Slice/MutSlice (2026-12-25)
+
+**Рана.** `const v = arr.view(0, 2)` без аннотации: `_inferMemberCall`
+`Array_`-ветка (types/infer.ts ~:1025) не имела кейсов `view`/`viewMut` →
+провал в generic fallback → ctype = elem (`int32_t`) → VarDecl эмитил
+`const int32_t v = (Slice_i32){...}` — невалидный C (gcc: incompatible
+types). С аннотацией `Slice<i32>` работало (slice-view кейс).
+
+**Фикс.** Две строки в `Array_`-ветке infer (перед `slice`):
+`view → \`Slice_${et}\``, `viewMut → \`MutSlice_${et}\`` — по elem ident
+приёмника, зеркалит эмиссию method-dispatch.ts:529/793. Бонус:
+`arr.view(1,3).length` в expression-position и slice-of-slice
+(`isSliceObj`-ветка эмиссии) теперь тоже типизированы.
+
+**Тесты:** `08-collections/arrays/{view-infer, viewmut-infer,
+view-infer-expr}` [R] — все три краснели именно invalid-C декларацией.
+Спека: 08-arrays.md — строка «аннотация опциональна» в примере Slice<T>.
+Счётчики: 08-collections 359 (+3), все фазы зелёные, guard 34/34.
+
+**Готч:** CLI-пробы после правки compiler-типов всё ещё красные, пока не
+`pnpm build` — dist/*.js не пересобирается от typecheck.

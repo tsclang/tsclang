@@ -264,6 +264,7 @@ const chained = nums.map(scale).filter(x => x > 3.0)  // f64[] — [4.0, 6.0]
 let arr: i32[] = [1, 2, 3, 4, 5, 6, 7, 8]
 
 const s: Slice<i32> = arr.view(2, 6)   // элементы 2..5, zero-copy
+const t = arr.view(0, 2)               // аннотация опциональна: тип выводится по элементам массива (#423)
 s[0]       // 3
 s[1]       // 4
 s.length   // number — 4

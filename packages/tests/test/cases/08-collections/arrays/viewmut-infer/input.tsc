@@ -1,0 +1,5 @@
+let arr: Array<i32> = [1, 2, 3, 4, 5];
+const ms = arr.viewMut(1, 4);
+ms[1] = 99;
+console.log(arr[2]);
+console.log(ms[0]);
