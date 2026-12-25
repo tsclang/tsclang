@@ -1,0 +1,10 @@
+// [E] #416: Arc<T> over a @pool class stays rejected (E106) — the pool
+// slot form is already a pointer, and a pool block is not refcounted.
+// For @heap classes the opposite holds since #416: naming the class
+// inside Arc<...> switches it to the arc model, so Arc<@heap T> is legal
+// (see arc-class-array).
+@pool(4) class P {
+    x: i32;
+    constructor() { this.x = 1; }
+}
+const a: Arc<P> = null;

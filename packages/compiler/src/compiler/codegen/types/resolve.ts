@@ -66,18 +66,26 @@ export function resolveType(ctx: CodeGenContext, typeNode: TypeAnn | string | nu
         // a BSS slot for pool). The unconditional `*` below would build `Node * *`
         // — a double-indirection shape no macro or method path understands
         // (Array_Node____, silent element-type mismatch, dot-calls on pointers).
-        // Collapsing the star instead is not sound: `Node *` is the class's plain
-        // value type, so Arc-ness (retain/release, arc-aware array frees) cannot
-        // be told apart from move semantics by C type alone (_isArcPtrType's
+        // Collapsing the star is UNSOUND for an unmarked @heap class: `Node *`
+        // is its plain value type (an owned allocation), so Arc-ness cannot be
+        // told apart from move semantics by C type alone (_isArcPtrType's
         // !isHeap exclusion and _arrayElemIdent's bare-name rule both exist for
-        // exactly that). Reject the combination loudly until an arc-marked
-        // heap-class design lands; a plain class + Arc<T> covers the use case
-        // (#405). _userClassPre keeps the answer order-safe (#397 pattern).
+        // exactly that). #416 arc-class: a @heap class named inside a strong
+        // Arc<...> (_arcClasses pre-scan mark) switches to the arc model
+        // GLOBALLY — every new arc-allocates, every slot retains/releases —
+        // so the owned-allocation meaning no longer exists and `Node *` is
+        // unambiguously an Arc handle. Such a class collapses to its own
+        // one-star form. @pool stays rejected (a BSS slot has no refcount
+        // header). _userClassPre keeps the answer order-safe (#397 pattern).
         if (innerName) {
           const reg = ctx.classes.get(innerName);
           const pre = ctx._userClassPre?.get(innerName);
           const isPool = reg?._isPool || pre?.isPool;
-          if (reg?._isHeap || pre?.isHeap || isPool) {
+          const isHeap = reg?._isHeap || pre?.isHeap;
+          if (isHeap && ctx._arcClasses?.get(innerName)?.arc) {
+            return ctx.resolveType(typeArgs[0]);
+          }
+          if (isHeap || isPool) {
             const kind = isPool ? '@pool' : '@heap';
             throw ctx.errorCode('E106', typeNode, { detail: `TypeError: ${name}<T> cannot wrap the ${kind} class "${innerName}" — its value form is already a pointer; use a plain class` });
           }

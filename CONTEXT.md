@@ -3509,3 +3509,59 @@ import от lib с `function foo` + `export { foo }`),
 
 Счётчики: validate-config 5 (+2), install-tspkg-группа 3 (+1),
 console-avr 6 (+1), 13-build 229, 14-stdlib 405.
+
+## §108 — #416: arc-классы (@heap + Arc-маркирование)
+
+**Суть.** `@heap`-класс, чьё имя встретилось в сильном `Arc<...>`
+(pre-scan `_arcClasses`, program.ts), глобально переключается на arc-модель:
+owning-аллокаций НЕ существует, `Node` в аннотациях = хендл `Node *`
+(≡ `Arc<Node>`), struct получает `_refcount/_weakcount`-префикс.
+Неоднозначность #413 исчезает — второй звезды нет, E106 для arc-marked
+@heap снят (для @pool и НЕ-arc-marked @heap остаётся).
+
+**Точки правок (все гейтятся `arc-marked`: pre-scan + `_isHeap`):**
+1. resolve.ts (Arc/Weak-ветка): arc-marked → `resolveType(typeArgs[0])`
+   (однозвёздная форма) ДО E106-гейта isHeap/isPool.
+2. new-expr.ts (начало heap-ветки): arc-путь — `tsc_arc_alloc(sizeof(X))`
+   + `*tmp = X_new(args)` / classInitLiteral + `tmp->_refcount = 1`;
+   E301 на static-аллокаторе, E415 ctor-аргументы без конструктора
+   (зеркалит #405-ветку ниже в том же файле).
+3. helpers.ts `_arrayElemIdent`: НЕ коллапсирует звезду для arc-heap →
+   `Node__` (массив как `Arc<plain>[]` #405, не `Array_Node` #361).
+4. helpers.ts `_isArcPtrType`: принимает arc-marked heap (reg + pre).
+5. helpers.ts гейты `!_isArcPtrType` в ТРЁХ owning-ветках, стоящих ВЫШЕ
+   arc-ветки: free-макрос (~487), set-макрос releaseOld (~678),
+   `_ensureArrayStruct` (~397). Без гейта owning-ветка перехватывала
+   arc-элемент и делала `X_free; tsc_free` по живому refcounted-блоку.
+6. helpers.ts `_isHeapPtrType`: `&& !_isArcPtrType` — иначе clone массива
+   уводился в #387-ветку с именем `tsc_array_clone_Node` для
+   `Array_Node__` (несовместимый C). Clone arc-массива = slice-memcpy
+   хендлов (как у `Arc<plain>[]` — глубокий retain-клон это лакуна).
+7. vardecl.ts: новая ветка `let s[: Node] = new Node(...)` (после
+   Arc-alloc-ветки) — биндит tmp как primary-слот (isArc, cleanup
+   `X_free?; tsc_arc_release`); retain-ветка `let b: Node = a` —
+   typeAnn имени arc-класса приравнен к `Arc` (`_annArcClass`).
+
+**Кейсы:** `04-ownership/arc/arc-class-array` [R] (репро issue: массив
+`Arc<Node>[]`, push new, describe), `arc-class-slot` [R] (retain-копия
+`let b: Node = a` + push b — без retain двойной free, ловится [R]-прогоном);
+`err-arc-heap-class` [E] УДАЛЁН (сценарий стал легальным) → заменён
+`err-arc-pool-class` [E] (E106 за `Arc<@pool>` — покрытие E106 сохранено).
+
+**Готчи:**
+- Arc-модель включается ТОЛЬКО упоминанием `Arc<имя>` в AST: программа без
+  ни одного `Arc<Node>` сохраняет owning-семантику (@heap move/E002) —
+  это фича, не баг; тест-кейсы на arc-класс обязаны нести Arc-маркер.
+- Порядок cleanup у слот-кейса: free массива → release b → release a
+  (rc: 1→2→3→2→1→0) — голд пинит порядок.
+- Попутно найден ОБЩИЙ баг (не #416-регресс, заводил отдельный issue):
+  chained member call `x.get().toString()` ломается на ВСЕХ формах классов
+  (plain/Arc/owning-heap/arc-heap) — результат первого вызова отбрасывается,
+  `.toString()` зовётся на ресивере-объекте: `Node_get(&a);
+  tsc_Node_to_string(a)` вместо `tsc_i32_to_string(Node_get(&a))`.
+
+Спека: 04-arc-weak.md — раздел «Arc-классы (#416)» + переписаны
+ограничения #413; 08-arrays-ownership.md — примечание-исключение в #361
+и абзац в конце #405.
+
+Счётчики: 04-ownership 302 (+2), всего 2992 passed / 8 skipped.

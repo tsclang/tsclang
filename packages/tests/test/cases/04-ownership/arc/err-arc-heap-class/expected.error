@@ -1,2 +1,0 @@
-TypeError: Arc<T> cannot wrap the @heap class "Node" — its value form is already a pointer; use a plain class
-error[E106]

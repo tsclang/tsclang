@@ -875,6 +875,22 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
           }
         }
 
+        // #416 arc-class: let s: Node = new Node(...) (or inferred) where Node
+        // is an arc-marked @heap class — new-expr's arc path already emitted
+        // the tsc_arc_alloc block and yields the handle tmp; bind it as an
+        // owning Arc slot with the primary-slot cleanup (X_free + release).
+        if (init?.kind === 'New' && ctx._arcClasses?.get(init.name)?.arc
+            && (ctx.classes.get(init.name)?._isHeap || ctx._userClassPre?.get(init.name)?.isHeap)) {
+          const cname = init.name;
+          const initC = ctx.exprToC(init, lines, depth);
+          p(`${cname} *${name} = ${initC};`);
+          ctx.define(name, { ctype: `${cname} *`, varKind, isPointer: true, isArc: true, derefType: cname });
+          ctx._ensureClassFree(cname);
+          const freeFn5 = ctx.classes.get(cname)?._classFreeFn;
+          ctx._registerCleanup(freeFn5 ? `${freeFn5}(${name}); tsc_arc_release(${name})` : `tsc_arc_release(${name})`);
+          return;
+        }
+
         // w.upgrade() → weak upgrade (result needs arc_release inside null-check)
         if (!typeAnn && init?.kind === 'Call' &&
             init.callee?.kind === 'Member' && init.callee.prop === 'upgrade') {
@@ -897,7 +913,12 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
         // form above was the only one retaining). The source symbol stays
         // the type authority (derefType); non-Arc annotations still fall
         // through untouched.
-        if ((!typeAnn || (typeAnn.kind === 'TypeRef' && typeAnn.name === 'Arc')) && init?.kind === 'Ident') {
+        // #416 arc-class: `let b: Node = a` — the plain class name IS the
+        // handle type of an arc-marked @heap class, so the copy retains.
+        const _annArcClass = typeAnn?.kind === 'TypeRef'
+          && !!ctx._arcClasses?.get(typeAnn.name)?.arc
+          && !!(ctx.classes.get(typeAnn.name)?._isHeap || ctx._userClassPre?.get(typeAnn.name)?.isHeap);
+        if ((!typeAnn || (typeAnn.kind === 'TypeRef' && (typeAnn.name === 'Arc' || _annArcClass))) && init?.kind === 'Ident') {
           const initSym3 = ctx.lookup(init.name);
           if (initSym3?.isArc) {
             const innerType3 = initSym3.derefType;

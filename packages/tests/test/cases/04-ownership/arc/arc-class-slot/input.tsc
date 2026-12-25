@@ -1,0 +1,15 @@
+// #416: plain slots of an arc-marked @heap class share ownership —
+// `let b: Node = a` retains (a copy without the retain would double-free
+// at scope exit and crash the [R] run). The Arc<Node>[] marker turns the
+// class arc-marked globally; pushing b shares it into the array too.
+@heap class Node {
+  v: i32;
+  constructor(n: i32) { this.v = n; }
+  get(): i32 { return this.v; }
+}
+
+let kids: Arc<Node>[] = [];
+let a: Node = new Node(41);
+let b: Node = a;
+kids.push(b);
+console.log(a.get(), b.get());

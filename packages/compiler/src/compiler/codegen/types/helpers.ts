@@ -187,10 +187,19 @@ export function _arrIdentToCType(ctx: CodeGenContext, ident: string) {
   // are pointers (`X *`) in C, but the array/macro names use the bare class
   // name: Array_Node, tsc_array_push_Node. Keeps the C-type → ident side of
   // the round-trip lossless on both directions.
+  // #416 arc-class: an arc-marked @heap class keeps the star in the ident
+  // (`Node *` → Node__, the Arc-element form): its arrays own Arc handles
+  // freed by the arc release cycle, not owned allocations freed by X_free —
+  // the bare name would silently pick the owning-free macros.
 export function _arrayElemIdent(ctx: CodeGenContext, et: string) {
     if (et.endsWith(' *')) {
         const base = et.slice(0, -2);
-        if (_isHeapClassName(ctx, base)) return base;
+        if (_isHeapClassName(ctx, base)) {
+            const reg = ctx.classes.get(base);
+            const pre = ctx._userClassPre?.get(base);
+            const arcMarked = !!ctx._arcClasses?.get(base)?.arc && !!(reg?._isHeap || pre?.isHeap);
+            if (!arcMarked) return base;
+        }
     }
     return ctx.cTypeToIdent(et);
 }
@@ -230,15 +239,22 @@ export function _arcValueSlotInner(ctx: CodeGenContext, valType: string | null |
   // name, or null. _userClassPre keeps the answer order-safe for classes
   // declared later in the source (#397 pattern; its isHeap/isPool flags
   // exclude those forms before registration).
+  // #416 arc-class: an arc-marked @heap class PASSES — it switched to the
+  // arc model globally (every new arc-allocates), so its `T *` is never an
+  // owned allocation and the retain/release contract applies.
 export function _isArcPtrType(ctx: CodeGenContext, t: string | null | undefined): string | null {
     if (!t?.endsWith(' *')) return null;
     const base = t.slice(0, -2);
     if (!base || base.includes(' ')) return null;
     if (!ctx._arcClasses?.get(base)?.arc) return null;
     const reg = ctx.classes.get(base);
-    if (reg) return reg._userClass && !reg._isHeap && !reg._isPool ? base : null;
+    if (reg) {
+      if (!reg._userClass || reg._isPool) return null;
+      if (reg._isHeap) return base; // #416 arc-class
+      return base;
+    }
     const pre = ctx._userClassPre?.get(base);
-    if (pre && !pre.isHeap && !pre.isPool) return base;
+    if (pre && !pre.isPool) return base; // #416: pre-scan isHeap passes too
     return null;
 }
 
@@ -378,7 +394,7 @@ export function _ensureArrayStruct(ctx: CodeGenContext, arrName: string, et: str
       }
       if (et.endsWith(' *')) {
         const base = et.slice(0, -2);
-        if (ctx.classes.get(base)?._isHeap) {
+        if (ctx.classes.get(base)?._isHeap && !_isArcPtrType(ctx, et)) {
           // #361: @heap class elements are owned pointer allocations — the
           // free macro drops each element through X_free + tsc_free (#394).
           // Ensure the class helper exists first so the macro can route.
@@ -468,11 +484,15 @@ export function _ensureArrayFreeMacro(ctx: CodeGenContext, elemIdent: string, ar
         const efree = ctx.classes.get(et)!._classFreeFn ?? `${et}_free`;
         _fwdDeclFreeIfPending(ctx, et, efree);
         ctx.addFwd(`#define tsc_array_free_${elemIdent}(arr) do { ${arrName} *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) ${efree}(&_a_->data[_i_]); if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)`);
-    } else if (et.endsWith(' *') && ctx.classes.get(et.slice(0, -2))?._isHeap) {
+    } else if (et.endsWith(' *') && ctx.classes.get(et.slice(0, -2))?._isHeap && !_isArcPtrType(ctx, et)) {
         // #361: @heap class elements are owned pointer allocations — release
         // each through the class drop (NULL slots skipped: a moved-out
         // source or an unset entry owns nothing), then the backing store
         // (owning arrays only, capacity > 0).
+        // #416 arc-class: an arc-marked @heap class skips this branch (the
+        // !_isArcPtrType guard) and falls into the Arc-element release
+        // branch below — its elements are shared handles, never owned
+        // blocks, so tsc_free here would free a live refcounted block.
         // #394: the element drop routes through X_free — the same death-site
         // shape _heapDeathDrop emits — with the #388 mid-emission contract:
         // the element class may be on _classFreeStack right now, its _free
@@ -655,7 +675,11 @@ function _emitArraySetMacro(ctx: CodeGenContext, elemIdent: string, arrName: str
         const efree = ctx.classes.get(et)!._classFreeFn ?? `${et}_free`;
         _fwdDeclFreeIfPending(ctx, et, efree);
         releaseOld = `${efree}(&_a_->data[_i_]); `;
-    } else if (et.endsWith(' *') && ctx.classes.get(et.slice(0, -2))?._isHeap) {
+    } else if (et.endsWith(' *') && ctx.classes.get(et.slice(0, -2))?._isHeap
+               // #416 arc-class: an arc-marked @heap class must fall into the
+               // Arc-element release branch below — a replaced slot drops a
+               // shared refcounted handle, never an owned block.
+               && !_isArcPtrType(ctx, et)) {
         // #361 @heap elements: owned pointer allocations, NULL slots skipped
         const base = et.slice(0, -2);
         const baseCls = ctx.classes.get(base);
@@ -1128,8 +1152,12 @@ export function _ensureArraySliceMacro(ctx: CodeGenContext, et: string, etC: str
 // registered as @heap). Array elements and fields of this shape own their
 // pointees and must clone element-wise through the heap X_clone — a
 // shallow pointer copy would alias one allocation between two owners.
+// #416 arc-class: an arc-marked @heap class is NOT an owned pointer — its
+// `X *` is a shared refcounted handle, so it must not route into the #387
+// clone path (fresh allocation per element); excluded here.
 export function _isHeapPtrType(ctx: CodeGenContext, t: string): boolean {
-    return t.endsWith(' *') && !!ctx.classes.get(t.slice(0, -2))?._isHeap;
+    return t.endsWith(' *') && !!ctx.classes.get(t.slice(0, -2))?._isHeap
+        && !_isArcPtrType(ctx, t);
 }
 
 // #384 A2: deep clone of an owning array. Element policy:

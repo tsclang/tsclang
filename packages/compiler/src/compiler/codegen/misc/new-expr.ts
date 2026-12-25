@@ -289,6 +289,34 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
       }
       // Heap class: new HeapClass() → malloc + constructor (auto-free on scope exit)
       if (cls._isHeap) {
+        // #416 arc-class: a @heap class named inside a strong Arc<...>
+        // (_arcClasses mark) switched to the arc model globally — every
+        // allocation goes through tsc_arc_alloc, mirroring the #405 Arc
+        // expectation branch below (fresh rc=1, the consumer owns the ref).
+        if (ctx._arcClasses?.get(cname)?.arc) {
+          if (ctx._allocatorName === 'static') {
+            throw ctx.errorCode('E301', node, { detail: `"Arc<T>" requires a heap allocator; "${ctx._allocatorName}" allocator does not support ARC` });
+          }
+          const hasArcCtor = cls.methods?.some((m) => m.name === 'constructor');
+          if (!hasArcCtor && (node.args?.length ?? 0) > 0) {
+            throw ctx.errorCode('E415', node, { detail: `TypeError: class '${name}' has no constructor: 'new ${name}<...>(...)' with arguments has nowhere to go — declare a constructor (Expected 0 arguments, but got ${node.args!.length})` });
+          }
+          ctx._lastSuppressConst = true;
+          const tmpName = `_tsc_arc_${ctx.tempCount++}`;
+          lines.push(`${cname} *${tmpName} = tsc_arc_alloc(sizeof(${cname}));`);
+          if (hasArcCtor) {
+            // X_new's {0}-based return wipes the block's _refcount=1 — restore
+            // it (same rule as the #405 branch: a shared handle needs an
+            // exact count or release at rc=0 frees a live owner's block).
+            lines.push(`*${tmpName} = ${cname}_new(${argsC});`);
+            lines.push(`${tmpName}->_refcount = 1;`);
+          } else {
+            // Partial compound literal zeroes the unnamed prefix too.
+            lines.push(`*${tmpName} = (${cname})${classInitLiteral(ctx, cls, lines, depth)};`);
+            lines.push(`${tmpName}->_refcount = 1;`);
+          }
+          return tmpName;
+        }
         ctx._lastSuppressConst = true;
         const tmpName = `_heap_${ctx.tempCount++}`;
         ctx.includes.add('#include <stdlib.h>');

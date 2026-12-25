@@ -1,0 +1,13 @@
+// #416: an @heap class named inside Arc<...> switches to the arc model
+// globally — Arc<Node> is the same `Node *` as a plain Node slot, arrays
+// of it are arc-element arrays, and new Node() arc-allocates.
+@heap class Node {
+  name: string;
+  constructor(n: string) { this.name = n; }
+  describe(): string { return this.name; }
+}
+
+let kids: Arc<Node>[] = [];
+kids.push(new Node("a"));
+kids.push(new Node("b"));
+console.log(kids[0].describe());

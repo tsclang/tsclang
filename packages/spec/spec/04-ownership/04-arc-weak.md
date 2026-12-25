@@ -1,6 +1,6 @@
 # 05b — Arc\<T\> и Weak\<T\>: ARC ownership
 
-> Spec status: unverified · #205, #413
+> Spec status: unverified · #205, #413, #416
 
 `Arc<T>` и `Weak<T>` — не отдельные типы данных, а модификаторы схемы владения. Применяются только к классам (и массивам классов). Desktop-only: нет heap → нет ARC → нет shared ownership.
 
@@ -57,6 +57,20 @@ C-квалификатор `const` на Arc-биндингах не эмитит
 | Копия владельца (`Owner` по значению) | Retain полей | `if (v.f) tsc_arc_retain(v.f);` |
 
 Drop-old везде — конвенция primary-slot, NULL-guarded (`tsc_arc_release` не NULL-safe): конструктор начинает с zeroed-поля. Присваивание в nullable-поле без старого значения не платит за проверку лишний раз — guard дешёвый и всегда корректный.
+
+### Arc-классы: `@heap` + Arc-маркирование (#416)
+
+`@heap`-класс, чьё имя встречается в сильном `Arc<...>` (аннотация слота/поля/элемента массива, `new Arc<...>`), становится **arc-marked** — компилятор переключает его на arc-модель глобально: owning-аллокаций этого класса больше не существует. Класс получает `_refcount`/`_weakcount`-префикс в struct, `new Node(...)` аллоцирует через `tsc_arc_alloc`, а имя класса в аннотациях означает хендл (`Node *`): `Arc<Node>` и `Node` — один и тот же тип, второй звезды (и неоднозначности #413) просто нет.
+
+| Паттерн | Семантика | C-вывод |
+|---------|-----------|---------|
+| `let a: Node = new Node(41)` | Primary-слот arc-хендла | `Node *a = _tsc_arc_N;` (блок: `tsc_arc_alloc` + `Node_new` + `_refcount = 1`) + cleanup `Node_free(a); tsc_arc_release(a)` |
+| `let b: Node = a` | Retain (share) | `Node *b = tsc_arc_retain(a);` + cleanup `tsc_arc_release(b)` |
+| `let kids: Arc<Node>[] = []` | Массив arc-хендлов | `Array_Node__` (указательная форма элемента), `tsc_array_free_Node__`: `if (data[i]) { Node_free(data[i]); tsc_arc_release(data[i]); }` — как `Arc<plain>[]` (#405) |
+| `kids.push(b)` | Retain на push | `tsc_array_push_Node__(&kids, (b && tsc_arc_retain(b), b))` — borrowed-аргумент сохраняет свою ссылку |
+| `let x: Arc<Node> = ...` | Синоним `Node` | тот же `Node *` — E106 не выдаётся |
+
+Маркирование — свойство всей единицы трансляции: если класс arc-marked, то и слоты с «простым» именем `Node` разделяют владение (retain-копия; без retain двойной free ловится [R]-прогоном). Обратное верно: `@heap`-класс, нигде не упомянутый в `Arc<...>`, сохраняет owning-семантику (move + `X_free`/`tsc_free`, см. [04-heap.md](04-heap.md)) — `let b: Node = a` для него остаётся move-проверками E002/E003. Пин-кейсы: `04-ownership/arc/arc-class-array`, `arc-class-slot`.
 
 ### Weak\<T\> — weak reference
 
@@ -181,7 +195,7 @@ Node *getPrev(Node *node) { return node->prev; }
 
 - `Arc<T>` **только на desktop** — не доступен на embedded (нет heap)
 - `Arc<T>` **только для классов** — нельзя `Arc<string>` (строки используют свой ARC), нельзя `Arc<primitive>` (ошибка компиляции)
-- `Arc<T>` / `Weak<T>` **нельзя навесить на `@heap`/`@pool`-класс** (#413) — ошибка компиляции E106: значение такого класса уже pointer-формы (`Node *` — owning-аллокация / BSS-слот), вторая звезда строит `Node * *` (`Array_Node____`), которую не понимает ни один макрос. «Схлопнуть» звезду нельзя: C-тип `Node *` — это обычное значение @heap-класса, Arc-ность (retain/release, arc-aware free) неотличима от move-семантики на уровне C-типа (`_isArcPtrType` исключает isHeap намеренно). Общий случай — **plain-класс + `Arc<T>`**: ручка `Node *`, `tsc_arc_alloc`, `Array_Node__` с arc-ветками free (#405). Arc-графы над @heap-классами (класс, упомянутый в `Arc<...>`, глобально переключается на arc-аллокацию) — отдельный дизайн, не реализован
+- `Weak<T>` **нельзя навесить на `@pool`-класс**, `Arc<T>` — тоже (#413): значение уже pointer-формы (BSS-слот не refcounted), вторая звезда строит тип, который не понимает ни один макрос — ошибка компиляции E106. Для `@heap`-класса, **нигде не упомянутого** в `Arc<...>`, — тоже E106: owning-звезда `Node *` плюс Arc-звезда строит `Node * *` (`Array_Node____`); «схлопнуть» звезду для owning-формы нельзя — Arc-ность неотличима от move-семантики. Но если имя `@heap`-класса встретилось в сильном `Arc<...>`, класс arc-marked и `Arc<@heap T>` легален — это один и тот же тип-хендл (#416, раздел выше). Общий случай остаётся **plain-класс + `Arc<T>`**: ручка `Node *`, `tsc_arc_alloc`, `Array_Node__` с arc-ветками free (#405)
 - Allocator `none` / `static` — `Arc<T>` недоступен
 - Дефолты полей применяются сразу после `tsc_arc_alloc`: `tsc_arc_alloc` использует `calloc` (поля без инициализатора уже нулевые), поля с инициализатором получают значения явными присваиваниями (`n->v = 7;`)
 
