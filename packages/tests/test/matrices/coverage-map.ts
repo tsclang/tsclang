@@ -414,6 +414,10 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     cells: ['move:src=ref;pos=return'],
     note: '#451: same E016 contract for an Arc<T> source',
   },
+  '04-ownership/ownership/err-ref-return-throws-e016': {
+    cells: ['move:src=ref;pos=return'],
+    note: '#458: the E016 gate holds inside a throws function (reads origRetType, not the Result struct)',
+  },
   '04-ownership/ownership/err-ref-field-store-e016': {
     cells: ['move:src=ref;pos=field'],
     note: '#451: borrow stored into an owned-by-value field — E016',

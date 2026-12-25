@@ -1,0 +1,5 @@
+// #458: the #451 borrow gate must survive the throws context — a Ref<T>
+// ident returned by value into a by-value slot still rejects with E016 even
+// when the C return type is a Result struct (the gate reads origRetType).
+class Inner { tag: string; constructor(t: string) { this.tag = t; } }
+function dup(r: Ref<Inner>): Inner throws Error { return r; }

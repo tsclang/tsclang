@@ -800,7 +800,14 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
         if (!isRefReturn && !isMutReturn) {
           // #451: a borrow ident returned by value emits the pointer itself —
           // invalid C. Same E016 contract as the call-argument position.
-          ctx._checkBorrowIntoOwnedSlot(node.value, ctx.currentFuncReturnType);
+          // #458: in a throws function the C return type is the Result
+          // struct by value — the slot the value actually lands in is the
+          // Result's .value arm, typed origRetType. Gate on that, or every
+          // `return arcLocal` from a throws fn false-positives with E016.
+          ctx._checkBorrowIntoOwnedSlot(
+            node.value,
+            ctx._throwsCtx ? ctx._throwsCtx.origRetType : ctx.currentFuncReturnType,
+          );
           ctx._checkMoveOutOfOwner(node.value);
         }
         // ARC env: returning a closure var marks the fn for call sites —
