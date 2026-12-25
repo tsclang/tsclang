@@ -110,7 +110,8 @@ export const ERROR_EXITS = [
 // The product is deliberately asymmetric — blocked sites define their cell
 // only when the covering case can land (stage C rule, 04-invariants.md):
 //   async in-if / in-loop: state-machine slicing not implemented — await
-//     degrades inside control flow in the try region (#449, #450);
+//     inside control flow in the try region rejects with a loud E415
+//     carrying the slicing text (#449, #450);
 //   sync in-loop throws-CALL variant: false E415 braced / silent swallow
 //     braceless (#450) — the cell ships on the direct-throw pose only.
 

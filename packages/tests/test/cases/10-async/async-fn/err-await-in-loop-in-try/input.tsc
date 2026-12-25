@@ -1,0 +1,16 @@
+// #449: await inside a loop body that itself sits inside a try region used
+// to degrade into a misleading "returns a promise, not a value" error. It
+// must reject loudly with the slicing text (П6: explicit, not confusing).
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function fail(p: string): void throws AppError {
+    throw new AppError(p);
+}
+async function main(): void {
+    try {
+        for (let i: i32 = 0; i < 3; i++) {
+            await fail("boom");
+        }
+    } catch (e: AppError) {
+        console.log(e.message);
+    }
+}

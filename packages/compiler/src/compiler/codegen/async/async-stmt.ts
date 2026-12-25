@@ -2019,6 +2019,19 @@ export function _emitAsyncRegStmt(ctx: CodeGenContext, stmt: Stmt, lines: string
       // comment on this function)
       ctx._emitAsyncSwitch(stmt as Switch, lines, actx, I);
     } else {
+      // #449: a statement the async emitter does not dispatch explicitly
+      // falls back to the sync emitter, where an await host inside it would
+      // degrade into a misleading promise-not-value / throws-contract error
+      // (the if-branch guard above is the precedent). Loop bodies are the
+      // live case; reject loudly with the slicing text instead (#374/#449).
+      if (_containsAwaitHost([stmt])) {
+        const k = stmt.kind;
+        const what = k === 'For' || k === 'While' || k === 'DoWhile' ? 'a loop body'
+          : k === 'Labeled' ? 'a labeled block'
+          : 'this construct';
+        const hoist = k === 'For' || k === 'While' || k === 'DoWhile' ? 'hoist it above the loop' : 'hoist it above the construct';
+        throw ctx.errorCode('E415', stmt, { detail: `"await" inside ${what} is not supported yet: ${hoist} (async state-machine slicing is not implemented)` });
+      }
       const tmp: string[] = [];
       ctx.visitStmt(stmt, tmp, 0);
       for (const l of tmp) lines.push(I + l.trim());

@@ -2970,3 +2970,34 @@ function main()` — точка входа (кейс-паттерн async-main).
 catch-типа внешнего async try работает ДО divert — async-непокрытие не
 требует отдельного скрининга (sync-скрининг приходится делать руками, см.
 uncovered0).
+
+## 91. #449 — await в control flow try-региона: громкий E415 вместо деградации (2026-12-25)
+
+**Рана** (issue #449): `await` внутри if/loop, окружённых try-регионом,
+деградировал в вводящее в заблуждение «returns a promise, not a value» —
+финальный fallback `_emitAsyncStmt` молча проваливал стейтмент в синхронный
+эмиттер. Guard существовал только в If-ветке (прецедент #374).
+
+**Диагностика сузила рану** (зонды probe449 a1-a5): if-позы уже зелёные —
+guard в If-ветке срабатывает и внутри try (if-текст); loop БЕЗ try-региона —
+полноценный slicing (`_collectAwaitStates` обходит тела циклов: case с
+условием/init → case poll → for_N_cont → конец итерации), легален и без
+throws, и с throws; loop без try без throws — честный E415 throws-контракта
+(#355). Единственная рана — loop ВНУТРИ try-региона: диверт-протокол
+catch-слота не совместим со slicing-кейсами, эмиссия падала в fallback.
+
+**Фикс** (async-stmt.ts, финальная ветка `_emitAsyncStmt`): перед
+`ctx.visitStmt` — `_containsAwaitHost([stmt])`; при true — громкий E415
+`"await" inside a loop body|a labeled block|this construct is not
+supported yet: hoist it above the …(loop|construct) (async state-machine
+slicing is not implemented)"`. ForOf-await разобран раньше (своя ветка) —
+guard его не задевает. Автолифтинг выражений продолжает работать над
+конструкцией.
+
+**Кейсы**: err-await-in-loop-in-try [E] (поза loop в try), err-await-in-
+if-in-try [E] (пиннинг: if-текст внутри try-региона — историческая рана
+#374 не возвращается). 10-async 243, 09-errors 188. Спека: 10-async.md —
+новый буллет про loop-позу (вне try поддержан, внутри try E415 + guard
+fallback); 04-invariants.md и ownership.ts — формулировки «деградирует» →
+«громкий E415». Клетки `throw-site:ctx=async;site={in-if,in-loop}`
+остаются красными до реализации slicing — но теперь с честным отказом (П6).

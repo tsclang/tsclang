@@ -87,7 +87,7 @@ catch-return, значит проверяет return e») вскрывается
 | Join обязан показать ошибку воркера; env освобождён на каждом маршруте; payload = MOVE из env | E415 (два маршрута) | `spawn-join:*` | покрыто 8/8 |
 | Каскад владения в контейнерах (массив ошибок / поле-класс / capture) | — | `cascade:*` | покрыто 3/3 |
 | AVR: без malloc/free на ошибке; ring-pool; release = no-op (осознанный трейд-офф) | — | `error-path:platform=avr-no-heap` | покрыто 1/1 |
-| Бросок из любой позиции try-тела доезжает до ближайшего подходящего catch; payload в собственности ровно одного слота; live-слоты в точке броска смываются ровно один раз (#447 E1) | — | `throw-site:ctx={sync,async};site={top,nested-try,in-if,in-loop(sync)}` | покрыто 6/6 (nested-try sync+async приземлён #448: catchless внутренний try дивертит/репакает во внешний arm; красные позы вне продукта: async in-if/in-loop — **await деградирует в control flow try-региона** #449; throws-call-вариант in-loop/in-if — **ложный E415 (в скобках) / молчаливое проглатывание (без скобок)** #450 — прямые throw-позы зелёные) |
+| Бросок из любой позиции try-тела доезжает до ближайшего подходящего catch; payload в собственности ровно одного слота; live-слоты в точке броска смываются ровно один раз (#447 E1) | — | `throw-site:ctx={sync,async};site={top,nested-try,in-if,in-loop(sync)}` | покрыто 6/6 (nested-try sync+async приземлён #448: catchless внутренний try дивертит/репакает во внешний arm; красные позы вне продукта: async in-if/in-loop — **await в control flow try-региона отвергается громким E415 с slicing-текстом** #449; throws-call-вариант in-loop/in-if — **ложный E415 (в скобках) / молчаливое проглатывание (без скобок)** #450 — прямые throw-позы зелёные) |
 
 ## 4. Move — перенос владения (source × position)
 

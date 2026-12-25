@@ -1,0 +1,17 @@
+// #449 pin: an await inside an "if" branch inside the try region keeps the
+// precise if-branch diagnostics (the historical #374 wound). It must not
+// degrade into a promise-not-value error just because a try surrounds it.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+declare let go: boolean;
+async function fail(p: string): void throws AppError {
+    throw new AppError(p);
+}
+async function main(): void {
+    try {
+        if (go) {
+            await fail("boom");
+        }
+    } catch (e: AppError) {
+        console.log(e.message);
+    }
+}

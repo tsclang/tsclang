@@ -1,0 +1,2 @@
+"await" inside a loop body is not supported yet: hoist it above the loop (async state-machine slicing is not implemented)
+error[E415]
