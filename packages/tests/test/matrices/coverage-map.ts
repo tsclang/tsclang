@@ -335,6 +335,23 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     cells: ['error-exit:ctx=async;exit=union-catch', 'throw-site:ctx=async;site=top'],
     note: 'union-catch arm: OR-of-tags guard + TscError base borrow, Result_free owns per round (#434); try body = single top-site awaited throw (#447 E1)',
   },
+  // #445: Promise.all value arms own themselves through the group bind.
+  '10-async/promise-all/group-extract-string-loop': {
+    cells: ['error-exit:ctx=async;exit=value-slot'],
+    note: 'destructured group value arms in promoted slots: release-on-overwrite + _cleanup, loop x3 after=0 (#445)',
+  },
+  '10-async/promise-all/group-extract-string-divert': {
+    cells: ['error-exit:ctx=async;exit=group-divert'],
+    note: 'fail-fast divert releases the settled ok siblings (guarded), the bind-slot divert wraps its goto around them (#445)',
+  },
+  '10-async/promise-all/tuple-string-loop': {
+    cells: ['error-exit:ctx=async;exit=value-slot'],
+    note: 'tuple form: t_data[N] fixedArrayFields cleanup walks 0..len-1, the rebind releases the old elements (#445)',
+  },
+  '10-async/async-ownership/await-string-loop-overwrite': {
+    cells: ['error-exit:ctx=async;exit=value-slot'],
+    note: 'single local-bind of a value arm in a loop — the promoted slot owns it (#432 path locked as the #445 hole-2 gold)',
+  },
 
   // -----------------------------------------------------------------------
   // spawn-join — 09-errors/matrix mx-spawn-* (#355 p.13)

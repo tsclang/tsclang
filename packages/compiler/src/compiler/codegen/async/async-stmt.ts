@@ -8,7 +8,9 @@ import { droppedValueRelease } from '../stmt/match.js';
 import { _captureOwnershipLines, _promiseExecutorInfo, _emitPromiseTypedef } from '../misc/emit-helpers.js';
 // async-stmt.ts
 
-interface AsyncSub { stateType: string; pollFn: string; resultCType?: string | null; }
+// Mirrors the sub-async entry stored in ctx._asyncFuncs (async-emit.ts sets
+// innerResultCType for Result-returning subs; scan.ts reads it too).
+interface AsyncSub { stateType: string; pollFn: string; resultCType?: string | null; innerResultCType?: string | null; }
 
 // Direct child statements of a container statement (block bodies, loop and
 // if branches, try arms, switch cases) — for the await-host scan below.
@@ -108,7 +110,7 @@ function _thrownClassOf(ctx: CodeGenContext, value: Expression | null): string |
 // `?` propagation. Without it the raw payload copy could stuff a foreign
 // error struct into a mismatched Result type, and a non-throws caller used
 // to swallow the error entirely (bare exit, fn reporting success).
-function _emitAsyncAutoprop(ctx: CodeGenContext, awaitIdx: number, lines: string[], I: string, calleeName: string | null, stmt: Stmt) {
+function _emitAsyncAutoprop(ctx: CodeGenContext, awaitIdx: number, lines: string[], I: string, calleeName: string | null, stmt: Stmt, pre?: string[]) {
   const sctx = ctx._selfCtx;
   const sub = calleeName ? ctx._asyncFuncs.get(calleeName) : null;
   if (sub?.throwsKey) {
@@ -139,6 +141,8 @@ function _emitAsyncAutoprop(ctx: CodeGenContext, awaitIdx: number, lines: string
     throw ctx.errorCode('E415', stmt, { detail: `TypeError: the error union of '${calleeName}' cannot be repacked into '${ctx.currentFuncName ?? '<function>'}'s 'throws ${dstNames.join(' | ')}' (differently-composed unions): declare matching error classes` });
   }
   lines.push(`${I}if (!self->_await_${awaitIdx}._result.ok) {`);
+  // #445: group sibling value arms this propagation abandons
+  for (const r of pre ?? []) lines.push(`${I}    ${r}`);
   lines.push(`${I}    self->_result = (${sctx.resultCType}){.ok = false, .error = ${payload}};`);
   if (sctx.hasCleanup) {
     lines.push(`${I}    goto _cleanup;`);
@@ -155,9 +159,37 @@ function _emitAsyncAutoprop(ctx: CodeGenContext, awaitIdx: number, lines: string
 // the catch reads and frees ONLY that slot, and a never-started later
 // slot is zero-filled (reads as ok=false with an empty payload, which
 // used to bind garbage and leak the real error) (#355).
-function _recordDivertSite(ctx: CodeGenContext, lines: string[], I: string, idx: number, name: string | null, stmt: Stmt) {
+function _recordDivertSite(ctx: CodeGenContext, lines: string[], I: string, idx: number, name: string | null, stmt: Stmt, siblingReleases?: string[]) {
   if (!ctx._inAsyncTryCatch || ctx._asyncTryCatchDivert === null || ctx._asyncTryCatchK === null) return;
-  ctx._asyncDivertSites.push({ k: ctx._asyncTryCatchK, lineIdx: lines.length - 1, idx, name, indent: I, stmt });
+  ctx._asyncDivertSites.push({ k: ctx._asyncTryCatchK, lineIdx: lines.length - 1, idx, name, indent: I, stmt, siblingReleases });
+}
+
+// #445: when group item j diverts, the OTHER items may already hold settled
+// ok value arms that no extraction will ever claim — release them or they
+// leak in their _await slots (the slot is zero-reset on the next round).
+// A Result_ sibling's union carries the error arm when it failed, so its
+// release is guarded by .ok; a non-Result sibling's _result IS the value
+// and is always present once done.
+function _groupSiblingReleases(
+  ctx: CodeGenContext,
+  itemCount: number,
+  slotOf: number[],
+  subOf: (j: number) => AsyncSub | null,
+  j: number,
+): string[] {
+  const rels: string[] = [];
+  for (let k = 0; k < itemCount; k++) {
+    if (k === j || slotOf[k] < 0) continue;
+    const subK = subOf(k);
+    if (!subK) continue;
+    const isRes = !!subK.resultCType?.startsWith('Result_');
+    const vt = isRes ? subK.innerResultCType : subK.resultCType;
+    if (!vt) continue;
+    const rel = droppedValueRelease(ctx, vt, isRes ? `self->_await_${slotOf[k]}._result.value` : `self->_await_${slotOf[k]}._result`);
+    if (!rel) continue;
+    rels.push(isRes ? `if (self->_await_${slotOf[k]}._result.ok) { ${rel} }` : rel);
+  }
+  return rels;
 }
 
 // #432: release-on-overwrite expression for a promoted self-> slot, by its
@@ -541,17 +573,24 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         // Fail-fast before any .value read — same as the destructured form (#354)
         for (let j = 0; j < ai.items.length; j++) {
           const callName = _awaitItemCallNameResolved(ctx, ai.items[j]?.expr);
-          const sub = callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) : null;
+          const sub = callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) ?? null : null;
           if (!sub?.throwsKey) continue;
+          const sib = _groupSiblingReleases(ctx, ai.items.length, slotOf, subOf, j);
           if (!ctx._inAsyncTryCatch) {
-            _emitAsyncAutoprop(ctx, slotOf[j], lines, I, callName, s);
+            _emitAsyncAutoprop(ctx, slotOf[j], lines, I, callName, s, sib);
           } else if (ctx._asyncTryCatchDivert) {
             lines.push(`${I}if (!self->_await_${slotOf[j]}._result.ok) ${ctx._asyncTryCatchDivert};`);
-            _recordDivertSite(ctx, lines, I, slotOf[j], callName, s);
+            _recordDivertSite(ctx, lines, I, slotOf[j], callName, s, sib);
           }
         }
         for (let j = 0; j < ai.items.length; j++) {
           const sub = subOf(j);
+          // #445: release-on-overwrite for the fixed backing array — each
+          // loop round repopulates every element; the old value would leak.
+          const relOld = sub
+            ? droppedValueRelease(ctx, sub.resultCType?.startsWith('Result_') ? (sub.innerResultCType ?? '') : (sub.resultCType ?? ''), `self->${s.name}_data[${j}]`)
+            : null;
+          if (relOld) lines.push(`${I}${relOld}`);
           if (sub) {
             const needsUnwrap = sub.resultCType?.startsWith('Result_');
             const rhs = needsUnwrap
@@ -884,11 +923,16 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         const sub = callName && ctx._asyncFuncs?.has(callName)
           ? ctx._asyncFuncs.get(callName) : null;
         if (!sub?.throwsKey) continue;
+        // #445: the other items' settled ok value arms die with this divert
+        const sib = _groupSiblingReleases(ctx, ai!.items!.length, slotOf, (k: number) => {
+          const cn = _awaitItemCallNameResolved(ctx, ai!.items![k]?.expr);
+          return cn && ctx._asyncFuncs?.has(cn) ? ctx._asyncFuncs.get(cn) ?? null : null;
+        }, j);
         if (!ctx._inAsyncTryCatch) {
-          _emitAsyncAutoprop(ctx, slotOf[j], lines, I, callName, s);
+          _emitAsyncAutoprop(ctx, slotOf[j], lines, I, callName, s, sib);
         } else if (ctx._asyncTryCatchDivert) {
           lines.push(`${I}if (!self->_await_${slotOf[j]}._result.ok) ${ctx._asyncTryCatchDivert};`);
-          _recordDivertSite(ctx, lines, I, slotOf[j], callName, s);
+          _recordDivertSite(ctx, lines, I, slotOf[j], callName, s, sib);
         }
       }
 
@@ -906,6 +950,10 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
             ? `self->_await_${slotOf[j]}._result.value`
             : `self->_await_${slotOf[j]}._result`;
           if (ctx._selfCtx!.promoted.has(elem.name!)) {
+            // #445: release-on-overwrite — the promoted slot owns its value
+            // arm, a loop repopulates it every round.
+            const relOld = _selfSlotReleaseOld(ctx, elem.name!);
+            if (relOld) lines.push(`${I}${relOld}`);
             lines.push(`${I}self->${elem.name} = ${rhs};`);
           } else {
             let et;
@@ -928,6 +976,9 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           if (eager) {
             const rhs = _eagerItemValueC(ctx, ai!.items![j]?.expr)!;
             if (ctx._selfCtx!.promoted.has(elem.name!)) {
+              // #445: same release-on-overwrite as sub items
+              const relOld = _selfSlotReleaseOld(ctx, elem.name!);
+              if (relOld) lines.push(`${I}${relOld}`);
               lines.push(`${I}self->${elem.name} = ${rhs};`);
             } else {
               lines.push(`${I}${eager.inner} ${elem.name} = ${rhs};`);
@@ -1326,6 +1377,8 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         ctx._asyncDivertSites.splice(i, 1);
         const sub = site.name ? ctx._asyncFuncs.get(site.name) : null;
         if (!(sub?.resultCType?.startsWith('Result_') && sub.throwsKey)) continue;
+        // #445: ok-value arms of sibling group items this divert abandons
+        const sib = (site.siblingReleases ?? []).join(' ');
         if (slotErrNames.length > 1) {
           // Union slot: every throws await (the would-be bind one included)
           // moves its error into the synthesized slot — a plain whole-union
@@ -1335,14 +1388,22 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
           if (payload === null) {
             throw ctx.errorCode('E415', site.stmt, { detail: `TypeError: the error union of '${site.name}' (${_errNamesOf(sub).join(' | ')}) cannot be repacked into this try's slot (${slotErrNames.join(' | ')}): differently-composed unions need matching declarations` });
           }
-          lines[site.lineIdx] = `${site.indent}if (!self->_await_${site.idx}._result.ok) { ${slotRes} = (${slotType}){.ok = false, .error = ${payload}}; goto ${errLabel}; }`;
+          lines[site.lineIdx] = `${site.indent}if (!self->_await_${site.idx}._result.ok) { ${sib}${slotRes} = (${slotType}){.ok = false, .error = ${payload}}; goto ${errLabel}; }`;
           continue;
         }
-        if (site.idx === bindIdx) continue;
+        // #445: even the bind slot itself (error already in the right union)
+        // must not leak the ok-value arms of the siblings this divert
+        // abandons — wrap the plain goto around their releases.
+        if (site.idx === bindIdx) {
+          if (sib) {
+            lines[site.lineIdx] = `${site.indent}if (!self->_await_${site.idx}._result.ok) { ${sib}goto ${errLabel}; }`;
+          }
+          continue;
+        }
         if (!bindSub || sub.resultCType !== bindSub.resultCType) {
           throw ctx.errorCode('E415', site.stmt, { detail: `TypeError: throws awaits with differently-typed Result values cannot share one catch slot yet: homogeneous throws awaits are required inside try/catch` });
         }
-        lines[site.lineIdx] = `${site.indent}if (!self->_await_${site.idx}._result.ok) { self->_await_${bindIdx}._result = self->_await_${site.idx}._result; goto ${errLabel}; }`;
+        lines[site.lineIdx] = `${site.indent}if (!self->_await_${site.idx}._result.ok) { ${sib}self->_await_${bindIdx}._result = self->_await_${site.idx}._result; goto ${errLabel}; }`;
       }
 
       // Rewrite this try's sync throws-call markers into conditional slot

@@ -1,0 +1,7 @@
+before=0
+v: x
+v: y
+boom: y
+v: x
+v: y
+after=0

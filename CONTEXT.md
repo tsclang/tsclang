@@ -3295,3 +3295,45 @@ to-mut/to-ref/to-value-param, param, lambda-param); 08-collections 356
 — цель дизайна помечена, текущее поведение E428), 04-invariants.md fixed-n
 строка. coverage-map без изменений (новые кейсы — не array-store клетки,
 matrix-audit 273/273/0).
+
+## 101. #445 — async value-плечья группы Promise.all: promoted-слоты + fixedArrayFields + сиблинги divert (2026-12-25)
+
+Корень: scan.ts VarDestructArr типизировал promise-all-элементы generic-веткой
+(`int32_t`) → liveness-фильтр демоутил → эмиттер биндил владеющие значения в
+C-локали кейса без release/cleanup. Обе дыры issue (group-extraction +
+local-bind) и раны tuple-формы сходятся в него.
+
+Механика фикса:
+- **scan.ts**: promise-all-ветка в VarDestructArr — элементы в bodyFields с
+  типом value-плеча item'а (sub → `innerResultCType` Result'а, eager →
+  `_eagerItemInfo().inner`). Типизация через promotedTypes чинит и
+  использование после bind.
+- **async-stmt.ts**: release-on-overwrite в 4 точках записи (деструктура
+  sub/eager, tuple `_data[j]` — eager-элементы без release: заём stored
+  promise). Интерфейс `AsyncSub` дополнен `innerResultCType?: string | null`
+  (значения `_asyncFuncs` его несут, scan читал и раньше).
+- **Сиблинги divert**: `_groupSiblingReleases(...)` — release каждого
+  ok-сиблинга k≠j (Result-item → guard `if (_result.ok)`, non-Result — без
+  guard). Вшиваются: `_emitAsyncAutoprop(..., pre)` (вне try) и
+  `_recordDivertSite(..., siblingReleases)` → rewrite consumer. ГАТЧА:
+  bind-слот сайт пропускался (`site.idx === bindIdx; continue`) — теперь
+  wrap'ит свой plain goto вокруг релизов (без struct move — union уже на
+  месте). Это была отдельная утечка в divert-пробе (after=3 при after=2).
+- **async-emit.ts**: категория `fixedArrayFields` для `имя_data[N]`-полей с
+  владеющим ctype (регекс до скалярных категорий!) — раньше попадали в
+  stringFields как скаляр: OOB-релиз `t_data[len]`. Cleanup эмитит цикл
+  `for _ci 0..len-1`.
+
+Тестовый паттерн (ВАЖНО): счётчики утечек — в отдельном `main` вокруг
+`await churn()`: native-printf в теле async-fn исполняется ДО `_cleanup`
+(слоты живут до конца функции — контракт #432/#433), churn-обёртка даёт
+after=0. Голды: group-extract-string-{loop,divert}, tuple-string-loop,
+await-string-loop-overwrite (дыра 2 — уже работала по #432, locked).
+
+Матрица: ось error-exit стала асимметричной (паттерн throw-site):
+`ERROR_EXITS_ASYNC_ONLY = ['group-divert']` — sync-крест не генерится, нет
+вечного долга. По пути чинены 4 протухших пина NA-счётчиков в guard-тесте
+(#455/#456/#457 опустошили таблицы, пины не обновились — мой долг прошлой
+сессии). Спека: 09-cleanup.md bullet #445, 10-async-ownership.md §7.2
+(писатели), §7.3 (fixedArrayFields), §7.7 (сиблинги divert). Счётчики:
+10-async 247 (+4), все фазы зелёные, guard 28/28.

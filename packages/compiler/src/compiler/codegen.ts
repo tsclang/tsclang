@@ -388,6 +388,10 @@ export interface SelfCtx {
   stringFields: string[];
   classFreeFields: { name: string; freeFn: string }[];
   arrayFields?: { name: string; elemIdent: string }[];
+  /** Fixed backing arrays of Promise.all tuple bindings (`t_data[N]`,
+   *  #362 p.3 / #445): every element owns its value arm, so _cleanup walks
+   *  the array and releases each element by its owning kind. */
+  fixedArrayFields?: { base: string; len: number; elemCType: string }[];
   // Arc allocations created by promoted `new` VarDecls — discovered while the
   // poll body emits (not known when selfCtx is built). freeFn is set when the
   // inner class owns strings: X_free runs before tsc_arc_release (#374d).
@@ -777,7 +781,9 @@ class Context {
   // Divert lines emitted inside the current try(s): one `if (!ok) divert`
   // line each, rewritten into a struct move into the bind slot once the
   // try's LAST throws await is known (#355). Consumed at try end.
-  _asyncDivertSites!: { k: number; lineIdx: number; idx: number; name: string | null; indent: string; stmt: Stmt }[];
+  // siblingReleases (#445): ok-value arms of the OTHER group items that
+  // this divert abandons — spliced into the rewritten line before the move.
+  _asyncDivertSites!: { k: number; lineIdx: number; idx: number; name: string | null; indent: string; stmt: Stmt; siblingReleases?: string[] }[];
   // Sync `throw` sites emitted inside async try bodies (#355). A throw must
   // divert to the try's catch like a failed throws-await, but its destination
   // slot (bind await or a synthesized local Result) is only known after the

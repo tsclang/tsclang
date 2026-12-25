@@ -1,0 +1,26 @@
+// [R] #445: destructured Promise.all bindings own their value arms. The
+// scan used to type the elements int32_t (the generic destructure path),
+// the liveness filter demoted them, and the emitter bound the Strings
+// into leaky C locals of the poll case. Promoted slots + release-on-
+// overwrite + _cleanup keep the count flat across loop rounds. The probe
+// prints live in the outer main: churn's _cleanup runs before `after`.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function mk(tag: string): string throws AppError {
+    return "v: " + tag;
+}
+async function churn(): Promise<void> {
+    for (let i: i32 = 0; i < 3; i++) {
+        try {
+            const [a, b] = await Promise.all([mk("x"), mk("y")]);
+            console.log(a);
+            console.log(b);
+        } catch (e: AppError) {
+            console.log(e.message);
+        }
+    }
+}
+async function main(): Promise<void> {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    await churn();
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

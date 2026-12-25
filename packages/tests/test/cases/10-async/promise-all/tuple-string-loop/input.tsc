@@ -1,0 +1,26 @@
+// [R] #445: the tuple form (`const t = await Promise.all([...])`) stores
+// its value arms in the `t_data[N]` frame field. Before #445 the _cleanup
+// classifier treated `t_data[2]`-style names as scalar String fields (an
+// out-of-bounds release) and a loop round never released the old elements;
+// now the fixedArrayFields category walks 0..len-1 and the rebind releases
+// the previous round's elements first.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function mk(tag: string): string throws AppError {
+    return "v: " + tag;
+}
+async function churn(): Promise<void> {
+    for (let i: i32 = 0; i < 3; i++) {
+        try {
+            const t = await Promise.all([mk("x"), mk("y")]);
+            console.log(t[0]);
+            console.log(t[1]);
+        } catch (e: AppError) {
+            console.log(e.message);
+        }
+    }
+}
+async function main(): Promise<void> {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    await churn();
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

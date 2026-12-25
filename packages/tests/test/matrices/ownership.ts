@@ -99,6 +99,10 @@ export const ERROR_EXITS = [
   'autoprop',           // ? propagation / auto-propagation into Result
   'value-slot',         // happy-path value slot: discarded vs captured
 ] as const;
+// #445: Promise.all fail-fast divert is async-only (no sync analogue) — the
+// product is asymmetric by design, like throw-site. Ok-siblings of the group
+// die at the divert (guarded releases), the failing item carries the error arm.
+export const ERROR_EXITS_ASYNC_ONLY = ['group-divert'] as const;
 
 // ---------------------------------------------------------------------------
 // Domain: throw-site — WHERE in the try body the throw happens (#447 E1).
@@ -528,7 +532,11 @@ export const DEATH_CELLS: string[] = [
 export const ARRAY_CELLS: string[] = cross(ARRAY_RECEIVERS, ARRAY_OPS, (r, o) => `array-store:recv=${r};op=${o}`)
   .filter((c) => !(c in ARRAY_NA));
 
-export const ERROR_EXIT_CELLS: string[] = cross(ERROR_CONTEXTS, ERROR_EXITS, (c, e) => `error-exit:ctx=${c};exit=${e}`);
+export const ERROR_EXIT_CELLS: string[] = [
+  ...cross(['sync'], ERROR_EXITS, (c, e) => `error-exit:ctx=${c};exit=${e}`),
+  // #445: async adds its only exit (group-divert) on top of the shared ones
+  ...cross(['async'], [...ERROR_EXITS, ...ERROR_EXITS_ASYNC_ONLY], (c, e) => `error-exit:ctx=${c};exit=${e}`),
+];
 
 export const SPAWN_CELLS: string[] = SPAWN_ROUTES.map((r) => `spawn-join:route=${r}`);
 export const CASCADE_CELLS: string[] = CASCADE_WHAT.map((w) => `cascade:what=${w}`);

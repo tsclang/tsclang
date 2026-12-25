@@ -274,7 +274,23 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl, opts?: { this
     const stringFields: string[] = [];
     const classFreeFields: { name: string; freeFn: string }[] = [];
     const arrayFields: { name: string; elemIdent: string }[] = [];
+    // #445: a Promise.all tuple backing array (`t_data[N]`) must NOT enter
+    // the scalar categories — `tsc_string_release(self->t_data[2])` reads
+    // out of bounds and frees nothing. Walk it per element instead.
+    const fixedArrayFields: { base: string; len: number; elemCType: string }[] = [];
     for (const f of [...paramFields, ...bodyFields]) {
+      const fx = /^(.+)_data\[(\d+)\]$/.exec(f.name);
+      const owning = f.ctype === 'String' || f.ctype.startsWith('Array_') || ctx.classes.has(f.ctype);
+      if (fx && owning) {
+        fixedArrayFields.push({ base: fx[1], len: Number(fx[2]), elemCType: f.ctype });
+        if (f.ctype.startsWith('Array_')) {
+          const elemIdent = f.ctype.slice(6);
+          ctx._ensureArrayFreeMacro(elemIdent, f.ctype, ctx._arrIdentToCType(elemIdent));
+        } else if (ctx.classes.has(f.ctype)) {
+          ctx._ensureClassFree(f.ctype);
+        }
+        continue;
+      }
       if (f.ctype === 'String') {
         stringFields.push(f.name);
       } else if (f.ctype.startsWith('Array_')) {
@@ -295,7 +311,7 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl, opts?: { this
         }
       }
     }
-    const hasCleanup = stringFields.length > 0 || classFreeFields.length > 0 || arrayFields.length > 0;
+    const hasCleanup = stringFields.length > 0 || classFreeFields.length > 0 || arrayFields.length > 0 || fixedArrayFields.length > 0;
     const paramStringFields = stringFields.filter((n: string) => paramFields.some((f: FieldInfo) => f.name === n));
 
     // Arc/heap allocations are discovered while the poll body emits (promoted
@@ -308,7 +324,7 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl, opts?: { this
     // the same so try/catch diagnostics name the function instead of '<function>'.
     const savedFuncName = ctx.currentFuncName;
     ctx.currentFuncName = name;
-    ctx._selfCtx = { promoted, promotedTypes, inlined, inlinedTypes, resultCType, hasThrows, throwsKey, throwsNames, spawnInfos, spawnVarAlias, stringFields, classFreeFields, arrayFields, arcFields, heapFields, hasCleanup, paramStringFields };
+    ctx._selfCtx = { promoted, promotedTypes, inlined, inlinedTypes, resultCType, hasThrows, throwsKey, throwsNames, spawnInfos, spawnVarAlias, stringFields, classFreeFields, arrayFields, fixedArrayFields, arcFields, heapFields, hasCleanup, paramStringFields };
     ctx._inAsyncFunc = true;
 
     const pollLines = ctx._buildAsyncPoll(body);
@@ -389,6 +405,18 @@ export function _buildAsyncPoll(ctx: CodeGenContext, body: Block | null) {
       }
       for (const { name, elemIdent } of (sc.arrayFields ?? [])) {
         lines.push(`            tsc_array_free_${elemIdent}(&self->${name});`);
+      }
+      // #445: Promise.all tuple backing arrays — release every element by
+      // its owning kind (zero-filled slots release as no-ops)
+      for (const fa of (sc.fixedArrayFields ?? [])) {
+        const rel = fa.elemCType === 'String'
+          ? `tsc_string_release(self->${fa.base}_data[_ci]);`
+          : fa.elemCType.startsWith('Array_')
+            ? `tsc_array_free_${fa.elemCType.slice(6)}(&self->${fa.base}_data[_ci]);`
+            : `${fa.elemCType}_free(&self->${fa.base}_data[_ci]);`;
+        lines.push(`            for (size_t _ci = 0; _ci < ${fa.len}; _ci++) {`);
+        lines.push(`                ${rel}`);
+        lines.push(`            }`);
       }
       // Arc/heap fields: the state frame starts zero-filled, so an early exit
       // BEFORE the allocation site reaches _cleanup with a NULL field — the

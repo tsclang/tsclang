@@ -1,0 +1,25 @@
+// [R] #445 hole 2: a single local-bind of a value arm (`const v = await mk(...)`)
+// that the scan does not promote used to bind the String into a poll-case C
+// local — no release, no _cleanup registration, re-declared over the
+// un-released old one every round. The promoted-slot path (#432) owns it:
+// release-on-overwrite + _cleanup keep the count flat; the divert path
+// leaves no orphan either.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function mk(tag: string): string throws AppError {
+    return "v: " + tag;
+}
+async function churn(): Promise<void> {
+    for (let i: i32 = 0; i < 3; i++) {
+        try {
+            const v = await mk("x");
+            console.log(v);
+        } catch (e: AppError) {
+            console.log(e.message);
+        }
+    }
+}
+async function main(): Promise<void> {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    await churn();
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

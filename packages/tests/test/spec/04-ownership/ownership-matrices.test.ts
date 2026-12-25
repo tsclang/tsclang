@@ -99,8 +99,10 @@ describe('ownership matrices: structure', () => {
     expect(DEATH_CELLS.length).toBe(3 * 6 + 4);
   });
 
-  test('error-exit product = contexts x exits', () => {
-    expect(ERROR_EXIT_CELLS.length).toBe(2 * 14);
+  // #445: the product is asymmetric — 14 shared exits x 2 contexts plus the
+  // async-only group-divert (Promise.all fail-fast; no sync analogue).
+  test('error-exit product = contexts x exits + async-only group-divert', () => {
+    expect(ERROR_EXIT_CELLS.length).toBe(2 * 14 + 1);
   });
 
   // #447 E1: the throw-site product is asymmetric by design — blocked sites
@@ -111,11 +113,11 @@ describe('ownership matrices: structure', () => {
   });
 
   // #447 E2: the move product is sources x positions minus bug-blocked cells
-  // (#451 ref escapes, #453 spurious E003) — blocked cells ship with their
-  // covering case once the fix lands (stage C rule).
+  // (#451 ref escapes, #453 spurious E003) — the blockers landed, their cells
+  // shipped with covering cases, and the NA table emptied (stage C rule).
   test('move product = sources x positions minus bug-blocked cells', () => {
     expect(MOVE_CELLS.length).toBe(MOVE_SOURCES.length * MOVE_POSITIONS.length - Object.keys(MOVE_NA).length);
-    expect(Object.keys(MOVE_NA).length).toBe(4);
+    expect(Object.keys(MOVE_NA).length).toBe(0);
   });
 
   test('move N/A entries are real product members with a reason', () => {
@@ -131,10 +133,11 @@ describe('ownership matrices: structure', () => {
   });
 
   // #447 E3a: the borrow-arg product is the spec's 5x4 compatibility table
-  // minus #455-blocked cells (non-Arc source into an Arc param — invalid C).
+  // minus #455-blocked cells — #455 landed (E015 instead of invalid C), the
+  // NA table emptied.
   test('borrow-arg product = sources x params minus bug-blocked cells', () => {
     expect(BORROW_ARG_CELLS.length).toBe(BORROW_ARG_SOURCES.length * BORROW_ARG_PARAMS.length - Object.keys(BORROW_ARG_NA).length);
-    expect(Object.keys(BORROW_ARG_NA).length).toBe(2);
+    expect(Object.keys(BORROW_ARG_NA).length).toBe(0);
   });
 
   test('borrow-arg N/A entries are real product members with a reason', () => {
@@ -156,10 +159,10 @@ describe('ownership matrices: structure', () => {
   });
 
   // #447 E3b: local-source borrows — 2x5 product minus the #456-blocked
-  // cell (a Ref bound while a Mut is live compiles clean).
+  // cell; #456 landed (E014 instead of a silent compile), the NA table emptied.
   test('borrow-local product = kinds x sources minus bug-blocked cells', () => {
     expect(BORROW_LOCAL_CELLS.length).toBe(BORROW_LOCAL_KINDS.length * BORROW_LOCAL_SOURCES.length - Object.keys(BORROW_LOCAL_NA).length);
-    expect(Object.keys(BORROW_LOCAL_NA).length).toBe(1);
+    expect(Object.keys(BORROW_LOCAL_NA).length).toBe(0);
   });
 
   test('borrow-local N/A entries are real product members with a reason', () => {
@@ -189,11 +192,12 @@ describe('ownership matrices: structure', () => {
   });
 
   // #447 E4: arc/weak axes. The arc-assign product is rhs x form minus the
-  // #457-blocked reassign half (reassign never releases the displaced block);
-  // the other five axes are flat scenario lists, nothing blocked.
+  // #457-blocked reassign half; #457 landed (drop-old + retain/transfer/
+  // borrow by RHS), the NA table emptied. The other five axes are flat
+  // scenario lists, nothing blocked.
   test('arc-assign product = rhs x form minus bug-blocked cells', () => {
     expect(ARC_ASSIGN_CELLS.length).toBe(ARC_ASSIGN_RHS.length * ARC_ASSIGN_FORMS.length - Object.keys(ARC_ASSIGN_NA).length);
-    expect(Object.keys(ARC_ASSIGN_NA).length).toBe(5);
+    expect(Object.keys(ARC_ASSIGN_NA).length).toBe(0);
   });
 
   test('arc-assign N/A entries are real product members with a reason', () => {

@@ -243,6 +243,31 @@ export function _scanAsyncBody(ctx: CodeGenContext, params: Param[], body: Block
                 seen.add(elem.name);
                 bodyFields.push({ name: elem.name, ctype: sub?.resultCType || 'int32_t' });
               }
+            } else if (gai?.kind === 'promise-all') {
+              // #445: a destructured Promise.all binding owns its value arm
+              // — promote each element typed from its item's VALUE type (the
+              // tuple form does the same for its _data frame field, #362
+              // p.3). Untyped elements used to fall into the generic
+              // int32_t path below, the liveness filter demoted them, and
+              // the emitter bound owning values into leaky C locals.
+              groupHandled = true;
+              const gElems = s.pattern as unknown as (ArrayPatternElement | null)[];
+              for (let j = 0; j < (gElems || []).length; j++) {
+                const elem = gElems[j];
+                if (!elem?.name || seen.has(elem.name)) continue;
+                const callName = _awaitItemCallNameResolved(ctx, gai.items?.[j]?.expr);
+                const sub = callName && ctx._asyncFuncs?.has(callName) ? ctx._asyncFuncs.get(callName) : null;
+                let vt: string | null = null;
+                if (sub) {
+                  vt = sub.resultCType?.startsWith('Result_') ? (sub.innerResultCType ?? null) : (sub.resultCType ?? null);
+                } else {
+                  // #398 F3/4: an eager item's inner type is the value type
+                  const eager = _eagerItemInfo(ctx, gai.items?.[j]?.expr);
+                  vt = eager && !eager.rejected ? eager.inner : null;
+                }
+                seen.add(elem.name);
+                bodyFields.push({ name: elem.name, ctype: vt || 'int32_t' });
+              }
             }
           }
           if (!groupHandled) {

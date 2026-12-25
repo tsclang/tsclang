@@ -1,0 +1,27 @@
+// [R] #445: a failing group item diverts to the catch BEFORE any .value is
+// extracted — the other (already settled ok) items' value arms would be
+// abandoned in their _await slots with no owner. Every fail-fast site
+// (non-bind sites via the struct-move rewrite, the bind slot's own divert
+// via its wrapped goto) releases the ok siblings; the failing item's union
+// carries the error arm.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function mk2(tag: string, fail: boolean): string throws AppError {
+    if (fail) { throw new AppError("boom: " + tag); }
+    return "v: " + tag;
+}
+async function churn(): Promise<void> {
+    for (let i: i32 = 0; i < 3; i++) {
+        try {
+            const [a, b] = await Promise.all([mk2("x", false), mk2("y", i === 1)]);
+            console.log(a);
+            console.log(b);
+        } catch (e: AppError) {
+            console.log(e.message);
+        }
+    }
+}
+async function main(): Promise<void> {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    await churn();
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}
