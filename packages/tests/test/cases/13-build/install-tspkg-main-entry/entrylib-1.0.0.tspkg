@@ -1,0 +1,8 @@
+{
+  "name": "entrylib",
+  "version": "1.0.0",
+  "files": {
+    "tsc.package.json": "{\"name\":\"entrylib\",\"version\":\"1.0.0\",\"type\":\"library\",\"main\":\"src/entry.tsc\"}",
+    "src/entry.tsc": "export function answer(): i32 { return 42; }"
+  }
+}

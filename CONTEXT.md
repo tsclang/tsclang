@@ -3470,3 +3470,42 @@ E122 в существующем кейсе `12-modules/import/export-rename`. �
 import от lib с `function foo` + `export { foo }`),
 `12-modules/exports/err-specifier-unknown` [E122]. Спека: 12-modules.md
 пример дополнен. Счётчики: 12-modules 35 (+2), все фазы зелёные.
+
+## §107 — #428: остатки #289 (validate-config resolve / dep main-entry / AVR str-pool wrap)
+
+**Три пин-кейса без изменения кода** — поведение уже было, корпуса не было:
+
+1. `13-build/validate-config/resolve-output` [R-CLI]: dependencies
+   `{"lib":"^1.0.0","mylib":"*"}` → построчный `resolved: lib@1.2.3` /
+   `resolved: mylib@1.0.0` (MOCK_REGISTRY в packages/pm/src/registry.ts,
+   резолв ^ → новейшая совместимая, * → latest). Книга 00.7.7 уже
+   документировала вывод — закрыта дыра книга↔тесты.
+2. `13-build/validate-config/err-version-conflict` [E-CLI]:
+   `{"pkgA":"^1.0.0","pkgB":"^2.0.0"}` → `ConfigError: Version conflict:
+   'shared-dep' required as '^1.0.0' by pkgA and '^2.0.0' by pkgB;
+   incompatible (flat tree)` (config.ts resolveDeps, requiredBy-механика).
+3. `13-build/install-tspkg-main-entry` [R-CLI]: entry ЗАВИСИМОСТИ из её
+   манифеста — .tspkg без index.tsc, entry задаёт `main: "src/entry.tsc"`
+   в tsc.package.json внутри архива; resolvePackageImport (compile.ts:162)
+   чтит main (npm model, #253). Порядок: main → index.tsc → index.d.tsc →
+   src/main.tsc; сломанный main — явная ошибка, не fallback.
+4. `14-stdlib/console-avr/str-pool-wrap` [R-avr/simavr]: 40 конкатенаций
+   >256 байт → wrap-ветка `_tsc_str_pool` (`pos + sz > SIZE → pos = 0`)
+   срабатывает многократно; каждая строка `t.length == 10` сразу после
+   построения → `ok= 40`. Пинит zero-init BSS позиции пула + wrap.
+
+**Готчи:**
+- W017 (transient String в ring pool) — кейс обязан строить строку и
+  использовать её ВНУТРИ одной итерации; хранение concat-результата в
+  переменной через цикл → W017, и содержимое реально затирается при wrap.
+- [R]-кейс на avr-профиле требует expected.c (голд генерить CLI с
+  `--platform avr --target avr --allocator static --async none
+  --default-number i16 --emit c`); runner сам гонит avr-gcc + simavr
+  (гейт skip при отсутствии тулчейна) и сравнивает UART-stdout.
+- Книга 00.5.3:46 говорила «TSC_INIT() — no-op» — уточнено: no-op это
+  `_tsc_init()` (TSC_NO_POSIX-ветка); при CONSOLE_UART TSC_INIT
+  настраивает UART. Книга ↔ runtime.h:775 теперь согласованы.
+- Порядок `resolved:` строк = порядок ключей dependencies в JSON.
+
+Счётчики: validate-config 5 (+2), install-tspkg-группа 3 (+1),
+console-avr 6 (+1), 13-build 229, 14-stdlib 405.

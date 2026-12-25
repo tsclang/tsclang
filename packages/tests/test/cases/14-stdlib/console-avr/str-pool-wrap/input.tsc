@@ -1,0 +1,13 @@
+// #428 p.3 / 00.5.3: the AVR string pool is a BSS ring buffer — its
+// position is zero-initialized by the startup code (no TSC_INIT work).
+// 40 runtime concats allocate far past the 256-byte pool, so the wrap
+// branch (`pos + sz > SIZE -> pos = 0`) must fire; every string is used
+// immediately after it is built (the W017 transient-String contract).
+let suffix: string = "-tail";
+let ok: i32 = 0;
+for (let i: i32 = 0; i < 40; i++) {
+  const t: string = "chunk" + suffix;
+  if (t.length == 10) ok++;
+}
+console.log("ok=", ok);
+console.log("final" + suffix);
