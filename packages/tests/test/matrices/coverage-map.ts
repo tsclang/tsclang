@@ -431,6 +431,10 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     cells: ['move:src=local;pos=elem'],
     note: '#452: nested T[][] push from a let Ident — a legal move: generated push/free emitters, source zeroed after the store',
   },
+  '04-ownership/ownership/move-fieldparam-field': {
+    cells: ['move:src=field-param;pos=field'],
+    note: '#453: retain-copy field store from param-owned (o.inner) and this-owned (this.inner) sources — same sound store let/const owners emit; the probe-era E003 was the const-argument call contract',
+  },
   '04-ownership/ownership/err-ref-to-owned-call': {
     cells: ['move:src=ref;pos=arg', 'borrow-arg:src=ref;param=owned'],
     note: 'Ref<T> into an owned param: E016, the borrow cannot transfer',

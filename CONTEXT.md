@@ -3124,3 +3124,23 @@ coverage-map НЕ мапятся (кейсы в корпусе, фаза 08-coll
 08-arrays-ownership.md — новый раздел «Push во вложенный слот (#452)»
 (таблица источников, зеркало «Передачи в функцию»). Матрицы: комментарий
 elem-оси переписан, coverage-map +1 (nested-arr-elem-push → local;pos=elem).
+
+## 95. #453 — «паразитный E003» на field-param store: раны НЕ БЫЛО, зонды врали (2026-12-25)
+
+**Диагноз**: изолированные позы `h.inner = o.inner` (o — параметр) и
+`h.inner = this.inner` компилируются звуковой retain-копией, C идентичен
+зелёному контролю (`{ Inner _tsc_tmp = o.inner; tsc_string_retain(...);
+Inner_free(&h.inner); h.inner = _tsc_tmp; }`). Оригинальные зонды #447 E2
+падали E003 на **by-value-аргументе вызова** (`copy(o, h)` с `const o`,
+`s.transfer(h)` с `const h` — caret 17:91/27:16 на аргументе), что есть
+документированный контракт #355/borrow-arg (const не транслируется by-value),
+а не поле-стор. Наивный изолят с чтением после вызова ловит E002 use-after-move
+(by-value callee-мув) — тоже контракт. Мораль: при атрибуции ошибок смотреть
+ТОЧНЫЙ caret, а не строку заголовка.
+
+**Изменения**: [R]-кейс move-fieldparam-field (обе позы, `x\ns`); MOVE_NA
+очищена (запись field-param;pos=field удалена) → 265 клеток; expectedKindOf:
+field-param;pos=field → 'ok'; комментарий elem-оси и в move-fieldparam-elem
+обновлены; спека 07-classes-ownership.md — строка таблицы «store в class-field
+из поля: retain-copy + free-old, владелец-источник не влияет» (#453).
+Счётчики: 04-ownership 289 (+1), matrix-audit 265/0 debt. Компилятор НЕ менялся.

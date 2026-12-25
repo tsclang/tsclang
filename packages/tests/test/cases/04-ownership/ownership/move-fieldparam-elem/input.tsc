@@ -1,6 +1,6 @@
 // field-param x elem: push retains a copy of this.inner, the owner keeps its
-// value — sound store from a param/this-owned field (unlike the class-field
-// store position, which is blocked by the spurious E003 in #453).
+// value — a sound store from a param/this-owned field. The class-field store
+// position works the same way (pinned by move-fieldparam-field, #453).
 class Inner {
     tag: string;
     constructor(t: string) { this.tag = t; }

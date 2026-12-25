@@ -1,0 +1,31 @@
+// field-param x field: the class-field store is a retain-copy from ANY owner
+// kind — a param-owned source (o.inner) and a this-owned source (this.inner)
+// emit the same sound store let/const owners do. #453 pinned this pose: the
+// probe-era E003 was the const-argument call contract (by-value param), not
+// the field store itself.
+class Inner {
+    tag: string;
+    constructor(t: string) { this.tag = t; }
+}
+class Outer {
+    inner: Inner;
+    constructor(i: Inner) { this.inner = i; }
+}
+class Holder {
+    inner: Inner;
+    constructor() { this.inner = new Inner("d"); }
+}
+class Src {
+    inner: Inner;
+    constructor() { this.inner = new Inner("s"); }
+    transfer(h: Holder): void { h.inner = this.inner; console.log(h.inner.tag); }
+}
+function copy(o: Outer, h: Holder): void { h.inner = o.inner; console.log(h.inner.tag); }
+function main(): void {
+    let o = new Outer(new Inner("x"));
+    let h = new Holder();
+    copy(o, h);
+    let s = new Src();
+    let h2 = new Holder();
+    s.transfer(h2);
+}

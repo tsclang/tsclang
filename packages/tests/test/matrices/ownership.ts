@@ -146,7 +146,8 @@ export const THROW_SITES_ASYNC = [
 //                exception needs a zero-out slot in the owner), copy-stores
 //                are fine;
 //   field-param — same E007s (owner has no zero-out slot at all); its
-//                copy-store is blocked by a spurious E003 (#453);
+//                copy-stores (field #453, elem) work — the probe-era E003
+//                was the const-argument call contract, not the store;
 //   elem       — E009 in transfer positions (#394), copy-stores are fine
 //                (flat elements). Nested T[][] pushes (#452): Index/Member
 //                sources refuse E009/E007 (the slot stores the inner Array
@@ -187,10 +188,7 @@ export type MoveCell =
 
 // Cells blocked by open bugs: they ship with their covering case once the
 // fix lands (stage C rule, 04-invariants.md).
-export const MOVE_NA: Partial<Record<MoveCell, string>> = {
-  'move:src=field-param;pos=field':
-    'param/this-owned field store gives a spurious E003 (let/const owners emit a sound retain-copy) — #453',
-};
+export const MOVE_NA: Partial<Record<MoveCell, string>> = {};
 
 // ---------------------------------------------------------------------------
 // Domain: borrow-arg — caller/callee borrow compatibility (#447 E3a).
@@ -653,7 +651,7 @@ export function expectedKindOf(cell: string): 'ok' | 'error' {
     if (src === 'const') return pos === 'return' || pos === 'throw' || pos === 'field' ? 'ok' : 'error';
     if (src === 'ref') return 'error';
     if (src === 'field') return pos === 'arg' || pos === 'return' ? 'error' : 'ok';
-    if (src === 'field-param') return pos === 'elem' || pos === 'throw' ? 'ok' : 'error';
+    if (src === 'field-param') return pos === 'elem' || pos === 'throw' || pos === 'field' ? 'ok' : 'error';
     return pos === 'field' || pos === 'elem' || pos === 'throw' ? 'ok' : 'error'; // elem source
   }
   // borrow-arg: ok pairs mirror the spec's 5x4 compatibility table — an owner

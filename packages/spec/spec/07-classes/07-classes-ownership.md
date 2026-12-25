@@ -36,6 +36,7 @@ W008-затирание в strict требует, чтобы C-декларац�
 | `let b = refParam.inner` (параметр `Ref<T>`) | ❌ E004 | — |
 | `let b = this.inner` / `let b = param.inner` (владелец без zero-out-слота) | ❌ `E007: cannot move out of field` (#384) | — |
 | `let s = o.label` (поле `string`) | Retain-копия, источник жив | `tsc_string_retain(o.label); String s = o.label;` |
+| `h.inner = o.inner` — store в class-field из поля | Retain-копия + free-old (#354): владелец-источник не влияет на звукость — `let`/`const`/параметр/`this` дают один и тот же стор (#453: E003 старых зондов был контрактом by-value-аргумента вызова, не стора) | `{ Inner _tsc_tmp = o.inner; tsc_string_retain(_tsc_tmp.tag); Inner_free(&h.inner); h.inner = _tsc_tmp; }` |
 | чтение `o.inner` после move | ❌ `E006: use of moved field` | — |
 
 Tuple-поля: strict не затирает (C-декларация объекта остаётся `const`) — см. таблицу выше. Деструктуризация (`const { inner } = o`) — по-прежнему copy-семантика, на move из поля не влияет.
