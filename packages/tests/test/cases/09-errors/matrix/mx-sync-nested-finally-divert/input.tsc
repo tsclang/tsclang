@@ -1,0 +1,18 @@
+// #448: catchless try INSIDE an enclosing try/catch of the same function —
+// not an E415 anymore: the Result error diverts into the outer catch arm
+// (finally runs first), payload released exactly once at the arm end.
+// Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+function relay(path: string): void {
+    try {
+        try { fail(path); } finally { console.log("cleanup"); }
+    } catch (e: AppError) { console.log(e.message); }
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 3; i++) {
+    relay("a.txt");
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

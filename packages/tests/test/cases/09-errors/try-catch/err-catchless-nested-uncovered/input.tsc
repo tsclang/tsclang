@@ -1,0 +1,14 @@
+// #448 negative: catchless try inside an enclosing try whose catch arm does
+// NOT cover the thrown class and the function has no throws — still E415.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+class OtherErr extends Error { constructor(msg: string) { super(msg); } }
+function fail(): void throws AppError {
+    throw new AppError("boom");
+}
+function main(): void {
+    try {
+        try { fail(); } finally { console.log("cleanup"); }
+    } catch (e: OtherErr) {
+        console.log(e.message);
+    }
+}

@@ -1578,7 +1578,31 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         // afterwards (last write wins).
         // (was: the error was silently destroyed and the fn reported success)
         lines.push(`${I}${errLabel}:`);
+        // #448: nested inside another try of the same function, the enclosing
+        // catch wins (TS: local handler first) — divert the slot payload
+        // there instead of demanding a throws declaration. The outer try's
+        // emitter rewrites the marker into a guarded slot move + goto; these
+        // classes join its slot composition through the collected set. The
+        // finally runs before the divert (JS order) — but an await inside it
+        // would case-split and leave this local slot's scope before the
+        // rewrite lands, so that pose stays on the old self->_result route
+        // (and its throws contract).
+        const outerTryLive = ctx._inAsyncTryCatch && ctx._asyncTryCatchDivert !== null && ctx._asyncTryCatchK !== null;
+        const divert0 = outerTryLive && !_containsAwaitHost(s.finally?.body ?? []);
         const sctx0 = ctx._selfCtx!;
+        if (divert0) {
+          if (s.finally) {
+            for (const fs of s.finally.body || []) ctx._emitAsyncStmt(fs, lines, actx, I + '    ');
+          }
+          const K = ctx._asyncTryCatchK!;
+          const marker = `__TSC_ASYNC_CALLDIVERT_${K}_${ctx.tempCount++}__`;
+          const divertNames0 = slotErrNames.length > 1 ? slotErrNames : [slotErrCls!];
+          ctx._asyncCallDivertSites.push({ k: K, marker, resName: slotRes, resultType: slotType, errCls: divertNames0[0], fnName: ctx.currentFuncName ?? '<nested try>', stmt: s, errNames: divertNames0 });
+          // errLabel is only reached from failing diverts, so the guarded
+          // rewrite always takes the goto — the fall-through stays for the
+          // shared call-site shape only.
+          lines.push(`${I}    ${marker}`);
+        } else {
         if (!sctx0.hasThrows || !sctx0.resultCType) {
           throw ctx.errorCode('E415', s, { detail: `TypeError: try without catch propagates its error: '${ctx.currentFuncName ?? '<function>'}' must declare 'throws'` });
         }
@@ -1615,6 +1639,7 @@ export function _emitAsyncStmt(ctx: CodeGenContext, s: Stmt, lines: string[], ac
         // share labels.
         actx.awaitIdx = savedAwaitIdx;
         actx.awaitMeta.length = savedMetaLen;
+        }
       }
       lines.push(`${I}${afterLabel}: ;`);
       if (s.finally) {

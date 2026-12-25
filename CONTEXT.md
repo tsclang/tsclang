@@ -2919,3 +2919,54 @@ err-throw-rethrow-read-after-e002, err-throw-divert-read-after-try-e002
 throw-абзац + throw в destructive-transfer + счётчики 12/12, 6/6, 3/3, 6/6,
 5/5, 6/6; death-строка называет throw; 09-errors.md — предложение про E002
 после throw в #436-блоке.
+
+## 90. #448 — catchless try внутри объемлющего try/catch: диверт вместо E415 (2026-12-25)
+
+**Рана** (issue #448): внутренний `try { fail() } finally { ... }` без catch
+внутри объемлющего try/catch той же функции давал ложный E415 «must declare
+'throws'» — обработчик был рядом, компилятор его не видел. Обе ветки:
+sync (match.ts:249) и async (async-stmt.ts:1577).
+
+**Фикс sync** (match.ts, catchless-ветка Result-модели): при живом
+`ctx._syncTryInfo` (внешний divert-try оставляет его на время тела) каждый
+класс errTypes матчится по `_coversErrClass` против arms внешнего try.
+Divert-эмиссия между happy-блоком и propagation: `if (!res.ok) { [tag-цепочка]
+arm.varName = res.error[._i|._base]; goto _catch_K_A; }` — goto перепрыгивает
+`Result_free`, побитовая копия в слоте arm'а = единственный владелец. Формы
+bare/base-upcast/direct — по образцу #436 (`_upcastReleases`,
+`arm.msgOwned=true`). Owned-композитные поля у base-arm → класс считается
+uncovered (throw-контракт ответит E415).
+
+**Фикс async** (async-stmt.ts, catchless-ветка): при живом внешнем async try
+(`_asyncTryCatchDivert !== null`) и finally без await (`_containsAwaitHost`)
+регистрируется `_asyncCallDivertSites` для ВНЕШНЕГО try (K внешний): rewrite
+вшивает `if (!slot.ok) { внешний_слот = repack; goto внешний_errLabel; }`,
+классы попадают в collected внешнего — его catch-валидация работает как
+раньше. await в finally → старый маршрут `self->_result` (case-split уводит
+из скоупа локального слота).
+
+**Propagation после диверта**: непокрытые классы — прежний контракт.
+`uncovered0: {cls, idx}[]`; одиночный остаток репакается из union-члена
+`._idx` c подменённым calleeSym (`_resultErrTypes:[cls]`) — `_wrapErrForCaller`
+не отличает. **Готча-регресс**: условие propagation = `(divertArms===0 &&
+uncovered0===0) || uncovered0>0` — чистый `propAll0` (catchless без внешнего
+try) обязан попадать в старый путь (res.error + calleeSym целиком), иначе
+молча теряется propagation-блок (ловится mx-sync-finally-no-catch c-compare).
+Строгий union-поднабор (>1 непокрытых при частичном диверте) — громкий E415
+«union subset … not supported yet» (перенумерация тегов не реализована).
+
+**Клетки/кейсы**: THROW_SITES +`nested-try` (sync+async) → throw-site 6/6.
++5 кейсов: mx-sync-nested-finally-divert [R], mx-async-nested-finally-divert
+[R] (дефолтный polling-скедулер, без libuv), mx-sync-nested-finally-mixed [R]
+(гибрид: divert покрытых + propagation остатка через `._1`, after=0),
+err-catchless-nested-uncovered [E], err-catchless-nested-partial [E].
+09-errors 188, 10-async 241, 04-ownership 283; guard 34/34. Спека:
+09-errors.md #448-абзац, 09-cleanup.md исключение в #350-блоке,
+04-invariants.md строка throw-site 6/6, 10-async-ownership.md try-без-catch.
+
+**Готча окружения**: async-зонды на дефолтном скедулере линкуются голым gcc
+(никакого `-luv`); libuv нужен только профилю `--async libuv`. `async
+function main()` — точка входа (кейс-паттерн async-main). E415-проверка
+catch-типа внешнего async try работает ДО divert — async-непокрытие не
+требует отдельного скрининга (sync-скрининг приходится делать руками, см.
+uncovered0).

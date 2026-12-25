@@ -1,0 +1,20 @@
+// #448 ASYNC: catchless try INSIDE an enclosing try/catch of the same
+// async function — not an E415 anymore: the awaited error repacks into the
+// outer arm slot (finally runs first), payload released once at arm end.
+// Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function fail(path: string): void throws AppError {
+    throw new AppError("cannot open: " + path);
+}
+async function relay(path: string): void {
+    try {
+        try { await fail(path); } finally { console.log("cleanup"); }
+    } catch (e: AppError) { console.log(e.message); }
+}
+async function main(): void {
+    native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+    for (let i: i32 = 0; i < 3; i++) {
+        await relay("a.txt");
+    }
+    native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";
+}

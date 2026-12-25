@@ -1,0 +1,19 @@
+// #448 hybrid: union error — the covered class diverts into the enclosing
+// catch arm, the uncovered class propagates through the throws contract.
+// Both paths run finally exactly once, payload released exactly once per
+// path. Target: after=0.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+class OtherErr extends Error { constructor(msg: string) { super(msg); } }
+function failU(a: boolean): void throws AppError | OtherErr {
+    if (a) { throw new AppError("boom"); } else { throw new OtherErr("bam"); }
+}
+function relay(a: boolean): void throws OtherErr {
+    try {
+        try { failU(a); } finally { console.log("cleanup"); }
+    } catch (e: AppError) { console.log(e.message); }
+}
+native "(void)printf(\"before=%u\n\", (unsigned)tsc_debug_live_strings());";
+for (let i: i32 = 0; i < 2; i++) {
+    try { relay(i % 2 == 0); } catch (e: OtherErr) { console.log(e.message); }
+}
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

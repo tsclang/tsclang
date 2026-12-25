@@ -6,7 +6,7 @@ import { escapeCString } from '../expr/literals.js';
 import { ensureResultFree } from '../types/result.js';
 import { _arcSlotReleaseC } from '../misc/arc-helpers.js';
 import { _arcValueSlotInner } from '../types/helpers.js';
-import { _errTypeName } from './control-flow.js';
+import { _errTypeName, _coversErrClass, _upcastReleases } from './control-flow.js';
 
 // #372: does this statement unconditionally leave its enclosing block?
 // Used to skip the block-end arc release when the happy block already ended
@@ -252,7 +252,38 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
         ctx._inFinallyBlock = false;
       }
       const tc0 = ctx._throwsCtx;
-      if (!tc0) {
+      // #448: nested inside another try of the same function, a catchless try
+      // diverts its error into the enclosing catch arms — the error never
+      // leaves the function, so no throws declaration is required (TS: the
+      // local handler wins, same rule as a direct throw #436). The payload
+      // already sits in the Result slot, and the divert goto skips the
+      // Result_free below, so the bitwise copy into the arm slot is the
+      // payload's single owner — the arm end frees it. Classes no outer arm
+      // covers keep the old contract: propagation in a throws function,
+      // E415 otherwise.
+      type _SyncArm = NonNullable<CodeGenContext['_syncTryInfo']>['arms'][number];
+      const divertArms: { arm: _SyncArm; cls: string; errExpr: string }[] = [];
+      const uncovered0: { cls: string; idx: number }[] = [];
+      if (ctx._syncTryInfo) {
+        const norm0 = errTypes.map((t: string) => _errTypeName(t)).filter(Boolean) as string[];
+        for (let i = 0; i < norm0.length; i++) {
+          const cls = norm0[i];
+          const errExpr = norm0.length > 1 ? `${resName}.error._${i}` : `${resName}.error`;
+          const armIdx = ctx._syncTryInfo.arms.findIndex((a) => !a.typeAnn || _coversErrClass(ctx, a.ctype, cls));
+          if (armIdx < 0) { uncovered0.push({ cls, idx: i }); continue; }
+          const arm = ctx._syncTryInfo.arms[armIdx];
+          // A base-arm upcast of a class with owned composite fields cannot
+          // divert (the dropped fields would leak) — treat the class as
+          // uncovered so the throws contract / E415 answers for it.
+          if (arm.param && arm.ctype === 'TscError' && cls !== 'TscError' && _upcastReleases(ctx, cls, errExpr) === null) {
+            uncovered0.push({ cls, idx: i }); continue;
+          }
+          divertArms.push({ arm, cls, errExpr });
+        }
+      }
+      if (uncovered0.length > 0 && !tc0) {
+        throw ctx.errorCode('E415', node, { detail: `TypeError: try without catch propagates ${uncovered0.map((u) => u.cls).join(' | ')}: no enclosing catch clause matches and '${ctx.currentFuncName ?? '<function>'}' does not declare 'throws'` });
+      } else if (divertArms.length === 0 && !tc0) {
         throw ctx.errorCode('E415', node, { detail: `TypeError: try without catch propagates its error: '${ctx.currentFuncName ?? '<function>'}' must declare 'throws'` });
       }
       const restStmts = tryStmts.slice(callIdx + 1);
@@ -327,10 +358,63 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
         ctx.popScope();
         p('}');
       }
+      // #448: the divert — every class an outer arm covers jumps there (the
+      // goto skips the Result_free below, so the slot copy is the single
+      // owner). Union callees dispatch per tag inside one !ok block; classes
+      // left uncovered fall through to the propagation block below.
+      if (divertArms.length > 0) {
+        const multi = errTypes.length > 1;
+        p(`if (!${resName}.ok) {`);
+        for (const d of divertArms) {
+          if (multi) p(`    if (${resName}.error.tag == _Err_${d.cls}) {`);
+          const bI = multi ? '        ' : '    ';
+          const { arm, cls, errExpr } = d;
+          if (!arm.param) {
+            // Bare arm: no slot to bind — the payload dies here (the Result
+            // slot's single owner is consumed by the temp + free)
+            const tmp = `_thrown_${ctx.tempCount++}`;
+            p(`${bI}${cls} ${tmp} = ${errExpr};`);
+            if (cls !== 'TscError') {
+              ctx._ensureClassFree(cls);
+              const freeFn2 = ctx.classes.get(cls)?._classFreeFn;
+              if (freeFn2) p(`${bI}${freeFn2}(&${tmp});`);
+            } else {
+              p(`${bI}tsc_string_release(${tmp}.message);`);
+            }
+          } else if (arm.ctype === 'TscError' && cls !== 'TscError') {
+            // Base-arm upcast: the message moves into the slot, the
+            // subclass's dropped String extras are released here (owned
+            // composites were screened out as uncovered above)
+            p(`${bI}${arm.varName} = ${errExpr}._base;`);
+            for (const r of _upcastReleases(ctx, cls, errExpr) ?? []) p(`${bI}${r}`);
+            arm.msgOwned = true;
+          } else {
+            // Direct arm: the whole struct moves into the slot
+            p(`${bI}${arm.varName} = ${errExpr};`);
+            if (cls === 'TscError') arm.msgOwned = true;
+          }
+          p(`${bI}goto ${arm.label};`);
+          if (multi) p(`    }`);
+        }
+        p(`}`);
+      }
       // Upcast releases are captured first — pushing them from inside the
       // wrapper would print a stray guard line before this block's own guard.
+      // #448: propagation runs when errors can still escape — no divert
+      // happened (plain catchless) or uncovered classes remain after it. A
+      // single leftover re-wraps from its union slot member; a strict union
+      // subset would need a renumbered sub-union (not supported, fail loud
+      // instead of emitting a mistyped copy); the full set keeps the old path.
+      const propAll0 = divertArms.length === 0 && uncovered0.length === 0;
+      if ((propAll0 || uncovered0.length > 0) && tc0) {
+      if (uncovered0.length > 1 && uncovered0.length < errTypes.length) {
+        throw ctx.errorCode('E415', node, { detail: `TypeError: propagating a union subset (${uncovered0.map((u) => u.cls).join(' | ')}) after a partial divert is not supported yet: repack the error or catch every class` });
+      }
+      const full0 = uncovered0.length === errTypes.length;
+      const errExpr0 = propAll0 || full0 || errTypes.length === 1 ? `${resName}.error` : `${resName}.error._${uncovered0[0].idx}`;
+      const subSym0 = propAll0 || full0 ? calleeSym : ({ ...calleeSym, _resultErrTypes: [uncovered0[0].cls] } as typeof calleeSym);
       const rels0: string[] = [];
-      const wrapped0 = ctx._wrapErrForCaller(tc0, `${resName}.error`, calleeSym, (s) => rels0.push(s));
+      const wrapped0 = ctx._wrapErrForCaller(tc0, errExpr0, subSym0, (s) => rels0.push(s));
       p(`if (!${resName}.ok) {`);
       for (const r of rels0) p(`    ${r}`);
       ctx._emitFuncCleanup(lines, I + '    ');
@@ -341,6 +425,7 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
         p(`    return (${tc0.resultType}){.ok = false, .error = ${wrapped0}};`);
       }
       p(`}`);
+      }
       if (freeFn) p(`${freeFn}(&${resName});`);
       const rel0 = !isResultVoid && isVoidCall && calleeSym?._resultValueType
         ? droppedValueRelease(ctx, calleeSym._resultValueType, `${resName}.value`)

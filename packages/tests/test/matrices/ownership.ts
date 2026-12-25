@@ -109,8 +109,6 @@ export const ERROR_EXITS = [
 // flushed exactly once (before/after live-strings = 0).
 // The product is deliberately asymmetric — blocked sites define their cell
 // only when the covering case can land (stage C rule, 04-invariants.md):
-//   nested-try (sync+async): catchless inner try false-E415s inside an
-//     enclosing try/catch (#448);
 //   async in-if / in-loop: state-machine slicing not implemented — await
 //     degrades inside control flow in the try region (#449, #450);
 //   sync in-loop throws-CALL variant: false E415 braced / silent swallow
@@ -118,12 +116,14 @@ export const ERROR_EXITS = [
 
 export const THROW_SITES_SYNC = [
   'top',    // throw (or awaited throwing call) directly in the try body
+  'nested-try', // catchless inner try diverts its error into the enclosing catch (#448)
   'in-if',  // throw nested in an if inside the try body
   'in-loop', // throw inside a loop inside the try body
 ] as const;
 
 export const THROW_SITES_ASYNC = [
   'top', // awaited throwing call directly in the try body
+  'nested-try', // catchless inner try repacks into the enclosing catch slot (#448)
 ] as const;
 
 // ---------------------------------------------------------------------------

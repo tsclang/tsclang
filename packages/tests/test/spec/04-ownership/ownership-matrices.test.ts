@@ -104,10 +104,10 @@ describe('ownership matrices: structure', () => {
   });
 
   // #447 E1: the throw-site product is asymmetric by design — blocked sites
-  // (nested-try #448, async in-if/in-loop #449/#450) define their cell only
-  // when the covering case can land (stage C rule).
+  // (async in-if/in-loop #449/#450) define their cell only when the covering
+  // case can land (stage C rule); nested-try cells landed with #448.
   test('throw-site product = sync sites + async sites', () => {
-    expect(THROW_SITE_CELLS.length).toBe(3 + 1);
+    expect(THROW_SITE_CELLS.length).toBe(4 + 2);
   });
 
   // #447 E2: the move product is sources x positions minus bug-blocked cells

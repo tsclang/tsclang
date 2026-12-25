@@ -1,0 +1,15 @@
+// #448 negative: union error, only part covered by the enclosing catch —
+// the uncovered class still demands a throws contract (E415 names it).
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+class OtherErr extends Error { constructor(msg: string) { super(msg); } }
+declare function cond(): boolean;
+function failU(): void throws AppError | OtherErr {
+    if (cond()) { throw new AppError("boom"); } else { throw new OtherErr("bam"); }
+}
+function main(): void {
+    try {
+        try { failU(); } finally { console.log("cleanup"); }
+    } catch (e: AppError) {
+        console.log(e.message);
+    }
+}

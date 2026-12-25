@@ -246,6 +246,14 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   '09-errors/matrix/mx-sync-rethrow-wrap-call': { cells: ['error-exit:ctx=sync;exit=rethrow-wrap'] },
   '09-errors/matrix/mx-sync-finally-with-catch': { cells: ['error-exit:ctx=sync;exit=finally-with-catch'] },
   '09-errors/matrix/mx-sync-finally-no-catch': { cells: ['error-exit:ctx=sync;exit=finally-no-catch'] },
+  '09-errors/matrix/mx-sync-nested-finally-divert': {
+    cells: ['throw-site:ctx=sync;site=nested-try'],
+    note: '#448: catchless inner try inside an enclosing try/catch — no false E415; the Result error diverts into the outer arm (finally first), slot copy is the single owner — after=0',
+  },
+  '09-errors/matrix/mx-sync-nested-finally-mixed': {
+    cells: ['throw-site:ctx=sync;site=nested-try'],
+    note: '#448 hybrid: the covered union class diverts into the outer arm, the leftover class re-wraps from its union slot member into the throws contract — both paths own once, after=0',
+  },
   '09-errors/try-catch/sync-throw-catch-basic': {
     cells: ['throw-site:ctx=sync;site=top'],
     note: 'direct `throw new` at the top of the try body: lands in the catch, dead code after (#447 E1)',
@@ -291,6 +299,10 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     note: 'bare await in try drops the value arm — happy-path release after the divert (#432)',
   },
   '09-errors/matrix/mx-async-finally-no-catch': { cells: ['error-exit:ctx=async;exit=finally-no-catch'] },
+  '09-errors/matrix/mx-async-nested-finally-divert': {
+    cells: ['throw-site:ctx=async;site=nested-try'],
+    note: '#448: catchless inner try inside an enclosing try/catch of the same state machine — no false E415; the awaited error repacks into the outer arm slot (finally first) — after=0',
+  },
   '09-errors/matrix/mx-async-finally-with-catch': {
     cells: ['error-exit:ctx=async;exit=finally-with-catch'],
     note: 'finally-local hoisted into a state field inside a loop — drop-on-overwrite covers every round but the last (#433)',

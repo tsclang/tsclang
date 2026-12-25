@@ -1,0 +1,2 @@
+error[E415]
+TypeError: try without catch propagates OtherErr: no enclosing catch clause matches and 'main' does not declare 'throws'
