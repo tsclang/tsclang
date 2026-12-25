@@ -1,0 +1,17 @@
+// [R] #436: `throw x` inside a try of a throws function diverts into the
+// local catch instead of escaping to the caller (was: outer catch fired,
+// local catch dead code).
+class AppError { message: string; constructor(m: string) { this.message = m; } }
+function f(): void throws AppError {
+    let err: AppError = new AppError("boom2");
+    try {
+        throw err;
+        console.log("unreachable");
+    } catch (e: AppError) {
+        console.log("caught " + e.message);
+    }
+    console.log("after");
+}
+function main(): void {
+    try { f(); } catch (e: AppError) { console.log("outer " + e.message); }
+}

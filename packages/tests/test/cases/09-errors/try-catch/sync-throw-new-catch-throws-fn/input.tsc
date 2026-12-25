@@ -1,0 +1,16 @@
+// [R] #436: `throw new X(...)` inside a try of a throws function diverts
+// into the local catch (the divert used to exist only in non-throws
+// functions).
+class AppError { message: string; constructor(m: string) { this.message = m; } }
+function f(): void throws AppError {
+    try {
+        throw new AppError("boom");
+        console.log("unreachable");
+    } catch (e: AppError) {
+        console.log("caught " + e.message);
+    }
+    console.log("after");
+}
+function main(): void {
+    try { f(); } catch (e: AppError) { console.log("outer " + e.message); }
+}

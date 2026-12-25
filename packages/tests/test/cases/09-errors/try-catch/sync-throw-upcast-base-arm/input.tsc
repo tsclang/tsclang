@@ -1,0 +1,12 @@
+// [R] #436: `throw e` (owned local with an extra String field) into a
+// base-arm `catch (err: Error)` — the message moves with the _base slice
+// (released at the arm end), the extra field is released by hand at the
+// throw site (strings back to 0).
+class MyErr extends Error { message: string; url: string; constructor(m: string, u: string) { this.message = m; this.url = u; } }
+function f(): void throws Error {
+    let e: MyErr = new MyErr("boom", "bo" + "om");
+    try { throw e; } catch (err: Error) { console.log("caught " + err.message); }
+    console.log("after");
+}
+try { f(); } catch (e: Error) { console.log("outer " + e.message); }
+native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_strings());";

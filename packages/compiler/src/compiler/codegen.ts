@@ -2054,12 +2054,16 @@ class Context {
     }
   }
 
-  _suppressCleanupFor(varName: string) {
+  _suppressCleanupFor(varName: string, includeMainScope = false) {
     const matchers = [
       `&${varName})`, `(${varName})`, `(${varName},`, `(${varName}_env)`, `(${varName}.env)`,
     ];
     const matches = (s: string) => matchers.some(m => s.includes(m));
-    for (let b = this._blockCleanupStack.length - 1; b >= 1; b--) {
+    // #436: includeMainScope is set only for top-level throws — level 0 is
+    // the main() scope there, and the var being moved out of it is exactly
+    // the one to suppress. Inside a function, level 0 belongs to the top
+    // level: a same-named local must never suppress main's cleanup.
+    for (let b = this._blockCleanupStack.length - 1; b >= (includeMainScope ? 0 : 1); b--) {
       const level = this._blockCleanupStack[b];
       for (let i = level.list.length - 1; i >= 0; i--) {
         if (matches(level.list[i])) level.list.splice(i, 1);
@@ -2092,12 +2096,15 @@ class Context {
     }
   }
 
-  _hasCleanupFor(varName: string) {
+  _hasCleanupFor(varName: string, includeMainScope = false) {
     const matchers = [
       `&${varName})`, `(${varName})`, `(${varName},`, `(${varName}_env)`, `(${varName}.env)`,
     ];
     const matches = (s: string) => matchers.some(m => s.includes(m));
-    for (let b = this._blockCleanupStack.length - 1; b >= 1; b--) {
+    // #436: includeMainScope lets a top-level throw see the main() scope
+    // (level 0) — function bodies keep excluding it (name-based matching
+    // would confuse a local with a same-named top-level var).
+    for (let b = this._blockCleanupStack.length - 1; b >= (includeMainScope ? 0 : 1); b--) {
       for (const stmt of this._blockCleanupStack[b].list) {
         if (matches(stmt)) return true;
       }

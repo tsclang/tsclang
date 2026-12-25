@@ -1,0 +1,14 @@
+// [R] #436: a divert must not flush function locals — the @heap slot lives
+// across the caught throw and stays readable after the try (was: false E002
+// "use of moved value" because the escape path freed it into cleanup).
+@heap class Box { v: i32; }
+class AppError { message: string; constructor(m: string) { this.message = m; } }
+function f(): void throws AppError {
+    let keep: Box = new Box();
+    keep.v = 7;
+    try { throw new AppError("boom"); } catch (e: AppError) { console.log("caught " + e.message); }
+    console.log("after v=" + keep.v.toString());
+}
+function main(): void {
+    try { f(); } catch (e: AppError) { console.log("outer " + e.message); }
+}

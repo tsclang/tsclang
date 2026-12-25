@@ -1,5 +1,5 @@
 import type { CodeGenContext } from '../../codegen.js';
-import type { Assign, Drop, Expression, SymbolInfo, Stmt, Switch, Block, New, TypeAnn } from '@tsclang/ast';
+import type { Assign, Drop, Expression, Ident, SymbolInfo, Stmt, Switch, Block, New, Throw, TypeAnn } from '@tsclang/ast';
 import type { ThrowsCtx } from '../top-level/decorators.js';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { _CELLABLE, _collectArrowCaptures } from '../misc/nested-fns.js';
@@ -225,17 +225,19 @@ export function _throwNewArgsToC(
     return { argCs, argTmps };
 }
 
-// #357: sync `throw new X(...)` inside a try of a non-throws function — the
-// try registered its catch arms in ctx._syncTryInfo; materialize the payload
-// into the matching arm's slot and jump to its label (static dispatch: the
-// class is known at the throw site). A bare arm takes no payload slot, so the
-// value is materialized into a temp, freed right away and the jump follows.
-// No matching arm is a compile error — the throw would escape a function
-// that declares no throws.
+// #357: sync `throw new X(...)` inside a try — the try registered its catch
+// arms in ctx._syncTryInfo; materialize the payload into the matching arm's
+// slot and jump to its label (static dispatch: the class is known at the
+// throw site). A bare arm takes no payload slot, so the value is
+// materialized into a temp, freed right away and the jump follows.
+// #436: returns false when no arm matches and the enclosing function
+// declares `throws` — the throw falls through to the function's own
+// propagation path. Without a throws contract an uncovered throw stays a
+// compile error: it would escape a function that declares nothing.
 export function _emitSyncTryThrow(
     ctx: CodeGenContext, val: New, lines: string[], depth: number,
     p: (s: string) => void,
-): void {
+): boolean {
     const errClass = val.name === 'Error' ? 'TscError' : val.name;
     const arms = ctx._syncTryInfo!.arms;
     // #356 p2: a `catch (e: Error)` arm covers any throws class (its `_base`
@@ -245,6 +247,7 @@ export function _emitSyncTryThrow(
         return _coversErrClass(ctx, a.typeAnn.name === 'Error' ? 'TscError' : a.typeAnn.name, errClass);
     });
     if (armIdx < 0) {
+        if (ctx._throwsCtx) return false;
         throw ctx.errorCode('E415', val, { detail: `TypeError: thrown class '${val.name}' is not caught by any catch clause — add a matching arm or declare "throws" on the enclosing function` });
     }
     const arm = arms[armIdx];
@@ -268,7 +271,7 @@ export function _emitSyncTryThrow(
         p(`${arm.varName} = ${upVar}._base;`);
         arm.msgOwned = true;
         p(`goto ${arm.label};`);
-        return;
+        return true;
     }
     if (arm.param) {
         // The slot was declared ({0}) before the try body — assigning the
@@ -286,6 +289,126 @@ export function _emitSyncTryThrow(
         }
     }
     p(`goto ${arm.label};`);
+    return true;
+}
+
+// #436: String-field retain list for a borrow (or an alias of a live slot)
+// landing in a same-class arm slot. The bitwise struct copy shares every
+// String with the owner while the arm end frees the whole class — each
+// shared ref needs an independent retain. Owned composite fields make the
+// borrow uncatchable without a double-free → null (the caller raises E415).
+export function _retainErrFields(ctx: CodeGenContext, errClass: string, varC: string): string[] | null {
+    if (errClass === 'TscError') return [`tsc_string_retain(${varC}.message);`];
+    const cls = ctx.classes.get(errClass);
+    const out: string[] = [`tsc_string_retain(${varC}._base.message);`];
+    for (const f of cls?.fields ?? []) {
+        const fname = typeof f === 'string' ? f : (f.name ?? f);
+        const ftype = (f as { typeAnn?: TypeAnn }).typeAnn ? ctx.resolveType((f as { typeAnn: TypeAnn }).typeAnn) : 'int32_t';
+        if (ftype === 'String') { out.push(`tsc_string_retain(${varC}.${fname});`); continue; }
+        if (ftype === 'bool' || ftype === 'f32' || ftype === 'f64' || ftype === 'd32_t') continue;
+        if (/^(u?int(8|16|32|64)_t|size_t|ptrdiff_t|intptr_t|uintptr_t)$/.test(ftype)) continue;
+        return null; // owned composite — the arm-end free would double-free it
+    }
+    return out;
+}
+
+// #436: sync `throw <expr>` (anything but `new`) inside a try — the same
+// static dispatch as _emitSyncTryThrow, but the payload already exists, so
+// what flies into the arm slot depends on the throw-site expression:
+// - an owned local moves (scope cleanup suppressed, the arm frees it);
+// - a borrow (field/element read) or an alias of a live slot retain-copies
+//   (the arm-end free is unconditional — a slot-leak would double-free);
+// - a fresh expression moves, exactly like the ctor form;
+// - a subclass landing in a base `catch (e: Error)` arm enters as its
+//   `_base` slice: a move hand-releases the dropped String extras, a borrow
+//   retains the message only and leaves the extras with the owner.
+// A bare arm binds nothing: moves/fresh values die at the throw site,
+// borrows/aliases simply stay with their owner. Returns false when no arm
+// matches and the enclosing function declares `throws` — the caller lets
+// the normal propagation path take over.
+export function _emitSyncTryThrowValue(
+    ctx: CodeGenContext, stmt: Throw, val: Expression, lines: string[], depth: number,
+    p: (s: string) => void,
+): boolean {
+    const arms = ctx._syncTryInfo!.arms;
+    // inferType speaks source names — normalize Error → TscError to compare
+    // with the (already normalized) arm ctypes.
+    const actualC = (() => { const r = ctx.inferType(val) || 'TscError'; return r === 'Error' ? 'TscError' : r; })();
+    const armIdx = arms.findIndex((a) => !a.typeAnn || _coversErrClass(ctx, a.ctype, actualC));
+    if (armIdx < 0) {
+        if (ctx._throwsCtx) return false;
+        throw ctx.errorCode('E415', stmt, { detail: `TypeError: thrown class '${actualC === 'TscError' ? 'Error' : actualC}' is not caught by any catch clause — add a matching arm or declare "throws" on the enclosing function` });
+    }
+    const arm = arms[armIdx];
+    const isBorrow = val.kind === 'Member' || val.kind === 'Index';
+    // At the top level, owned vars register their cleanup into the main()
+    // scope (block-cleanup level 0) — invisible to the function-body scan,
+    // so the divert opts in to it there (#436).
+    const atTopLevel = !ctx.inFunction;
+    const wasOwnedLocal = val.kind === 'Ident' && ctx._hasCleanupFor((val as Ident).name, atTopLevel);
+    // The move bookkeeping mirrors the escape path (#354): suppress the
+    // scope cleanup before the value is read, or the free after the move
+    // would release the transferred ownership.
+    if (wasOwnedLocal) {
+        ctx._suppressCleanupFor((val as Ident).name, atTopLevel);
+        ctx._markPoolVarMoved(val);
+    }
+    const errC = ctx.exprToC(val, lines, depth);
+    // A borrow or an alias of a live slot keeps the payload with its owner —
+    // everything else (a moved local, a fresh expression) is the sole owner
+    // of what lands in the slot / dies at the throw site.
+    const aliasLike = isBorrow || (!wasOwnedLocal && val.kind === 'Ident');
+    // Bare arm: no slot to bind — an owned payload dies here, a borrow or
+    // alias stays with its owner untouched.
+    if (!arm.param) {
+        if (!aliasLike) {
+            const tmp = `_thrown_${ctx.tempCount++}`;
+            p(`${actualC} ${tmp} = ${errC};`);
+            if (actualC !== 'TscError') {
+                ctx._ensureClassFree(actualC);
+                const freeFn = ctx.classes.get(actualC)?._classFreeFn;
+                if (freeFn) p(`${freeFn}(&${tmp});`);
+            } else {
+                p(`tsc_string_release(${tmp}.message);`);
+            }
+        }
+        p(`goto ${arm.label};`);
+        return true;
+    }
+    // Upcast: a subclass payload lands in a TscError slot as its `_base` slice.
+    if (arm.ctype === 'TscError' && actualC !== 'TscError') {
+        if (aliasLike) {
+            p(`${arm.varName} = ${errC}._base;`);
+            p(`tsc_string_retain(${arm.varName}.message);`);
+        } else {
+            const upVar = `_up_${ctx.tempCount++}`;
+            const rels = _upcastReleases(ctx, actualC, upVar);
+            if (rels === null) {
+                throw ctx.errorCode('E415', stmt, { detail: `TypeError: '${actualC}' has owned composite fields — upcasting it to 'Error' in catch would leak them; catch '${actualC}' itself or drop the owned fields` });
+            }
+            p(`${actualC} ${upVar} = ${errC};`);
+            for (const r of rels) p(r);
+            p(`${arm.varName} = ${upVar}._base;`);
+        }
+        // Both paths put exactly one message reference in the slot (moved or
+        // retained) — the arm end releases it (literals release as no-ops).
+        arm.msgOwned = true;
+        p(`goto ${arm.label};`);
+        return true;
+    }
+    // Direct arm: the slot takes the whole struct. Subclass slots free via
+    // the class free fn (message + extras); a TscError slot owns the message.
+    p(`${arm.varName} = ${errC};`);
+    if (aliasLike) {
+        const rets = _retainErrFields(ctx, actualC, arm.varName);
+        if (rets === null) {
+            throw ctx.errorCode('E415', stmt, { detail: `TypeError: '${actualC}' has owned composite fields — catching a borrowed one would double-free them; catch it by value first` });
+        }
+        for (const r of rets) p(r);
+    }
+    if (actualC === 'TscError') arm.msgOwned = true;
+    p(`goto ${arm.label};`);
+    return true;
 }
 
 // #399 stage 2 §5: the drop(x) statement — every death point runs the
@@ -1771,13 +1894,20 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
           _emitAsyncThrowStmt(ctx, node, lines, I);
           break;
         }
-        // #357: sync throw inside a try of a non-throws function (or of the
-        // top-level program) — route it into the matching catch arm (static
-        // dispatch over the arm labels) instead of falling through to
-        // tsc_throw/E415.
-        if (!ctx._throwsCtx && ctx._syncTryInfo && val?.kind === 'New' && typeof val.name === 'string') {
-          _emitSyncTryThrow(ctx, val, lines, depth, p);
-          break;
+        // #436: a direct sync throw inside a try diverts into the nearest
+        // catch arm (static dispatch over the arm labels) — throws functions
+        // included: TS semantics put the local handler first, and the
+        // function's throws contract only covers what escapes every try.
+        // New payloads keep the #357 ctor helper; every other expression
+        // (locals, borrows, aliases, plain exprs) goes through the value
+        // divert. A false return means no arm matched in a throws function —
+        // fall through to the propagation paths below.
+        if (ctx._syncTryInfo) {
+          if (val?.kind === 'New' && typeof val.name === 'string') {
+            if (_emitSyncTryThrow(ctx, val, lines, depth, p)) break;
+          } else if (val) {
+            if (_emitSyncTryThrowValue(ctx, node, val, lines, depth, p)) break;
+          }
         }
         // Error: throw in function without throws declaration
         // (never-return functions are exempt тАФ they are expected to throw/abort)
@@ -2120,25 +2250,37 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
 
         // Check if try body contains a call to a throws function
         const _isThrowsCallStmt = (s: Stmt): boolean => {
-          if (s.kind === 'ExprStmt' && s.expr?.kind === 'Call') {
-            const callee = s.expr.callee;
-            const sym = callee.kind === 'Ident' ? ctx.lookup(callee.name) : null;
-            if (sym?._isThrowsFunc) return true;
-          }
-          // `v = throwsCall()` assignment pose — _emitTryCatchResult moves
-          // the value into the existing slot on the happy path
-          if (s.kind === 'ExprStmt' && s.expr?.kind === 'Assign') {
-            const right = (s.expr as Assign).right;
-            if ((s.expr as Assign).op === '=' && right?.kind === 'Call') {
-              const callee = right.callee;
-              const sym = callee?.kind === 'Ident' ? ctx.lookup(callee.name) : null;
+          // #436: `g()?` auto-propagation is the same try pose as a bare
+          // throws call — unwrap the Propagate wrapper (statement level and
+          // assignment RHS) so the Result form handles it: the nearest catch
+          // wins, not the caller.
+          const unwrapProp = (e: Expression | undefined | null): Expression | undefined | null =>
+            e?.kind === 'Propagate' ? (e.expr ?? null) : e;
+          if (s.kind === 'ExprStmt') {
+            const inner = unwrapProp(s.expr);
+            if (inner?.kind === 'Call') {
+              const callee = inner.callee;
+              const sym = callee.kind === 'Ident' ? ctx.lookup(callee.name) : null;
               if (sym?._isThrowsFunc) return true;
             }
+            // `v = throwsCall()` assignment pose — _emitTryCatchResult moves
+            // the value into the existing slot on the happy path
+            if (inner?.kind === 'Assign') {
+              const right = unwrapProp((inner as Assign).right);
+              if ((inner as Assign).op === '=' && right?.kind === 'Call') {
+                const callee = right.callee;
+                const sym = callee?.kind === 'Ident' ? ctx.lookup(callee.name) : null;
+                if (sym?._isThrowsFunc) return true;
+              }
+            }
           }
-          if (s.kind === 'VarDecl' && s.init?.kind === 'Call') {
-            const callee = s.init.callee;
-            const sym = callee.kind === 'Ident' ? ctx.lookup(callee.name) : null;
-            if (sym?._isThrowsFunc) return true;
+          if (s.kind === 'VarDecl') {
+            const init = unwrapProp(s.init);
+            if (init?.kind === 'Call') {
+              const callee = init.callee;
+              const sym = callee.kind === 'Ident' ? ctx.lookup(callee.name) : null;
+              if (sym?._isThrowsFunc) return true;
+            }
           }
           return false;
         };

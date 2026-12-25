@@ -1,0 +1,14 @@
+// [R] #436: `throw x` (owned local) from the top of a try body lands in the
+// nearest catch arm — TS semantics; no `throws` contract is needed (was:
+// false E415 "throws but does not declare throws").
+class AppError { message: string; constructor(m: string) { this.message = m; } }
+function main(): void {
+    let err: AppError = new AppError("boom");
+    try {
+        throw err;
+        console.log("unreachable");
+    } catch (e: AppError) {
+        console.log("caught " + e.message);
+    }
+    console.log("after");
+}

@@ -181,17 +181,24 @@ export function _emitTryCatchResult(ctx: CodeGenContext, node: TryCatch, tryStmt
     }
 
     // Determine the pose of the throws call: void ExprStmt, `v = call()`
-    // assignment (ExprStmt wrapping an Assign), or `let x = call()` VarDecl
-    const assignExpr = callStmt.kind === 'ExprStmt' && (callStmt as { expr?: { kind?: string } }).expr?.kind === 'Assign'
-      ? (callStmt as unknown as { expr: Assign }).expr
-      : null;
+    // assignment (ExprStmt wrapping an Assign), or `let x = call()` VarDecl.
+    // #436: `g()?` auto-propagation is the same pose as a bare call inside
+    // a try — unwrap the Propagate wrapper at statement and RHS level so the
+    // Result form handles it (the '?' is redundant where the catch wins).
+    const unwrapProp = <T extends Expression | undefined | null>(e: T): T => (
+      (e && typeof e === 'object' && (e as Expression).kind === 'Propagate')
+        ? ((e as unknown as { expr: T }).expr ?? null) as T
+        : e
+    );
+    const stmtExpr = callStmt.kind === 'ExprStmt' ? unwrapProp((callStmt as { expr?: Expression }).expr) : null;
+    const assignExpr = stmtExpr?.kind === 'Assign' ? stmtExpr : null;
     if (assignExpr && assignExpr.left.kind !== 'Ident') {
       throw ctx.errorCode('E415', assignExpr, { detail: `TypeError: assigning the result of a throws call to a property or element is not supported yet: use a temporary variable, '?', or '!'` });
     }
     const isVoidCall = callStmt.kind === 'ExprStmt' && !assignExpr;
-    const callExpr = assignExpr ? assignExpr.right
-      : isVoidCall ? (callStmt as { expr: Expression }).expr
-      : (callStmt as VarDecl).init;
+    const callExpr = assignExpr ? unwrapProp(assignExpr.right)
+      : isVoidCall ? stmtExpr
+      : unwrapProp((callStmt as VarDecl).init);
     const varName = assignExpr ? (assignExpr.left as { name: string }).name
       : isVoidCall ? null
       : (callStmt as VarDecl).name;

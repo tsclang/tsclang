@@ -1,0 +1,17 @@
+// [R] #436: `g()?` auto-propagation inside a try diverts into the local
+// catch exactly like a bare throws call — the nearest handler wins (was:
+// the propagate guard wrote _result and escaped to the caller).
+class AppError { message: string; constructor(m: string) { this.message = m; } }
+function g(): void throws AppError { throw new AppError("inner"); }
+function f(): void throws AppError {
+    try {
+        g()?;
+        console.log("no");
+    } catch (e: AppError) {
+        console.log("caught " + e.message);
+    }
+    console.log("after");
+}
+function main(): void {
+    try { f(); } catch (e: AppError) { console.log("outer " + e.message); }
+}

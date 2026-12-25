@@ -1,0 +1,13 @@
+// [R] #436: `throw err` into a bare arm (no param) — the payload dies at
+// the throw site (moved into a temp and freed), the arm body still runs
+// (strings back to 0).
+class AppError { message: string; constructor(m: string) { this.message = m; } }
+let err: AppError = new AppError("bo" + "om");
+try {
+    throw err;
+    console.log("unreachable");
+} catch {
+    console.log("caught");
+}
+console.log("after");
+native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_strings());";

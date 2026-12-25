@@ -1,0 +1,13 @@
+// [R] #436: `throw h.err` (field borrow) into a base-arm `catch (err:
+// Error)` — retain-copy of the message into the TscError slot; the extras
+// stay with the owner, whole and readable afterwards (strings back to 0).
+class MyErr extends Error { message: string; url: string; constructor(m: string, u: string) { this.message = m; this.url = u; } }
+class Holder { err: MyErr; constructor(e: MyErr) { this.err = e; } }
+function f(h: Holder): void throws Error {
+    try { throw h.err; } catch (err: Error) { console.log("caught " + err.message); }
+    console.log("after");
+    console.log("owner " + h.err.url);
+}
+let h: Holder = new Holder(new MyErr("boom", "bo" + "om"));
+try { f(h); } catch (e: Error) { console.log("outer " + e.message); }
+native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_strings());";

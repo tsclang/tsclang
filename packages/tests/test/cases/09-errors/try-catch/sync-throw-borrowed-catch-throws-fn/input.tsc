@@ -1,0 +1,13 @@
+// [R] #436: `throw o.err` (field borrow) into the local catch — retain-copy:
+// the arm slot owns an independent message reference, the owner keeps its
+// own payload whole and readable afterwards (strings back to 0).
+class AppError { message: string; constructor(m: string) { this.message = m; } }
+class Holder { err: AppError; constructor(e: AppError) { this.err = e; } }
+function f(h: Holder): void throws AppError {
+    try { throw h.err; } catch (e: AppError) { console.log("caught " + e.message); }
+    console.log("after");
+    console.log("owner " + h.err.message);
+}
+let h: Holder = new Holder(new AppError("bo" + "om"));
+try { f(h); } catch (e: AppError) { console.log("outer " + e.message); }
+native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_strings());";

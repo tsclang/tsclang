@@ -822,7 +822,7 @@ Docs-only, код/корпус не менялись. Готчи ревизии:
 
 **Goto-модель** (control-flow.ts, TryCatch final else-ветка):
 - `ctx._syncTryInfo` (codegen.ts) — активно на время эмиссии try-тела (сохранение/восстановление в emitFuncBody — вложенная фн покидает try). Arms: `{label, varName, ctype, typeAnn, param}`; слот `_caught_<try>_<arm>` объявлен ПЕРЕД телом.
-- Throw-site (`!ctx._throwsCtx && ctx._syncTryInfo && val.kind === 'New'`): статическая диспетчеризация по имени класса (нормализация `Error`↔`TscError`), запись в слот arm + `goto _catch_<try>_<arm>`. Нет подходящего arm → E415 (тест err-sync-throw-no-matching-arm). Arm без параметра — temp `_thrown_N` + immediate free. Arm-слот free в конце arm (TscError steal-form без free).
+- Throw-site (`ctx._syncTryInfo` жив; условие `!ctx._throwsCtx` снято и не-New payload'ы добавлены #436 — см. §88): статическая диспетчеризация по имени класса (нормализация `Error`↔`TscError`), запись в слот arm + `goto _catch_<try>_<arm>`. Нет подходящего arm → E415 в non-throws фн (тест err-sync-throw-no-matching-arm); в throws-фн — провал в propagation (#436). Arm без параметра — temp `_thrown_N` + immediate free. Arm-слот free в конце arm (TscError steal-form без free).
 - Мёртвый код после top-level Throw тела — пропускается (`unreachable`-флаг); `goto _catch_end_N` только на fallthrough. finally — после end-метки, обе траектории.
 - Union catch-тип в non-throws try → E415 (нужен тег, которого нет).
 
@@ -2822,3 +2822,62 @@ heap-destructor-cascade (heap-nullable). Спека: 04-invariants.md §8 (но�
 определено (140 живых + 13 NA), домен владения 112 → 252 клетки, 0 debt;
 10 багов: #448/#449/#450 (E1), #451–#454 (E2), #455 (E3a), #456 (E3b),
 #457 (E4); E5 — чисто.
+
+## 88. #436 — sync throw дивертится в ближайший catch и в throws-фн, любой payload (2026-12-25)
+
+**Рана** (найден зондом stage E1, §82): divert-условие требовало
+`!ctx._throwsCtx && val.kind === 'New'` — прямой `throw` внутри try
+throws-функции уходил в caller (её локальный catch = мёртвый код), а
+`throw err` / `throw h.err` (не-New payload) в non-throws фн давали E415
+вместо локального catch.
+
+**Фикс** (control-flow.ts): divert срабатывает при живом `ctx._syncTryInfo`
+независимо от throws-декларации (контракт `throws` покрывает только то, что
+миновало все try — TS-семантика «local handler first»). Новое семейство
+`_emitSyncTryThrowValue(stmt, val)` для не-New payload'ов + `_retainErrFields`
+(retain-строки для goto-слота: `tsc_string_retain(slot.message)` +
+String-extras; owned composite → null → E415). Ownership-таблица по источнику:
+
+- **owned ident** — move: `_suppressCleanupFor` + `_markPoolVarMoved`,
+  слот arm'а освобождает в конце тела;
+- **borrow** (Member/Index) / **alias** (Ident без cleanup, re-throw
+  catch-параметра) — retain-copy в слот: arm-end free безусловен в goto-форме
+  (slot-leak дал бы double-free), владелец читает payload после try;
+- **fresh expr** — move как ctor-форма;
+- **upcast** (подкласс → `catch (e: Error)`): move → `X _up_N` + `_upcastReleases`
+  + `slot = _up_N._base` + msgOwned; borrow/alias → `slot = errC._base` +
+  retain message (extras остаются с владельцем);
+- **bare arm**: move/fresh умирает в точке броска (temp + free), borrow/alias
+  просто goto.
+
+No-arm: throws-фн → `return false` (провал в propagation-путь — там свой
+контракт), non-throws → E415 как раньше.
+
+**includeMainScope** (codegen.ts): `_hasCleanupFor`/`_suppressCleanupFor`
+сканировали только `b >= 1` — top-level owned-локалям main-скоуп (level 0)
+был невидим (alias-классификация давала утечку after=1). Opt-in параметр
+`includeMainScope`, включается только из divert на top-level (`!ctx.inFunction`)
+— внутри функции name-based матчинг мог бы перепутать локал с одноимённым
+top-level var'ом.
+
+**`g()?` в try = поза голого вызова**: Propagate-unwrap в двух местах —
+`_isThrowsCallStmt` (routing: ExprStmt/Assign.right/VarDecl.init → Result-форма
+вместо escape) и pose-detection в `_emitTryCatchResult` (match.ts).
+Autoprop-ошибка уходит в локальный catch, не в caller.
+
+**Готча тестов**: top-level стейтменты (включая native) эмитятся в C main()
+ДО вызова `_tsc_main()` — кейсы со счётчиком RC пишутся БЕЗ `function main()`,
+всё top-level, native последним (конвенция 09-errors/cleanup). С `function
+main()` счётчик печатался первым.
+
+**Границы**: expression-position `g()?` (напр. `foo(g()?)`) в try остаётся
+escape — known limitation (в issue #436); guard E415 «throw в try с
+throws-call» — территория #450 (mixed-try).
+
+**Тесты**: +9 кейсов 09-errors/try-catch/sync-throw-*: ident-catch,
+ident-catch-throws-fn, new-catch-throws-fn, borrowed-catch-throws-fn,
+autoprop-try-catch, catch-heap-local, upcast-base-arm,
+borrowed-upcast-base-arm, bare-arm-catch — все [R] с after=0 (RC-баланс).
+09-errors 183; регрессии: 04-ownership 277, 10-async 241+1 skip,
+05-control-flow 61, 14-stdlib 73, 13-build+07-classes 330. Спека: 09-errors.md
+блок «#357, #436» переписан.
