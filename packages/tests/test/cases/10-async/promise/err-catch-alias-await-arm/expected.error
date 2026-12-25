@@ -1,0 +1,2 @@
+"await" inside this construct is not supported yet: hoist it above the construct (async state-machine slicing is not implemented)
+error[E415]

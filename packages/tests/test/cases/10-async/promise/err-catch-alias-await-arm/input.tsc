@@ -1,0 +1,18 @@
+// [E] #446: a catch-param alias whose lifetime crosses an await inside the
+// arm. The scan mistypes the Ident-init arm local (int32_t via inferType);
+// needsPromotion longs it, but promoting a class-typed borrow across the
+// resumption boundary needs real owner semantics (retain on SM-field entry,
+// release on overwrite) that do not exist yet — the await-in-catch-arm
+// slicing gate rejects the pose loudly instead of emitting invalid C.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+async function fail(p: string): void throws AppError { throw new AppError("f: " + p); }
+async function other(): void { }
+async function main(): Promise<void> {
+    try {
+        await fail("x");
+    } catch (e: AppError) {
+        const t = e;
+        await other();
+        throw t;
+    }
+}

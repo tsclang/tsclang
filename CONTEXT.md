@@ -3337,3 +3337,23 @@ await-string-loop-overwrite (дыра 2 — уже работала по #432, l
 сессии). Спека: 09-cleanup.md bullet #445, 10-async-ownership.md §7.2
 (писатели), §7.3 (fixedArrayFields), §7.7 (сиблинги divert). Счётчики:
 10-async 247 (+4), все фазы зелёные, guard 28/28.
+
+## 102. #446 — await-crossing catch-param alias: поза уже гейтится E415, запинена E-кейсом (2026-12-25)
+
+Investigation-исход: тихого invalid C из issue больше нет — fallback-guard
+`_emitAsyncStmt` (семейство #449/#450) отвергает ЛЮБОЙ await внутри catch-арма
+с E415 «slicing is not implemented» (проверено пробами: точная поза issue и
+голый `await other();` в арме). Существующие slicing E-кейсы покрывали
+if/if-in-try/loop-in-try, но НЕ catch-arm — добавлен
+`10-async/promise/err-catch-alias-await-arm` (точная поза issue, expected.error
+с текстом гейта + кодом, как у slicing-соседей).
+
+Дизайн на будущее (когда slicing арма появится): алиас catch-параметра,
+пересекающий await, — переход borrow → owned через границу resumption:
+промоушен class-типа в поле SM требует retain при входе в поле +
+release-on-overwrite у каждого writer'а (образец #433/#445). Плюс типизация:
+scan.ts:188 тайпит Ident-init только из preScanTypes — catch-парам туда не
+попадает, inferType даст int32_t (валидация probe: гейт срабатывает раньше).
+
+Спека: 10-async.md, bullet после if/loop-гейтов (await в catch-арме + подтекст
+#446). Счётчики: 10-async 248 (+1).
