@@ -798,6 +798,9 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
         // while the owner (this/param/caller local) still frees the payload.
         // Ref/Mut returns above already left the borrow positions open.
         if (!isRefReturn && !isMutReturn) {
+          // #451: a borrow ident returned by value emits the pointer itself —
+          // invalid C. Same E016 contract as the call-argument position.
+          ctx._checkBorrowIntoOwnedSlot(node.value, ctx.currentFuncReturnType);
           ctx._checkMoveOutOfOwner(node.value);
         }
         // ARC env: returning a closure var marks the fn for call sites —

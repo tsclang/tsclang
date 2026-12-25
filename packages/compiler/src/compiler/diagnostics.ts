@@ -316,16 +316,22 @@ Fix: use the borrow type expected by the function signature, or restructure.
   E016: {
     code: 'E016',
     severity: 'error',
-    title: 'cannot pass borrow as owned parameter',
-    message: `cannot pass {borrow_type} '{name}' as owned parameter`,
-    help: ['pass an owned value instead of a borrow', 'clone the value: const owned = borrowed.clone()'],
+    title: 'cannot move a borrow into an owned slot',
+    message: `cannot move {borrow_type} '{name}' into an owned slot`,
+    help: ['pass an owned value instead of a borrow', 'clone the value: const owned = borrowed.clone()', 'return the borrow as-is if the caller expects a reference'],
     body: `
 Borrow types (Ref<T>, Mut<T>, Arc<T>) are non-owning references and cannot
-be passed where an owned value is expected — that would consume the borrow.
+be moved into an owned slot — as a call argument, a return value, a class
+field store, or an array element store. That would emit the pointer itself
+where C wants a value, and would consume the borrow.
 
   function take(p: Point) { ... }
   const r = Ref<T>(p);
-  take(r);   // error[E016]: cannot pass Ref<T> as owned
+  take(r);   // error[E016]: cannot move Ref<T> into an owned slot
+
+  function dup(r: Ref<Point>): Point { return r; }   // same error
+  h.point = r;                                       // same error
+  xs.push(r);                                        // same error
 
 Fix: pass the owned value directly, or clone the borrow.
 `,

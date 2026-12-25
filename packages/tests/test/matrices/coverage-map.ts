@@ -402,6 +402,26 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   },
   '04-ownership/ownership/err-move-const-elem-e003': { cells: ['move:src=const;pos=elem'] },
   '04-ownership/ownership/err-move-from-ref': { cells: ['move:src=ref;pos=assign'] },
+  '04-ownership/ownership/err-ref-return-e016': {
+    cells: ['move:src=ref;pos=return'],
+    note: '#451: borrow returned by value — E016 instead of invalid C (pointer as value)',
+  },
+  '04-ownership/ownership/err-mut-return-e016': {
+    cells: ['move:src=ref;pos=return'],
+    note: '#451: same E016 contract for a Mut<T> source (ref axis covers the borrow family)',
+  },
+  '04-ownership/ownership/err-arc-return-e016': {
+    cells: ['move:src=ref;pos=return'],
+    note: '#451: same E016 contract for an Arc<T> source',
+  },
+  '04-ownership/ownership/err-ref-field-store-e016': {
+    cells: ['move:src=ref;pos=field'],
+    note: '#451: borrow stored into an owned-by-value field — E016',
+  },
+  '04-ownership/ownership/err-ref-elem-push-e016': {
+    cells: ['move:src=ref;pos=elem'],
+    note: '#451: borrow pushed into an owned-by-value element slot — E016',
+  },
   '04-ownership/ownership/err-ref-to-owned-call': {
     cells: ['move:src=ref;pos=arg', 'borrow-arg:src=ref;param=owned'],
     note: 'Ref<T> into an owned param: E016, the borrow cannot transfer',

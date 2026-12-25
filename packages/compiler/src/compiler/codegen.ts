@@ -2008,6 +2008,24 @@ class Context {
     }
   }
 
+  // #451: a borrow (Ref<T>/Mut<T>/Arc<T> param or Arc local) flowing into an
+  // owned-by-value slot — return value, class field store, array element
+  // store — would emit the pointer itself where C wants a value (invalid C:
+  // "incompatible types"/"invalid initializer"). Mirror the E016
+  // call-argument contract; pointer-typed slots legitimately keep the handle.
+  _checkBorrowIntoOwnedSlot(node: unknown, slotCType?: string | null): void {
+    if (slotCType && slotCType.endsWith(' *')) return;
+    const n = node as { kind?: string; name?: string } | null | undefined;
+    if (!n || n.kind !== 'Ident' || !n.name) return;
+    const sym = this.lookup(n.name);
+    let bt: string | null = null;
+    if (sym?.isRefParam) bt = 'Ref<T>';
+    else if (sym?.isMutParam) bt = 'Mut<T>';
+    else if (sym?.isArc) bt = 'Arc<T>';
+    if (!bt) return;
+    throw this.errorCode('E016', n, { borrow_type: bt, name: n.name });
+  }
+
   _hasPendingCleanups() {
     if (this._usesGotoCleanup) {
       if (this._loopBodyCleanups?.length) return true;

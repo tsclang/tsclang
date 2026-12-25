@@ -48,6 +48,16 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
         // declare used to emit `obj->prop` silently — uncompilable C
         const _asT = objSym.ctype.endsWith(' *') ? objSym.ctype.slice(0, -2) : objSym.ctype;
         if (ctx.classes.has(_asT)) _checkClassMember(ctx, _asT, (node.left as { prop: string }).prop, node);
+        // #451: storing a borrow into an owned-by-value field emits the
+        // pointer itself — invalid C. Same E016 contract as the call-argument
+        // position; pointer-typed fields keep the handle (helper checks).
+        if (node.op === '=') {
+          const _fDef451 = classDef?.fields?.find((f) => f.name === (node.left as { prop: string }).prop);
+          // _fieldTypeCType, not resolveType: the latter's opt_X side effect
+          // would emit an opt struct for a nullable field (invalid-C hazard
+          // this check must not introduce).
+          if (_fDef451) ctx._checkBorrowIntoOwnedSlot(node.right, ctx._fieldTypeCType(_fDef451));
+        }
       }
       // Borrow check: cannot mutate field while an immutable borrow is active
       if ((objSym?._refBorrowCount || 0) > 0) {

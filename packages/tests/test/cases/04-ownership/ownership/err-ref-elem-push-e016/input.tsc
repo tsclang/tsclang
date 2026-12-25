@@ -1,0 +1,2 @@
+class Inner { tag: string; constructor(t: string) { this.tag = t; } }
+function stash(r: Ref<Inner>): void { const xs: Inner[] = []; xs.push(r); }

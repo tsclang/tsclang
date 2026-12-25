@@ -1,0 +1,2 @@
+cannot move Arc<T> 'r' into an owned slot
+error[E016]

@@ -3048,3 +3048,35 @@ divert-блоке (#436/#437) + перекрёстная ссылка в #448-б
 04-invariants.md стр. 90 (throw-site: call-вариант дивертит, красная поза
 только async await #449). Матрицы: coverage-map +7 записей, ownership.ts —
 комментарий приземлён.
+
+## 93. #451 — borrow в owned-слот (return/field/elem): E016 вместо invalid C (2026-12-25)
+
+**Рана** (issue #451): `Ref<T>`-параметр в transfer-позициях вне
+assign/arg не проверялся и эмитил указатель там, где нужно значение:
+`return r` → `error: incompatible types`; `h.inner = r` →
+`Inner _tsc_tmp = r`; `xs.push(r)` → `Inner _v_ = r`. Диагностика сузила:
+Mut/Arc-параметры в тех же позах — та же рана (зонды mut-return/arc-return).
+
+**Фикс**: хелпер `_checkBorrowIntoOwnedSlot(node, slotCType)` (codegen.ts)
+— Ident с `isRefParam`/`isMutParam`/`isArc` в НЕ-указательный слот → E016;
+указательный слот (`X *`) хэндл легально хранит (Arc-элементы, nullable).
+Три точки вызова: Return (control-flow.ts, `!isRefReturn && !isMutReturn`,
+перед `_checkMoveOutOfOwner`), field-store (assign.ts, в блоке
+Member+Ident-object pre-checks), push (method-dispatch.ts, голова цикла
+`_pushItems`). E016-текст расширен до позиционно-нейтрального:
+«cannot move {borrow_type} '{name}' into an owned slot» (старый
+«cannot pass … as owned parameter» врал вне arg-позы); обновлены 3
+пиннинга в expected.error.
+
+**Готча**: в field-store проверке — `ctx._fieldTypeCType(f)`, НЕ
+`ctx.resolveType(f.typeAnn)`: resolveType для nullable-поля даёт side-effect
+`_ensureOptStruct` (opt_X в выводе → 4 красных nullable-field-* кейса
+07-classes, c-compare сдвиг строки). `_fieldTypeCType` кэширует (`_fctype`)
+и nullable-user-class пиком без resolve.
+
+**Кейсы**: err-{ref,mut,arc}-return-e016, err-ref-field-store-e016,
+err-ref-elem-push-e016 (04-ownership/ownership, [E]). 04-ownership 288 (+5),
+07-classes 105, 08-collections 341, 06-functions 140, 05-control-flow 61,
+matrix-audit: 264 cells, 0 debt (3 #451-долга закрыты). Спека:
+04-invariants.md строка 121 — `move:src=ref` покрыто 6/6. Матрицы:
+MOVE_NA −3 записи, coverage-map +5.

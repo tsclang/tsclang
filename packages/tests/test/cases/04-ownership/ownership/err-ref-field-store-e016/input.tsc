@@ -1,0 +1,3 @@
+class Inner { tag: string; constructor(t: string) { this.tag = t; } }
+class Holder { inner: Inner; constructor() { this.inner = new Inner("d"); } }
+function setf(r: Ref<Inner>): void { const h = new Holder(); h.inner = r; }

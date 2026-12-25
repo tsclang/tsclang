@@ -1,2 +1,2 @@
-cannot pass Mut<T> 'x' as owned parameter
+cannot move Mut<T> 'x' into an owned slot
 error[E016]

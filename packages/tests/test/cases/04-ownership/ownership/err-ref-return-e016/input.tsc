@@ -1,0 +1,2 @@
+class Inner { tag: string; constructor(t: string) { this.tag = t; } }
+function dup(r: Ref<Inner>): Inner { return r; }

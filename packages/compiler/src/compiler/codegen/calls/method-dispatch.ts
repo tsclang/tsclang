@@ -308,6 +308,11 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           for (let _k = 0; _k < _pushItems.length; _k++) {
             const _pa = argsForC[_pushItems[_k]];
             let elemC = _pushElems[_k];
+            // #451: a borrow pushed into an owned-by-value element slot
+            // emits the pointer itself — invalid C. Same E016 contract as
+            // the call-argument position; Arc/pointer element slots keep
+            // the handle (the helper checks the slot C-type).
+            ctx._checkBorrowIntoOwnedSlot(_pa.expr, etC);
             if (et === 'tsc_unknown') {
               const _argType = ctx.inferType(_pa.expr);
               if (_argType !== 'tsc_unknown') {

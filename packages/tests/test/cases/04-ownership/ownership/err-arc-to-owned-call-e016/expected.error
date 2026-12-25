@@ -1,2 +1,2 @@
-cannot pass Arc<T> 'x' as owned parameter
+cannot move Arc<T> 'x' into an owned slot
 error[E016]

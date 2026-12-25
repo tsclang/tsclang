@@ -185,9 +185,6 @@ export type MoveCell =
 // Cells blocked by open bugs: they ship with their covering case once the
 // fix lands (stage C rule, 04-invariants.md).
 export const MOVE_NA: Partial<Record<MoveCell, string>> = {
-  'move:src=ref;pos=return': 'Ref return silently emits invalid C (pointer as value) — #451',
-  'move:src=ref;pos=field': 'Ref field-store silently emits invalid C — #451',
-  'move:src=ref;pos=elem': 'Ref element-store silently emits invalid C — #451',
   'move:src=field-param;pos=field':
     'param/this-owned field store gives a spurious E003 (let/const owners emit a sound retain-copy) — #453',
 };
