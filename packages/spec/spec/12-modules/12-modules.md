@@ -35,6 +35,11 @@ export { User, helper } from "./user";
 // реэкспорт с переименованием
 export { add as myAdd } from "./math";
 export { UserService as Svc };
+
+// экспорт уже объявленного имени — specifier после объявления легален (П2, #425):
+// новое имя не вводится, ссылается на существующий binding
+function foo(): void { ... }
+export { foo };                        // имя обязано быть объявлено — иначе E122
 ```
 
 Запрещено:

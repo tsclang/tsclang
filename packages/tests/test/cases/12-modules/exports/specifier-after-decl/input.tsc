@@ -1,0 +1,4 @@
+// [R] `export { x }` after the declaration is legal TS (P2) — the specifier
+// re-exports the existing binding, it declares no new name (#425: was E123)
+import { foo } from "./lib";
+foo();

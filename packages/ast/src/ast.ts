@@ -167,7 +167,9 @@ export interface Export extends BaseNode {
 export interface ExportFrom extends BaseNode {
   kind: 'ExportFrom';
   names: ImportName[];
-  source: string;
+  /** Module path for `export { x } from "..."`; null for a bare `export { x }`
+   *  that re-exports an existing local binding (the parser emits null there). */
+  source: string | null;
 }
 
 export interface VarDecl extends BaseNode {

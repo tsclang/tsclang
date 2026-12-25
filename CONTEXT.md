@@ -3440,3 +3440,33 @@ size_t/ptrdiff_t там просто не было.
 `len=8`, не `10`. Спека без правок (как #285 — правило ширины usize уже
 документировано для console; интерполяция в 02-formatting — только
 синтаксис). Счётчики: 14-stdlib 404 (+1), все фазы зелёные.
+
+## 106. #425 — bare `export { x }`: specifier не декларирует имя (2026-12-26)
+
+**Рана.** Парсер `export { x }` (без `from`) эмитит `ExportFrom{source:
+null}` (parser.ts:602-624). Semantics в `preDeclareStmts` и `stmt()`
+обрабатывал ExportFrom как import — декларировал `x` заново поверх
+hoisted FuncDecl → ложный E123. Спека при этом уже документировала позу
+(`export { UserService as Svc };`, 12-modules.md:37) — реализация ей
+противоречила.
+
+**Фикс** (semantics.ts, обе ветки):
+- `preDeclareStmts`: ExportFrom декларирует имена только при `source !=
+  null` (ре-экспорт из модуля вводит import-binding; bare specifier —
+  нет).
+- `stmt()`: bare specifier резолвит **оригинальное** имя (`n.name`, НЕ
+  alias — готч ниже) через `isDeclaredAnywhere`/typeNames/builtins;
+  неизвестное → E122 (П6: не молчать).
+- AST: `ExportFrom.source: string | null` (парсер клал null в тип
+  `string`).
+- Codegen уже был корректен (`lookup(origName) → _exports.set`).
+
+**Готч alias:** первая версия проверяла `importLocalName(n)` — для
+`export { add as myAdd }` проверялся `myAdd` (alias, экспортное имя) →
+E122 в существующем кейсе `12-modules/import/export-rename`. Резолвить
+надо `n.name`.
+
+**Тесты:** `12-modules/exports/specifier-after-decl` [R] (multi-file,
+import от lib с `function foo` + `export { foo }`),
+`12-modules/exports/err-specifier-unknown` [E122]. Спека: 12-modules.md
+пример дополнен. Счётчики: 12-modules 35 (+2), все фазы зелёные.

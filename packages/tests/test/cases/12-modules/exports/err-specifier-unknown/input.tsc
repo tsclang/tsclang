@@ -1,0 +1,3 @@
+// [E] bare `export { x }` resolves the name — an unknown one is E122, not a
+// silently skipped export (#425)
+export { bar };

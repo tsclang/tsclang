@@ -307,7 +307,15 @@ class SemanticChecker {
         case 'ClassDecl': case 'Enum': case 'DeclareConst': case 'DeclareFunction':
           this.declare(s.name, s.kind, s, true, false, true);
           continue;
-        case 'Import': case 'ExportFrom':
+        case 'Import':
+          for (const n of s.names ?? []) this.declare(importLocalName(n), 'import', s, true, false, true);
+          continue;
+        case 'ExportFrom':
+          // #425: a bare `export { x }` (source === null) re-exports an
+          // existing binding — it introduces no new name, so it must not be
+          // pre-declared (a hoisted FuncDecl collided as E123). Only a real
+          // `export { x } from "..."` binds fresh import names.
+          if (!s.source) continue;
           for (const n of s.names ?? []) this.declare(importLocalName(n), 'import', s, true, false, true);
           continue;
         case 'VarDecl':
@@ -428,6 +436,19 @@ class SemanticChecker {
       case 'Export':
         return this.stmt(s.decl);
       case 'ExportFrom':
+        if (!s.source) {
+          // #425: a bare `export { x }` re-exports an existing local binding —
+          // resolve the name instead of declaring it (P6: a typo'd name must
+          // not slip through silently)
+          for (const n of s.names ?? []) {
+            // resolve the ORIGINAL name — the alias only renames the export
+            const nm = typeof n === 'object' ? n.name : n;
+            if (!this.isDeclaredAnywhere(nm) && !this.typeNames.has(nm) && !LANGUAGE_BUILTINS.has(nm)) {
+              this.error('E122', s, { name: nm });
+            }
+          }
+          return;
+        }
         for (const n of s.names ?? []) this.declare(importLocalName(n), 'import', s, true);
         return;
       case 'VarDecls':
