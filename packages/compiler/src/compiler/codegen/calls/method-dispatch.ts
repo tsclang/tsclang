@@ -197,6 +197,14 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
     // args; those receivers are arrays/promises, so _mpt is null there).
     const _mpt = _methodParamTypes(ctx, baseObject, sym, prop);
     const _mptForC = _mpt && argsForC !== args ? _mpt.slice(args.length - argsForC.length) : _mpt;
+    // #455: Arc<T> method params take the same argument gate as plain calls
+    // (call-dispatch.ts) — a Ref/Mut borrow or a plain owned value emits a
+    // value into the `T *` handle parameter (invalid C). Aligned with
+    // argsForC the same way _mptForC is (callback paths slice off consumed
+    // leading args, but their receivers never resolve method params).
+    const _mapt = _methodAstParams(ctx, baseObject, sym, prop);
+    const _maptForC = _mapt && argsForC !== args ? _mapt.slice(args.length - argsForC.length) : _mapt;
+    if (_maptForC) for (let _i = 0; _i < _maptForC.length && _i < argsForC.length; _i++) _checkArcParamArg(ctx, _maptForC[_i], argsForC[_i]);
     // #405: an Arc<T>[] push takes a `T *` handle — a New argument must run
     // through the arc-alloc block (newToC reads _expectedType), and argsToC
     // is the single-evaluation site for arguments (its temps land in lines
@@ -1485,21 +1493,43 @@ export function _resolveMarkableParams(ctx: CodeGenContext, params: { name: stri
     return (params ?? []).map((p) => (p.name === 'this' || !p.typeAnn) ? null : ctx.resolveType(p.typeAnn));
 }
 
+// #455: an Arc<T> parameter takes an Arc handle only — a Ref/Mut borrow or a
+// plain owned value passed where the handle is expected emits a value into a
+// pointer parameter (invalid C: `toShared_arc_Box(u)`), so reject at the call
+// site with E015. Shared by the plain-function (call-dispatch.ts) and method
+// (methodCall) call paths; pointer-ish ctypes (@heap/pool handles) keep their
+// pre-existing permissive path.
+export function _checkArcParamArg(ctx: CodeGenContext, param: { name?: string; typeAnn?: TypeAnn | null } | null | undefined, a: Argument) {
+    if (!param || param.name === 'this' || param.typeAnn?.kind !== 'TypeRef' || param.typeAnn.name !== 'Arc') return;
+    if (a.spread || a.expr?.kind !== 'Ident') return;
+    const s = ctx.lookup(a.expr.name);
+    if (!s) return;
+    if (s.isRefParam) {
+      throw ctx.errorCode('E015', a.expr, { name: a.expr.name, detail: `cannot pass Ref<T> '${a.expr.name}' as Arc<T> — incompatible borrow types` });
+    }
+    if (s.isMutParam) {
+      throw ctx.errorCode('E015', a.expr, { name: a.expr.name, detail: `cannot pass Mut<T> '${a.expr.name}' as Arc<T> — mutable borrow cannot become shared reference` });
+    }
+    if (!s.isArc && !s.ctype?.endsWith(' *')) {
+      throw ctx.errorCode('E015', a.expr, { name: a.expr.name, detail: `cannot pass '${a.expr.name}' as Arc<T> — '${a.expr.name}' is a plain owned value, not an Arc<T>` });
+    }
+}
+
 // #389: resolve the dispatched method's param C types for the arg emitter —
 // literals passed to `o.fill([1,2,3])` need `fill(a: i32[])`'s Array_i32 as
 // _expectedType, or they fall back to the default number type (invalid C).
 // Lookup order mirrors the dispatch branches of methodCall: static/pool
 // classes named by the ident itself, interface receivers, then instance
 // methods on @heap/@pool `X *` and plain class symbols.
-function _methodParamTypes(ctx: CodeGenContext, baseObject: Expression, sym: SymbolInfo | null, prop: string): (string | null)[] | null {
+function _methodAstParams(ctx: CodeGenContext, baseObject: Expression, sym: SymbolInfo | null, prop: string): { name: string; typeAnn?: TypeAnn | null }[] | null {
     if (baseObject.kind === 'Ident' && ctx.classes.has(baseObject.name)) {
         const mi = ctx.classes.get(baseObject.name)?._methodNames?.get(prop);
-        if (mi) return _resolveMarkableParams(ctx, mi.params);
+        if (mi) return mi.params ?? null;
     }
     if (sym?.ctype && ctx.interfaces.has(sym.ctype)) {
         const sig = (ctx.interfaces.get(sym.ctype) ?? [])
-            .find((m: { kind: string; name?: string }) => m.kind === 'MethodSig' && m.name === prop) as { params?: { name: string; typeAnn?: TypeAnn | null }[] } | undefined;
-        if (sig) return _resolveMarkableParams(ctx, sig.params);
+          .find((m: { kind: string; name?: string }) => m.kind === 'MethodSig' && m.name === prop) as { params?: { name: string; typeAnn?: TypeAnn | null }[] } | undefined;
+        if (sig) return sig.params ?? null;
     }
     let poolName: string | null = null;
     if (sym?._isHeap && sym.ctype) poolName = sym.ctype.replace(/ \*$/, '');
@@ -1507,9 +1537,14 @@ function _methodParamTypes(ctx: CodeGenContext, baseObject: Expression, sym: Sym
     else if (sym?.ctype && ctx.classes.has(sym.ctype)) poolName = sym.ctype;
     if (poolName) {
         const mi = ctx.classes.get(poolName)?._methodNames?.get(prop);
-        if (mi) return _resolveMarkableParams(ctx, mi.params);
+        if (mi) return mi.params ?? null;
     }
     return null;
+}
+
+function _methodParamTypes(ctx: CodeGenContext, baseObject: Expression, sym: SymbolInfo | null, prop: string): (string | null)[] | null {
+    const params = _methodAstParams(ctx, baseObject, sym, prop);
+    return params ? _resolveMarkableParams(ctx, params) : null;
 }
 
 // #389: per-arg expected types (resolved callee param C types, aligned with

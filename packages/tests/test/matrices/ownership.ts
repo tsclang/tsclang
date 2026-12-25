@@ -194,8 +194,9 @@ export const MOVE_NA: Partial<Record<MoveCell, string>> = {};
 // Domain: borrow-arg — caller/callee borrow compatibility (#447 E3a).
 // Spec: 04-ownership/04-borrow.md, the 5x4 compatibility table. The parameter
 // kind dictates callsite semantics; ok pairs mirror the spec table:
-//   let    — owner: feeds Ref/Mut/owned params;
-//   const  — owner, but never a Mut source (E013); transfer refused (E003);
+//   let    — owner: feeds Ref/Mut/owned params (E015 to Arc, #455);
+//   const  — owner, but never a Mut source (E013); transfer refused (E003;
+//            E015 to Arc, #455);
 //   ref    — re-borrows as Ref only (E015 to Mut/Arc, E016 to owned);
 //   mut    — downgrades to Ref, re-borrows as Mut (E015 to Arc, E016 to owned);
 //   arc    — downgrades to Ref, re-shares as Arc (E015 to Mut, E016 to owned).
@@ -219,11 +220,9 @@ export type BorrowArgCell =
   `borrow-arg:src=${(typeof BORROW_ARG_SOURCES)[number]};param=${(typeof BORROW_ARG_PARAMS)[number]}`;
 
 // Cells blocked by open bugs (stage C rule): #455 — a non-Arc source into an
-// Arc parameter compiles clean but emits a value into a pointer param.
-export const BORROW_ARG_NA: Partial<Record<BorrowArgCell, string>> = {
-  'borrow-arg:src=let;param=arc': 'non-Arc source into an Arc parameter silently emits invalid C — #455',
-  'borrow-arg:src=const;param=arc': 'same invalid-C emission from a const source — #455',
-};
+// Arc parameter — fixed by the shared _checkArcParamArg call-site gate; the
+// cells ship with their covering cases.
+export const BORROW_ARG_NA: Partial<Record<BorrowArgCell, string>> = {};
 
 // ---------------------------------------------------------------------------
 // Domain: borrow-prim — Ref/Mut of a standalone primitive (#447 E3a).

@@ -145,7 +145,7 @@ toMut(c);    // ошибка: нельзя Mut<T> из const
 toOwned(u);  // ok — move, u недоступен после вызова
 toOwned(c);  // ошибка: нельзя move из const
 toShared(s); // ok — retain (refcount++)
-toShared(u); // ошибка: u не является Arc<T>
+toShared(u); // ошибка (E015): u не является Arc<T> — plain owned value
 ```
 
 **Передача через промежуточный тип (Ref/Mut/Arc как источник):**
@@ -181,7 +181,7 @@ function qux(u: Arc<User>): void {
 | `Mut<T>`                 | ✅ понижение | ✅ re-borrow | ❌ | ❌ |
 | `Arc<T>`              | ✅ borrow | ❌ | ❌ | ✅ retain |
 
-> **Примечание к реализации:** Все ❌-ячейки матрицы проверяются компилятором на этапе codegen. Для `Ref→Mut`, `Mut→Arc`, `Ref→owned`, `Mut→owned`, `Arc→owned` — compile-time error с понятным сообщением. `const→Mut` и `const→owned` — тоже error (const binding нельзя переместить или мутировать).
+> **Примечание к реализации:** Все ❌-ячейки матрицы проверяются компилятором на этапе codegen. Для `Ref→Mut`, `Mut→Arc`, `Ref→owned`, `Mut→owned`, `Arc→owned` — compile-time error с понятным сообщением. `const→Mut` и `const→owned` — тоже error (const binding нельзя переместить или мутировать). `let→Arc` и `const→Arc` — E015 «plain owned value, not an Arc\<T\>» (#455): общий гейт колл-сайта `_checkArcParamArg` закрывает и обычные вызовы, и вызовы методов — раньше plain value молча попадал в указательный параметр (invalid C). Указочные ctype (`@heap`/pool-хэндлы) сохраняют прежний пермиссивный путь.
 
 ## Interior Mutability — почему её нет
 

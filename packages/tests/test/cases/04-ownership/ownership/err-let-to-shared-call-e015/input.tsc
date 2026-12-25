@@ -1,0 +1,12 @@
+// #455 borrow-arg:src=let;param=arc — a plain owned value is not an Arc handle.
+class Box {
+    value: i32;
+    constructor(v: i32) { this.value = v; }
+}
+function toShared(x: Arc<Box>): void {
+    console.log(x.value);
+}
+function main(): void {
+    let u = new Box(1);
+    toShared(u);
+}

@@ -1,0 +1,2 @@
+cannot pass 'u' as Arc<T> — 'u' is a plain owned value, not an Arc<T>
+error[E015]

@@ -538,6 +538,14 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   },
   '04-ownership/ownership/err-ref-to-mut-call': { cells: ['borrow-arg:src=ref;param=mut'] },
   '04-ownership/ownership/err-ref-to-shared-call-e015': { cells: ['borrow-arg:src=ref;param=arc'] },
+  '04-ownership/ownership/err-let-to-shared-call-e015': {
+    cells: ['borrow-arg:src=let;param=arc'],
+    note: '#455: a plain owned value is not an Arc handle — E015 at the call site',
+  },
+  '04-ownership/ownership/err-const-to-shared-call-e015': {
+    cells: ['borrow-arg:src=const;param=arc'],
+    note: '#455: same rejection from a const owner',
+  },
   '04-ownership/ownership/mut-to-ref-call': {
     cells: ['borrow-arg:src=mut;param=ref'],
     note: 'Mut downgrade: a mutable borrow lends a read-only view',

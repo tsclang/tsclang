@@ -4,6 +4,7 @@ import type { Expression, Call, Argument, SymbolInfo, Param, TypeRef } from '@ts
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { escapeCString } from '../expr/literals.js';
 import { _moveZeroableC } from '../stmt/vardecl.js';
+import { _checkArcParamArg } from './method-dispatch.js';
 import { _promiseCtorInfo } from '../misc/emit-helpers.js';
 import { heapArrayLitStore } from '../misc/arrays.js';
 
@@ -547,17 +548,8 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
             return fatName;
           }
         }
-        if (param.typeAnn?.kind === 'TypeRef' && param.typeAnn.name === 'Arc') {
-          const argSymSh = a.expr?.kind === 'Ident' ? ctx.lookup(a.expr.name) : null;
-          if (argSymSh && a.expr.kind === 'Ident') {
-            if (argSymSh.isRefParam) {
-              throw ctx.errorCode('E015', a.expr, { name: a.expr.name, detail: `cannot pass Ref<T> '${a.expr.name}' as Arc<T> — incompatible borrow types` });
-            }
-            if (argSymSh.isMutParam) {
-              throw ctx.errorCode('E015', a.expr, { name: a.expr.name, detail: `cannot pass Mut<T> '${a.expr.name}' as Arc<T> — mutable borrow cannot become shared reference` });
-            }
-          }
-        }
+        // #455: shared Arc<T>-param gate (Ref/Mut/plain owned → E015).
+        _checkArcParamArg(ctx, param, a);
         // Ref<T>/Mut<T> param: pass &var (for non-interface inner types)
         if (param.typeAnn?.kind === 'TypeRef' &&
             (param.typeAnn.name === 'Ref' || param.typeAnn.name === 'Mut')) {

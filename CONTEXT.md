@@ -3159,3 +3159,32 @@ throw-const-owned) уже пиннили поведение.
 «легальный move-out (#437, #454)»; 16-compiler.md W008-строка — «НЕ
 применяется к move-out на выходах из фрейма (return/throw)». Компилятор и
 тесты НЕ менялись (позиция уже покрыта).
+
+## 97. #455 — plain owned value в Arc<T>-параметр: E015 вместо invalid C (2026-12-25)
+
+**Рана**: `toShared(u)` где `u: Box` (let/const), параметр `x: Arc<Box>` —
+колл-сайт эмитил `toShared_arc_Box(u)` (значение в pointer-параметр, gcc:
+incompatible type). Тот же путь у методов: `h.take(u)` → `Box_take(&h, u)` —
+method-путь вообще не имел Arc-гейта (даже Ref/Mut проходили молча).
+
+**Фикс**: общий гейт `_checkArcParamArg(ctx, param, arg)`
+(method-dispatch.ts, рядом с `_resolveMarkableParams`) — три E015-ветки:
+Ref→Arc (incompatible borrow types), Mut→Arc (mutable borrow cannot become
+shared reference), plain owned (`!isArc && !ctype.endsWith(' *')` → «plain
+owned value, not an Arc<T>»). Вызовы: (1) call-dispatch.ts — инлайн-блок
+заменён на хелпер (+1 импорт, цикла нет: method-dispatch не импортирует
+call-dispatch); (2) methodCall — новый `_methodAstParams` (из него
+рефакторён `_methodParamTypes`: extract → delegate), гейт гонится по
+`_maptForC` с тем же slice-выравниванием, что `_mptForC`. Идемпотентен к
+`this`-параметрам, spread и не-Ident аргументам. Указочные ctype
+(`@heap`/pool) — прежний пермиссивный путь (вне borrow-arg осей).
+
+**Готч**: `isArc` ставится и на Arc-локали (vardecl.ts), и на Arc-параметры
+callee (func.ts:587) — ветка `!s.isArc` не задевает легальный re-share;
+arc→arc остаётся зелёным.
+
+**Изменения**: кейсы err-{let,const}-to-shared-call-e015; BORROW_ARG_NA
+очищена → 267 клеток / 0 debt; coverage-map +2; заголовок домена borrow-arg
+дополнен (E015 to Arc у let/const); спека 04-borrow.md — примечание к
+реализации (#455) + код ошибки в примере. Счётчики: 04-ownership 291 (+2),
+05/06/07/08 без изменений, matrix-audit 267/0 debt.
