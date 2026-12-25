@@ -1,0 +1,7 @@
+// [E] #443: fill routes through the Array_ macro against a plain C array
+// (and member access on it) — invalid C.
+function probe(): void {
+    let a: i32[3] = [1, 2, 3];
+    a.fill(7);
+}
+probe();

@@ -1,0 +1,8 @@
+// [E] #443: indexOf takes the receiver struct by value — a T[N] fixed
+// array decays to a bare element pointer.
+function probe(): void {
+    let a: i32[3] = [1, 2, 3];
+    const i = a.indexOf(2);
+    console.log(i);
+}
+probe();

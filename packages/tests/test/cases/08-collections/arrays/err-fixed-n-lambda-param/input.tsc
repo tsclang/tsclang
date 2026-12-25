@@ -1,0 +1,11 @@
+// [E] #443: a lambda parameter declared T[N] goes through hoistArrow (a
+// separate emitter from plain functions and closures) — resolveType drops
+// the array-ness there too, so the lambda body would see a scalar.
+// Declare Ref<T[]>/Mut<T[]> instead.
+function probe(): void {
+    const f = (a: i32[3]): i32 => a[0];
+    const b: i32[3] = [1, 2, 3];
+    const x = f(b);
+    console.log(x);
+}
+probe();

@@ -570,6 +570,16 @@ export function emitFuncBody(ctx: CodeGenContext, funcName: string, body: Block 
           ctx.define(slot.name!, { ctype: et });
         }
       } else if (p.typeAnn) {
+        // #443: a parameter DECLARED T[N] decays in C (the size is dropped)
+        // and the symbol loses its array-ness entirely — neither isArray
+        // nor isFixedArray — so the body silently bypasses every array gate
+        // (#438/#443 probes: `a.push(9)` inside such a fn emitted raw
+        // macros on a scalar). Reject at the declaration.
+        if (p.typeAnn.kind === 'TypeFixedArray') {
+          throw ctx.errorCode('E428', null, {
+            detail: `parameter '${p.name}' is declared ${ctx.ctypeToTsName(ctx.resolveType(p.typeAnn.element))}[${p.typeAnn.size}] — declare it Ref<T[]>/Mut<T[]> instead`,
+          });
+        }
         const _isFuncParam = p.typeAnn.kind === 'TypeFunc';
         let _ct = _isFuncParam ? 'tsc_closure' : ctx.resolveType(p.typeAnn);
         if (_scalarRest && p.typeAnn.kind === 'TypeRef' && p.typeAnn.name === 'string') _ct = 'const char *';
@@ -752,6 +762,13 @@ export function visitExtensionFunc(ctx: CodeGenContext, node: ExtensionFunc) {
     // Build param list: _self first, then rest
     const paramParts = [`${thisCType} _self`];
     for (const p of params) {
+      // #443: same fixed-array parameter decay as plain functions — the
+      // extension body would see a scalar, not an array.
+      if (p.typeAnn?.kind === 'TypeFixedArray') {
+        throw ctx.errorCode('E428', null, {
+          detail: `parameter '${p.name}' is declared ${ctx.ctypeToTsName(ctx.resolveType(p.typeAnn.element))}[${p.typeAnn.size}] — declare it Ref<T[]>/Mut<T[]> instead`,
+        });
+      }
       const pt = p.typeAnn ? ctx.resolveType(p.typeAnn) : 'int32_t';
       paramParts.push(`${pt} ${p.name}`);
     }

@@ -1632,6 +1632,48 @@ fill, sort, reverse, pop) stay legal on these receivers.
 `,
   },
 
+  E427: {
+    code: 'E427',
+    severity: 'error',
+    title: 'array method on a T[N] fixed array',
+    message: `'{name}.{prop}(...)' is not available on a T[N] fixed array: its storage is a plain C array with no Array_ header`,
+    help: [
+      `a T[N] fixed array supports indexed access (a[i]) and .length only`,
+      `copy into a dynamic array to use array methods: const d: i32[] = [a[0], a[1], a[2]]`,
+      `per-method C-array implementations (fill/sort/reverse/indexOf/join with compile-time N) are a design follow-up — see #443`,
+    ],
+    body: `
+A T[N] fixed array compiles to a plain C array (int32_t a[3]) — no
+Array_T struct, no data/capacity/length header. Array methods are macros
+over that header, so any of them against a fixed array emits invalid C
+(the #443 wound: seven non-growing methods all failed gcc). Indexed
+reads/writes and the compile-time .length never touch the header and
+stay legal.
+`,
+  },
+
+  E428: {
+    code: 'E428',
+    severity: 'error',
+    title: 'T[N] fixed array crossing a function boundary',
+    message: `{detail}`,
+    help: [
+      `a T[N] fixed array has no Array_ header to borrow or copy — Ref<T[]>/Mut<T[]>/T[] parameters cannot receive it`,
+      `index the fixed array at the call site, or copy its elements into a dynamic array (const d: i32[] = [a[0], a[1], a[2]])`,
+      `widening a fixed array into Ref<T[]>/Mut<T[]> (a stack Array view over the C buffer) is a design follow-up — see #443`,
+    ],
+    body: `
+Fixed arrays do not cross function boundaries in any current shape
+(#443): a by-value T[] parameter wants the whole Array_T struct (the
+fixed array decays to a bare element pointer), and Ref<T[]>/Mut<T[]>
+resolve to Array_T* — the &a conversion emits int32_t(*)[3]. A parameter
+DECLARED T[N] is worse: C decay drops the size and the symbol loses its
+array-ness entirely (neither isArray nor isFixedArray), so the body
+silently bypasses every array gate. All three reject at compile time
+until the widening is designed.
+`,
+  },
+
   // ── E4xx: Runtime panics ─────────────────────────────────────────────────
   E401: {
     code: 'E401',

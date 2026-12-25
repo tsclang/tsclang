@@ -1,0 +1,7 @@
+// [E] #443: pop reads the Array_ header (length) — a T[N] fixed array has
+// none. Indexed access and .length are the only legal surface.
+function probe(): void {
+    let a: i32[3] = [1, 2, 3];
+    a.pop();
+}
+probe();

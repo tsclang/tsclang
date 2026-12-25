@@ -464,6 +464,14 @@ function _hoistArrowImpl(ctx: CodeGenContext, node: Arrow | FuncExpr, retType: s
     const _pfx = ctx._modulePrefix ?? '';
     const name = `${_pfx}_lambda_${n}_${retSuffix}`;
     const paramStrs = (node.params ?? []).map((p: Param, i: number) => {
+      // #443: same fixed-array parameter decay as plain functions and
+      // closures — resolveType drops the array-ness, so the lambda body
+      // would see a scalar, not an array.
+      if (p.typeAnn?.kind === 'TypeFixedArray') {
+        throw ctx.errorCode('E428', null, {
+          detail: `parameter '${p.name}' is declared ${ctx.ctypeToTsName(ctx.resolveType(p.typeAnn.element))}[${p.typeAnn.size}] — declare it Ref<T[]>/Mut<T[]> instead`,
+        });
+      }
       const hinted = ctx._lambdaParamHint?.[i];
       const ct = p.typeAnn ? ctx.resolveType(p.typeAnn) : (hinted ?? 'void *');
       return ct === 'String *' ? `${ct}${p.name}` : `${ct} ${p.name}`;

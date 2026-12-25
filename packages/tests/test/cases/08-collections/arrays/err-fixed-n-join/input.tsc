@@ -1,0 +1,7 @@
+// [E] #443: join reads length from the Array_ header — a T[N] fixed array
+// has none.
+function probe(): void {
+    let a: i32[3] = [1, 2, 3];
+    console.log(a.join(","));
+}
+probe();

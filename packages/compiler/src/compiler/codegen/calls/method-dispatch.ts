@@ -156,6 +156,20 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
 
     const isArrayObj = sym?.isArray || ctx.inferType(baseObject)?.startsWith('Array_')
                      || (sym?.isRefParam && sym?.derefType?.startsWith('Array_'));
+    // #443: a T[N] fixed array is a plain C array with no Array_ header —
+    // every array method emits header macros against it (invalid C; the
+    // growth forms already reject with E426 via _rejectBorrowedGrowth in
+    // their own cases, and keep the more specific error). Indexed access
+    // and .length never reach this dispatch (they are Index / member
+    // reads), so the rest of the method surface rejects here until
+    // per-method C-array implementations are designed.
+    const _fixedNGrowthProps = new Set(['push', 'unshift', 'splice', 'resize', 'reallocate']);
+    if (sym?.isFixedArray && sym?.isArray && !_fixedNGrowthProps.has(prop)) {
+      throw ctx.errorCode('E427', baseObject, {
+        name: baseObject.kind === 'Ident' ? baseObject.name : 'arr',
+        prop,
+      });
+    }
     const arrayCallbackProps = new Set(['filter','map','every','some','find','findIndex','forEach','sort','reduce','reduceRight','findLast','findLastIndex','flatMap']);
     let cbFnName: string | null = null;
     let cbExtraArgs = '';

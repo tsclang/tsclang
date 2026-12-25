@@ -1,0 +1,8 @@
+// [E] #443: slice builds an owned Array_ from the receiver header — a
+// T[N] fixed array cannot provide it.
+function probe(): void {
+    let a: i32[3] = [1, 2, 3];
+    const b = a.slice(1);
+    console.log(b[0]);
+}
+probe();

@@ -3257,3 +3257,41 @@ ownership-walk} (after=0); ARC_ASSIGN_NA очищена → 273 клетки / 0
 coverage-map +6 записей; спека 04-arc-weak.md (таблица +4 reassign-строки,
 абзац «состояния владения и ресинк cleanup») и 04-invariants.md (reassign →
 покрыто 5/5). Счётчики: 04-ownership 299 (+6), 05–08 без изменений.
+
+## 100. #443 — T[N]: E427/E428 — диагностики вместо invalid C на поверхности (2026-12-25)
+
+**Рана** (gcc-зонды pa–pd): `T[N]` — голый C-массив без `Array_`-заголовка,
+но `sym.isArray=true` завёл его в Array_-switch methodCall: 7 нерастущих
+header-методов (pop/fill/sort/reverse/indexOf/join/slice) → макросы на
+голом массиве; `&a` в `Array_T*`-параметр (Mut/Ref/by-value) →
+`int32_t(*)[3]` incompatible pointer; параметр, объявленный `i32[3]`,
+распадается в C-скаляр (resolveType роняет массивность: символ получает
+ни isArray, ни isFixedArray) — тело молча обходит все массивные гейты;
+то же в lambda (hoistArrow, отдельный эмиттер от hoistClosure).
+
+**Фикс — два кода, пять точек входа** (П6: немедленная диагностика;
+per-method C-array реализации и widening — дизайн-фоллоуап #443):
+- **E427** «array method on a T[N]» — method-dispatch.ts после sym-lookup:
+  `sym?.isFixedArray && sym?.isArray && !_fixedNGrowthProps.has(prop)`.
+  Готча: ростовые (push/unshift/splice/resize/reallocate) идут мимо
+  E427 в свои case-ветки к E426 — иначе E427 съедает более специфичный
+  код ошибки (#438-тесты падали).
+- **E428** «T[N] crossing a function boundary» (параметризуемый detail):
+  (a) call-dispatch.ts после `_checkArcParamArg` — аргумент-Ident c
+  isFixedArray в параметр с C-типом `Array_*` (три формы: by-value/Ref/Mut);
+  (b) func.ts emitFuncBody + visitExtensionFunc — параметр-декларация
+  `TypeFixedArray`; (c) closures.ts hoistClosure и (d) new-expr.ts
+  `_hoistArrowImpl` paramStrs — те же декларации в closure/lambda.
+  Лямбды идут через ДВА разных эмиттера: `hoistClosure` (`_closure_N_fn`)
+  и `hoistArrow` (`_lambda_N_ret`) — гейт нужен в обоих.
+
+**Поверхность T[N] теперь**: индексированные чтение/запись в пределах N,
+`.length` (dispatch `(size_t)N`), литерал ровно N элементов; рост — E426;
+остальное — E427/E428.
+
+**Тесты**: 12 [E]-кейсов 08-collections/arrays/err-fixed-n-* (7 методов,
+to-mut/to-ref/to-value-param, param, lambda-param); 08-collections 356
+(+12). Спека: 08-arrays.md (2 абзаца + статус-скобка у Ref/Mut-подтипирования
+— цель дизайна помечена, текущее поведение E428), 04-invariants.md fixed-n
+строка. coverage-map без изменений (новые кейсы — не array-store клетки,
+matrix-audit 273/273/0).

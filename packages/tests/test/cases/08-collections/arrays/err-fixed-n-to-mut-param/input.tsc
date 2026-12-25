@@ -1,0 +1,8 @@
+// [E] #443: a T[N] fixed array has no Array_ header to borrow — the
+// &a conversion emits int32_t(*)[3] into an Array_i32* parameter.
+function fm(x: Mut<i32[]>): void { x[0] = 9; }
+function probe(): void {
+    let a: i32[3] = [1, 2, 3];
+    fm(a);
+}
+probe();

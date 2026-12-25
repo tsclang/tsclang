@@ -550,6 +550,18 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
         }
         // #455: shared Arc<T>-param gate (Ref/Mut/plain owned → E015).
         _checkArcParamArg(ctx, param, a);
+        // #443: a T[N] fixed array has no Array_ header — every array
+        // parameter shape (by-value Array_T, Ref<T[]>, Mut<T[]>) would emit
+        // invalid C (&a → int32_t(*)[3] into an Array_T*, or the decayed
+        // element pointer standing in for the whole struct).
+        if (a.expr?.kind === 'Ident' && paramType?.replace(/^const /, '').startsWith('Array_')) {
+          const _fxSym = ctx.lookup(a.expr.name);
+          if (_fxSym?.isFixedArray) {
+            throw ctx.errorCode('E428', a.expr, {
+              detail: `argument '${a.expr.name}' is a T[N] fixed array — it cannot be passed as ${paramType} (a fixed array has no Array_ header to borrow or copy)`,
+            });
+          }
+        }
         // Ref<T>/Mut<T> param: pass &var (for non-interface inner types)
         if (param.typeAnn?.kind === 'TypeRef' &&
             (param.typeAnn.name === 'Ref' || param.typeAnn.name === 'Mut')) {

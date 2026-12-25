@@ -1,0 +1,7 @@
+// [E] #443: sort takes the receiver by Array_* — a T[N] fixed array cannot
+// provide the header.
+function probe(): void {
+    let a: i32[3] = [3, 1, 2];
+    a.sort();
+}
+probe();

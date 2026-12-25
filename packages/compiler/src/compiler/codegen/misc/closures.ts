@@ -364,6 +364,13 @@ function _hoistClosureImpl(ctx: CodeGenContext, arrowNode: Arrow | FuncExpr, var
     const paramStrs = [`${envName} *env`];
     for (let i = 0; i < (arrowNode.params ?? []).length; i++) {
       const p = arrowNode.params[i];
+      // #443: same fixed-array parameter decay as plain functions — the
+      // closure body would see a scalar, not an array.
+      if (p.typeAnn?.kind === 'TypeFixedArray') {
+        throw ctx.errorCode('E428', null, {
+          detail: `parameter '${p.name}' is declared ${ctx.ctypeToTsName(ctx.resolveType(p.typeAnn.element))}[${p.typeAnn.size}] — declare it Ref<T[]>/Mut<T[]> instead`,
+        });
+      }
       const hinted = ctx._lambdaParamHint?.[i];
       const ct = p.typeAnn ? ctx.resolveType(p.typeAnn) : (hinted ?? 'void *');
       paramStrs.push(ct === 'String *' ? `${ct}${p.name}` : `${ct} ${p.name}`);

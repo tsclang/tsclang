@@ -1,0 +1,7 @@
+// [E] #443: same headerless-borrow problem on the Ref side.
+function fr(x: Ref<i32[]>): i32 { return x[0]; }
+function probe(): void {
+    let a: i32[3] = [1, 2, 3];
+    console.log(fr(a));
+}
+probe();

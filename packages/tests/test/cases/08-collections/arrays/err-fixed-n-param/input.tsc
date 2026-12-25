@@ -1,0 +1,6 @@
+// [E] #443: a fixed-array parameter loses its array-ness entirely (the C
+// decay drops the size; the symbol gets neither isArray nor isFixedArray),
+// and the body then bypasses every array gate. Declare Ref<T[]>/Mut<T[]>
+// instead.
+function f(a: i32[3]): void { a[0] = 9; }
+f([1, 2, 3]);

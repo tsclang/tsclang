@@ -1,0 +1,8 @@
+// [E] #443: a by-value i32[] parameter takes the whole Array_i32 struct —
+// the fixed array's decayed pointer is not one.
+function fp(x: i32[]): i32 { return x[0]; }
+function probe(): void {
+    let a: i32[3] = [1, 2, 3];
+    console.log(fp(a));
+}
+probe();
