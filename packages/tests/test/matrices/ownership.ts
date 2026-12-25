@@ -151,6 +151,13 @@ export const THROW_SITES_ASYNC = [
 // Array-field stores move the handle (E003/E009 sources still refuse) —
 // pinned under array-store:recv=field;op=write-existing. Read-after-move is
 // pinned by death:form=read-after (E002/E006).
+//   pos=throw (#437) — ownership leaves the frame, so the destructiveness
+//   is guaranteed by the exit (like return, unlike assign/arg): local/param
+//   move (re-read → E002), const moves out soundly (NO E003 here — pinned
+//   by throw-const-owned), a Ref handle refuses (E415 — not an Error
+//   class), field/field-param/elem reads are borrows (retain-copy #375/
+//   #436) and stay with the owner — the throw-site is their borrow-exit,
+//   not a transfer.
 
 export const MOVE_SOURCES = [
   'local',       // let binding — owned, transfers through every position
@@ -166,6 +173,7 @@ export const MOVE_POSITIONS = [
   'assign', // let b = src — destructive absorption, source zeroed
   'arg',    // f(src) — callee owns the value, caller zeroes
   'return', // return src — ownership leaves the dying frame
+  'throw',  // throw src — ownership leaves via the error exit (#437)
   'field',  // dst.f = src — class field: retain + free-old copy-store
   'elem',   // dst[i] = src / dst.push(src) — element retain-copy
 ] as const;
@@ -631,19 +639,21 @@ export function expectedKindOf(cell: string): 'ok' | 'error' {
     }
     return 'ok';
   }
-  // move: destructive transfer (assign/arg/return) is for owners only —
-  // const returns soundly instead (#454); borrows/fields/elements refuse
-  // (E004/E016, E003, E007, E009). Copy-stores (field/elem) are legal from
-  // every readable source except const pushes (E003).
+  // move: destructive transfer (assign/arg/return/throw) is for owners
+  // only — const moves out soundly at the frame exits return/throw (#454
+  // pins return); borrows/fields/elements refuse (E004/E016, E003, E007,
+  // E009; a Ref handle at throw is E415 — not an Error class). Copy-stores
+  // (field/elem) and the throw-site borrow reads (field/field-param/elem)
+  // are legal from every readable source except const pushes (E003).
   if (cell.startsWith('move:')) {
     const src = /src=([^;]+)/.exec(cell)?.[1] ?? '';
     const pos = /pos=([^;]+)$/.exec(cell)?.[1] ?? '';
     if (src === 'local' || src === 'param') return 'ok';
-    if (src === 'const') return pos === 'return' || pos === 'field' ? 'ok' : 'error';
+    if (src === 'const') return pos === 'return' || pos === 'throw' || pos === 'field' ? 'ok' : 'error';
     if (src === 'ref') return 'error';
     if (src === 'field') return pos === 'arg' || pos === 'return' ? 'error' : 'ok';
-    if (src === 'field-param') return pos === 'elem' ? 'ok' : 'error';
-    return pos === 'field' || pos === 'elem' ? 'ok' : 'error'; // elem source
+    if (src === 'field-param') return pos === 'elem' || pos === 'throw' ? 'ok' : 'error';
+    return pos === 'field' || pos === 'elem' || pos === 'throw' ? 'ok' : 'error'; // elem source
   }
   // borrow-arg: ok pairs mirror the spec's 5x4 compatibility table — an owner
   // feeds its kind (and downgrades), borrows re-borrow only (E015/E016/E013).

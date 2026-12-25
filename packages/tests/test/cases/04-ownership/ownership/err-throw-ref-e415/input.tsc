@@ -1,0 +1,7 @@
+// [E] #437: throwing a borrow handle refuses — a Ref<T> is not an Error
+// class, the throws-contract guard rejects the pose.
+class AppError extends Error { constructor(m: string) { super(m); } }
+function g(r: Ref<AppError>): void throws AppError {
+    throw r;
+}
+function main() { let e = new AppError("a"); try { g(Ref(e)); } catch (x: AppError) { console.log("caught"); } }

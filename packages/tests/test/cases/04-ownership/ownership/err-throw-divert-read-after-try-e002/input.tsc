@@ -1,0 +1,10 @@
+// [E] #437: a throw diverted into the local catch (#436) moves the payload
+// into the arm slot — the slot is freed at arm end, so reading the source
+// after the try statement is a use of moved value.
+class AppError extends Error { constructor(m: string) { super(m); } }
+function g(): void throws AppError {
+    let x = new AppError("a");
+    try { throw x; } catch (e: AppError) { console.log("inner " + e.message); }
+    console.log(x.message);
+}
+function main() { try { g(); } catch (e: AppError) { console.log("caught " + e.message); } }

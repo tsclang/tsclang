@@ -2881,3 +2881,41 @@ borrowed-upcast-base-arm, bare-arm-catch — все [R] с after=0 (RC-бала�
 09-errors 183; регрессии: 04-ownership 277, 10-async 241+1 skip,
 05-control-flow 61, 14-stdlib 73, 13-build+07-classes 330. Спека: 09-errors.md
 блок «#357, #436» переписан.
+
+## 89. #437 — throw как move-точка чекера + ось move:pos=throw (2026-12-25)
+
+**Рана** (issue #437, спутник #436): `throw x` не регистрировался как
+move-точка — чтение `x` после throw компилировалось молча (без E002), зонд
+показал реальное исполнение чтения (harm, не только unsound-тишина).
+
+**Фикс** (codegen.ts): `ctx._markThrowMoved(val)` — помечает thrown Ident
+(`_moved/_movedLine/_movedSourceNode`) по образцу assign/arg/return; покрывает
+owned idents И re-throw alias (catch-param: единственная ссылка уезжает вверх).
+5 сайтов вызова: sync divert (`_emitSyncTryThrowValue`), throws-propagation
+(throw-not-new), tsc_throw fallback, async try-divert + async propagation (обе
+в `_emitAsyncThrowStmt`). **Готча: вызывать строго ПОСЛЕ `exprToC`** — пометка
+раньше упадёт E002 на самом throw-сайте (само выражение бросания читает ident).
+
+**Семантика pos=throw по источникам** (зафиксирована в оси): local/param —
+move (re-read → E002); const — легальный move-out, **не** E003 (фрейм умирает
+вместе с биндингом — асимметрия та же, что у `return`, противоположность
+assign/arg; пиннинг `throw-const-owned`); ref → E415 (Ref — не Error-класс,
+честный отказ, живая err-клетка по прецеденту ref;pos=arg=E016);
+field/field-param/elem — borrow retain-copy (#375/#436): владелец сохраняет
+payload читаемым, throw-сайт для них — borrow-exit, не transfer.
+
+**Ось**: MOVE_POSITIONS + `'throw'` → 7×6−4 NA = **38 живых клеток** (было 31,
++7). coverage-map: +2 продукта (`throw-const-owned`, `err-throw-ref-e415`) и
+5 существующих кейсов зачислены на новые клетки (sync-throw-ident-catch,
+throw-param-owned, throw-borrowed-member, sync-throw-borrowed-catch-throws-fn,
+mx-sync-rethrow-array-elem). `expectedKindOf`: throw-ветки для
+const/field-param/elem.
+
+**Тесты**: +6 кейсов 04-ownership/ownership: err-throw-read-after-e002,
+err-throw-rethrow-read-after-e002, err-throw-divert-read-after-try-e002
+(чтение после try, harm-форма), throw-const-owned [R], throw-param-owned [R]
+(оба after=0), err-throw-ref-e415. 04-ownership 283; guard-сьюты матриц 34/34;
+регрессии: 09-errors 183, 10-async 241+1 skip. Спека: 04-invariants.md §4 —
+throw-абзац + throw в destructive-transfer + счётчики 12/12, 6/6, 3/3, 6/6,
+5/5, 6/6; death-строка называет throw; 09-errors.md — предложение про E002
+после throw в #436-блоке.

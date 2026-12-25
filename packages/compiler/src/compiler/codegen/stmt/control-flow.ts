@@ -354,6 +354,10 @@ export function _emitSyncTryThrowValue(
         ctx._markPoolVarMoved(val);
     }
     const errC = ctx.exprToC(val, lines, depth);
+    // #437: the payload moved into the arm slot (or died at the throw site)
+    // — the source ident is dead for the rest of the frame, later reads are
+    // E002. After exprToC: an earlier mark would trip the checker here.
+    ctx._markThrowMoved(val);
     // A borrow or an alias of a live slot keeps the payload with its owner —
     // everything else (a moved local, a fresh expression) is the sole owner
     // of what lands in the slot / dies at the throw site.
@@ -2048,6 +2052,10 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
               ctx._markPoolVarMoved(val);
             }
             const errC = ctx.exprToC(val!, lines, depth);
+            // #437: the payload is on its way out through the Result — mark
+            // the thrown ident moved (owned local or re-throw alias); any
+            // later read in this frame is E002. After exprToC, as everywhere.
+            ctx._markThrowMoved(val);
             // #375: two holes of the throw-not-new pose.
             // (1) A borrow (Member/Index) reads the error out of a live
             //     owner — an Arc field or a plain object field. The bitwise
@@ -2183,6 +2191,8 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             p(`tsc_throw("E411", ${msgC});`);
           } else {
             const errC = ctx.exprToC(val, lines, depth);
+            // #437: tsc_throw never returns — whatever it took is gone.
+            ctx._markThrowMoved(val);
             p(`tsc_throw("E411", ${errC});`);
           }
         }

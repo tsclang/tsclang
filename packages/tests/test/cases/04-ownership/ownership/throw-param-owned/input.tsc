@@ -1,0 +1,10 @@
+// [R] #437: `throw p` moves a by-value parameter out of the dying frame —
+// the callee's param cleanup is suppressed, the payload travels to the
+// caller's catch, strings balance back to 0.
+class AppError extends Error { constructor(m: string) { super(m); } }
+function g(p: AppError): void throws AppError {
+    throw p;
+}
+try { g(new AppError("bo" + "om")); } catch (e: AppError) { console.log("caught " + e.message); }
+console.log("after");
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

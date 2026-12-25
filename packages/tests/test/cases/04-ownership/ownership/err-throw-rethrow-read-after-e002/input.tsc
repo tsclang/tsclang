@@ -1,0 +1,8 @@
+// [E] #437: re-throwing a caught error moves its single reference up — a
+// read of the catch parameter after `throw e` is a use of moved value.
+class AppError extends Error { constructor(m: string) { super(m); } }
+function fail(): void throws AppError { throw new AppError("boom"); }
+function relay(): void throws AppError {
+    try { fail(); } catch (e: AppError) { throw e; console.log(e.message); }
+}
+function main() { try { relay(); } catch (e: AppError) { console.log("caught " + e.message); } }

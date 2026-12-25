@@ -1919,6 +1919,23 @@ class Context {
     }
   }
 
+  // #437: `throw` is a move point for the thrown value — the payload leaves
+  // the frame (propagation, tsc_throw) or lands in the arm slot (sync divert
+  // #436 / async marker). Mark the thrown ident moved so any later read is
+  // E002, exactly like after an assign/arg move; re-throw aliases (catch
+  // params) are covered too — their single reference travels up. Always
+  // called AFTER the throw expression is emitted: marking earlier would trip
+  // _checkMoved on the throw site itself.
+  _markThrowMoved(val: unknown) {
+    const v = val as { kind?: string; name?: unknown; line?: number } | null | undefined;
+    if (!v || v.kind !== 'Ident' || typeof v.name !== 'string') return;
+    const sym = this.lookup(v.name);
+    if (!sym || sym._moved) return;
+    sym._moved = true;
+    sym._movedLine = v.line;
+    sym._movedSourceNode = v as NodePos;
+  }
+
   _checkFieldMoved(sym: SymbolInfo | null | undefined, prop: string, node: NodePos | null, objName: string) {
     if (sym?._movedFields && sym._movedFields.includes(prop)) {
       const ms = (sym._movedFieldSourceNode as Record<string, NodePos> | undefined)?.[prop];

@@ -1,0 +1,9 @@
+// [E] #437: `throw x` moves the payload out of the frame — a read after the
+// throw is a use of moved value, same as after an assign/arg move.
+class AppError extends Error { constructor(m: string) { super(m); } }
+function g(): void throws AppError {
+    let x = new AppError("a");
+    throw x;
+    console.log(x.message);
+}
+function main() { try { g(); } catch (e: AppError) { console.log("caught " + e.message); } }

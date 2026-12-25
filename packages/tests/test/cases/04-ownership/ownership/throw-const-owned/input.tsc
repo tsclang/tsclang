@@ -1,0 +1,11 @@
+// [R] #437: `throw` from a const binding is a legal move — ownership leaves
+// the dying frame for good (like return), no E003; the payload travels to
+// the caller's catch and the strings balance back to 0.
+class AppError extends Error { constructor(m: string) { super(m); } }
+function g(): void throws AppError {
+    const x = new AppError("bo" + "om");
+    throw x;
+}
+try { g(); } catch (e: AppError) { console.log("caught " + e.message); }
+console.log("after");
+native "(void)printf(\"after=%u\n\", (unsigned)tsc_debug_live_strings());";

@@ -414,6 +414,39 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     note: 'flat-array push keeps the retain-copy sound; nested arrays are blocked by #452',
   },
 
+  // pos=throw (#437) — ownership leaves via the error exit, so the exit
+  // guarantees the destructiveness (like return, unlike assign/arg): local/
+  // param/const move out soundly, a Ref handle refuses, field/field-param/
+  // elem reads are borrows and stay with the owner.
+  '09-errors/try-catch/sync-throw-ident-catch': {
+    cells: ['move:src=local;pos=throw'],
+    note: 'owned let thrown into the arm slot (#436 divert); the re-read death is pinned by err-throw-read-after-e002',
+  },
+  '04-ownership/ownership/throw-param-owned': {
+    cells: ['move:src=param;pos=throw'],
+    note: 'by-value param moves out of the dying callee frame',
+  },
+  '04-ownership/ownership/throw-const-owned': {
+    cells: ['move:src=const;pos=throw'],
+    note: 'legal move-out like return (NO E003 — the frame dies with the throw)',
+  },
+  '04-ownership/ownership/err-throw-ref-e415': {
+    cells: ['move:src=ref;pos=throw'],
+    note: 'a Ref<T> handle is not an Error class — the throws-contract guard refuses',
+  },
+  '09-errors/throws-upcast/throw-borrowed-member': {
+    cells: ['move:src=field;pos=throw'],
+    note: 'borrow retain-copy (#375): the message reference is retained, the owner keeps the payload',
+  },
+  '09-errors/try-catch/sync-throw-borrowed-catch-throws-fn': {
+    cells: ['move:src=field-param;pos=throw'],
+    note: 'param-owned field read — same borrow retain-copy, owner readable after the catch',
+  },
+  '09-errors/matrix/mx-sync-rethrow-array-elem': {
+    cells: ['move:src=elem;pos=throw'],
+    note: 'element re-throw — borrow retain-copy, the array keeps the element',
+  },
+
   // -----------------------------------------------------------------------
   // borrow-arg — 04-ownership/ownership (#447 E3a). The spec's 5x4 caller/
   // callee compatibility table (04-borrow.md): owners feed their kind and

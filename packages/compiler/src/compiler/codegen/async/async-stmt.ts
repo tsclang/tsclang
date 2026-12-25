@@ -194,6 +194,9 @@ export function _emitAsyncThrowStmt(ctx: CodeGenContext, s: Throw, lines: string
     const pre: string[] = [];
     const post: string[] = [];
     const errC = ctx._selfE(s.value, { pre, post });
+    // #437: same move point as the sync paths — the payload flies into the
+    // try slot / self->_result, the source ident is dead for the frame.
+    ctx._markThrowMoved(s.value);
     for (const l of pre) lines.push(I + l);
     const K = ctx._asyncTryCatchK;
     const marker = `__TSC_ASYNC_THROW_${K}_${ctx.tempCount++}__`;
@@ -219,6 +222,9 @@ export function _emitAsyncThrowStmt(ctx: CodeGenContext, s: Throw, lines: string
     const pre: string[] = [];
     const post: string[] = [];
     const errC = ctx._selfE(s.value, { pre, post });
+    // #437: propagation moves the payload into self->_result — mark the
+    // thrown ident moved so later reads in the same state are E002.
+    ctx._markThrowMoved(s.value);
     for (const l of pre) lines.push(I + l);
     const payload = _repackErrFor([cls], errC, dstNames)!;
     lines.push(`${I}self->_result = (${sctx.resultCType}){.ok = false, .error = ${payload}};`);
