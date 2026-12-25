@@ -167,7 +167,20 @@ RHS (fresh / retain / transfer / borrow), lifecycle Arc-полей и смерт
 | Запреты wrapper'ов: `Arc<@heap T>` / `Weak<@pool T>` — указательная форма уже есть; примитивы; `Shared<T>` — не тип; Arc-хэндл в owned(move)-параметр; печать композита; ARC без heap-аллокатора | E106 / E121 / E016 / E416 / E301 | `arc-reject:what={heap-class,pool-weak,primitive,unknown-type,move-method,print,alloc-none}` | покрыто 7/7 |
 | Побег из фрейма: Arc-return retain'ит источник (остаётся доступным), Weak-return — копия; карантин источника нет — в отличие от borrow-return (E010/E011 не возникает: refcount держит значение живым) | — | `arc-escape:ret={arc,weak}` | покрыто 2/2 |
 
-## 8. Документированные инварианты вне матриц (stage E — триаж)
+## 8. Clone — deep copy (form × payload × escape × gate)
+
+Генеральный инвариант (#447 E5): два синтаксиса — одна семантика deep copy;
+категории полей/элементов выводимого `X_clone`; clone как обход E007/E009;
+гейт `implements Clone` на всех входах. Спека: 04-ownership/04-clone.md.
+
+| Инвариант | Диагностика | Матрица | Статус |
+|---|---|---|---|
+| Два входа — одна семантика: `.clone()` и `structuredClone()` дают независимую deep-копию; value-цель — новый X; @heap и Arc — свежий блок (tsc_malloc / tsc_arc_alloc, заголовок сброшен) | — | `clone-form:target={value,heap,arc};entry={method,fn}` | покрыто 6/6 |
+| Категории payload: примитивы — по значению; string-поле — retain; вложенный value-класс — Y_clone-рекурсия (гейт вирален); shape — сырая C-копия; сам string — tsc_string_clone; массивы — поэлементно (slice для примитивов/строк, X_clone для классов, свежая аллокация на @heap-указатель); @heap nullable-цепь — malloc+clone на звено; Arc-payload реклонирует owned-поля (Arc/Weak-поля — шарденные указатели by design); рукописный `clone()` выигрывает у выводимого | — | `clone-payload:what={trivial,string-field,nested-value,shape,string-type,array-prim,array-string,array-class,array-heap,heap-nullable,arc-nested,arc-array,manual}` | покрыто 13/13 |
+| clone() заимствует источник — легальный обход E007/E009: копия из поля в let-слот, в аргумент, return из поля и return из элемента массива; источник жив после | — | `clone-escape:via={field-let,field-arg,field-array-return,elem-return}` | покрыто 4/4 |
+| Гейт `implements Clone` (или рукописный `clone()`): отказ на всех целях и входах — метод, structuredClone, элементы массива | E025 | `clone-gate:target={value,heap,arc,array};entry={method,fn}` | покрыто 8/8 |
+
+## 9. Документированные инварианты вне матриц (stage E — триаж)
 
 Перечислены компактно; у каждого уже есть спека и диагностика, но нет
 машиночитаемой матрицы. Появление повторяющихся багов в теме = сигнал
@@ -185,8 +198,10 @@ RHS (fresh / retain / transfer / borrow), lifecycle Arc-полей и смерт
   Оматричены: assign × form, field-lifecycle, slot-death, weak-flow, reject,
   escape — `arc-assign`/`arc-field`/`arc-death`/`weak-flow`/`arc-reject`/
   `arc-escape` (E4, раздел 7).
-- **Clone**: гейт `implements Clone` (E025), вируality, @heap-указательная
-  форма, Arc deep clone. Спека: 04-clone.md. **Матрица: нет.**
+- **Clone**: гейт `implements Clone` (E025), виральность, @heap-указательная
+  форма, Arc deep clone. Спека: 04-clone.md. Оматричены: form × entry,
+  payload-категории, E007/E009-обход, гейт × входы — `clone-form`/
+  `clone-payload`/`clone-escape`/`clone-gate` (E5, раздел 8).
 - **Error-contract (E415-семейство)**: throws-покрытие, exact-name, union-порядок,
   Result-as-value. Спека: 09-errors.md. Частично внутри `error-exit`; отдельной матрицы нет.
 

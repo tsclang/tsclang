@@ -1,0 +1,2 @@
+Inner does not implement Clone
+error[E025]

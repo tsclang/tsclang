@@ -2795,3 +2795,30 @@ compileTsc принимает ПУТЬ к .tsc, не исходник (probe10 �
 expected.c — пустой expected.c = триггер (уточнение известного правила);
 (4) pnpm exec tsx поднимает cwd к workspace-корню — зонды запускать с
 явным путём от корня.
+
+## 87. Stage E / #447 E5 — домен clone: 4 оси, ноль багов (2026-12-25)
+
+E5 закрывает Stage E: `clone-form:target={value,heap,arc};entry={method,fn}`
+(два синтаксиса — одна deep-copy семантика; @heap/Arc — свежий блок со
+сброшенным заголовком; 6), `clone-payload:what={13 категорий}` (примитивы/
+string-retain/Y_clone-рекурсия/shape/string-тип/массивы ×4/@heap-nullable-
+цепь/Arc-payload/рукописный-wins; 13), `clone-escape:via={field-let,
+field-arg,field-array-return,elem-return}` (clone как обход E007/E009; 4),
+`clone-gate:target={value,heap,arc,array};entry={method,fn}` (E025 на всех
+входах; 8). Итого +31 клетка, домен владения: **252 клетки, 0 debt**; runner
+04-ownership 277; guard +3 (23 total). Багов не найдено — единственный этап
+E без красного (зонд probe11 прогнал 3 fn-позы гейта: все E025).
+
+Кейсы: +3 новых [E] (err-{heap,arc,arr}-fn-clone-no-implements-e025 —
+fn-половина гейта product'а была не покрыта; зонд до включения); остальные
+28 клеток — существующие 27 кейсов clone/ по прочитанным input'ам (правило
+честности #431): arc-clone-fields несёт двойную клетку nested-value +
+arc-nested (в input есть и Y_clone-рекурсия, и Arc-payload); дубли:
+trivial-clone/clone-cascade (value|fn), structured-clone (array-prim),
+heap-destructor-cascade (heap-nullable). Спека: 04-invariants.md §8 (новый;
+триаж → §9, строка Clone оматричена).
+
+Итог Stage E (#447): 6 коммитов (E1–E5 + stage C gate ранее), 153 клетки
+определено (140 живых + 13 NA), домен владения 112 → 252 клетки, 0 debt;
+10 багов: #448/#449/#450 (E1), #451–#454 (E2), #455 (E3a), #456 (E3b),
+#457 (E4); E5 — чисто.

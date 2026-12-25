@@ -1,0 +1,6 @@
+// #447 E5 clone-gate:target=array;entry=fn — the Clone gate applies to
+// structuredClone() on an array of non-Clone elements exactly as to
+// arr.clone().
+class Inner { tag: string; constructor(t: string) { this.tag = t; } }
+let arr: Inner[] = [new Inner("bo" + "lt")];
+let c = structuredClone(arr);

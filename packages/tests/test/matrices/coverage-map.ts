@@ -719,6 +719,135 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     cells: ['arc-escape:ret=weak'],
     note: 'the source stays accessible after the Weak return',
   },
+
+  // -----------------------------------------------------------------------
+  // clone-form — 04-ownership/clone (#447 E5). 04-clone.md: two syntaxes,
+  // one deep-copy semantics — a value class returns a new X, @heap and Arc
+  // targets allocate a fresh block with the header reset.
+  // -----------------------------------------------------------------------
+  '04-ownership/clone/method-clone-auto': {
+    cells: ['clone-form:target=value;entry=method'],
+    note: 'derived X_clone through .clone()',
+  },
+  '04-ownership/clone/clone-runnable': {
+    cells: ['clone-form:target=value;entry=fn'],
+    note: 'structuredClone(x) on a value class — both source and copy alive',
+  },
+  '04-ownership/clone/trivial-clone': {
+    cells: ['clone-form:target=value;entry=fn'],
+    note: 'same cell, all-primitive payload — duplicate pose',
+  },
+  '04-ownership/clone/heap-method-clone': {
+    cells: ['clone-form:target=heap;entry=method'],
+    note: 'fresh tsc_malloc block through .clone()',
+  },
+  '04-ownership/clone/heap-structured-clone': {
+    cells: ['clone-form:target=heap;entry=fn'],
+    note: 'the same pointer-form semantics through structuredClone()',
+  },
+  '04-ownership/clone/arc-method-clone': {
+    cells: ['clone-form:target=arc;entry=method'],
+    note: 'fresh tsc_arc_alloc block with refcount=1 through .clone()',
+  },
+  '04-ownership/clone/arc-structured-clone': {
+    cells: ['clone-form:target=arc;entry=fn'],
+    note: 'the same deep copy through structuredClone() — not a refcount bump',
+  },
+
+  // -----------------------------------------------------------------------
+  // clone-payload — 04-ownership/clone (#447 E5). 04-clone.md field
+  // categories: what the derived X_clone deep-copies.
+  // -----------------------------------------------------------------------
+  '04-ownership/clone/trivial-clone': {
+    cells: ['clone-payload:what=trivial'],
+    note: 'all-primitive fields — return *self',
+  },
+  '04-ownership/clone/clone-cascade': {
+    cells: ['clone-payload:what=string-field'],
+    note: 'string field retained into the copy',
+  },
+  '04-ownership/clone/arc-clone-fields': {
+    cells: ['clone-payload:what=nested-value', 'clone-payload:what=arc-nested'],
+    note: 'Y_clone recursion into the nested owned class + the Arc payload re-clones owned fields',
+  },
+  '04-ownership/clone/deep-struct': {
+    cells: ['clone-payload:what=shape'],
+    note: 'shape struct — raw C copy, harmless for trivially-copyable',
+  },
+  '04-ownership/clone/string-clone': {
+    cells: ['clone-payload:what=string-type'],
+    note: 's.clone() — tsc_string_clone, the receiver owns its share',
+  },
+  '04-ownership/clone/array-clone': {
+    cells: ['clone-payload:what=array-prim'],
+    note: 'array of primitives — runtime slice copy, growth stays separate',
+  },
+  '04-ownership/clone/structured-clone': {
+    cells: ['clone-payload:what=array-prim'],
+    note: 'same cell through structuredClone(arr) — duplicate pose',
+  },
+  '04-ownership/clone/arr-string-clone': {
+    cells: ['clone-payload:what=array-string'],
+    note: 'strings — slice with per-element retain',
+  },
+  '04-ownership/clone/arr-class-clone': {
+    cells: ['clone-payload:what=array-class'],
+    note: 'Clone classes — X_clone per element',
+  },
+  '04-ownership/clone/heap-array-clone': {
+    cells: ['clone-payload:what=array-heap'],
+    note: '@heap pointers — a fresh allocation per element (#361)',
+  },
+  '04-ownership/clone/heap-clone-next': {
+    cells: ['clone-payload:what=heap-nullable'],
+    note: 'nullable self-chain — malloc + clone per link',
+  },
+  '04-ownership/clone/heap-destructor-cascade': {
+    cells: ['clone-payload:what=heap-nullable'],
+    note: 'same cell + the destructor cascades both chains — duplicate pose',
+  },
+  '04-ownership/clone/arc-clone-array-field': {
+    cells: ['clone-payload:what=arc-array'],
+    note: 'an owned array field inside the Arc payload — element-wise clone',
+  },
+  '04-ownership/clone/manual-clone-wins': {
+    cells: ['clone-payload:what=manual'],
+    note: 'a hand-written clone() wins, X_clone is not derived',
+  },
+
+  // -----------------------------------------------------------------------
+  // clone-escape — 04-ownership/clone (#447 E5). 04-clone.md: clone()
+  // borrows the source, so it is the legal way out of E007/E009 positions.
+  // -----------------------------------------------------------------------
+  '04-ownership/clone/field-clone-let-e007-escape': {
+    cells: ['clone-escape:via=field-let'],
+    note: 'let b = this.inner.clone(); take(b) — the copy owns its own slot',
+  },
+  '04-ownership/clone/field-clone-arg-e007-escape': {
+    cells: ['clone-escape:via=field-arg'],
+    note: 'take(this.inner.clone()) — inline, instead of E007',
+  },
+  '04-ownership/clone/field-array-clone-return-e007-escape': {
+    cells: ['clone-escape:via=field-array-return'],
+    note: 'return this.arr.clone() — tsc_array_clone instead of E007',
+  },
+  '04-ownership/clone/elem-array-clone-return-e009-escape': {
+    cells: ['clone-escape:via=elem-return'],
+    note: 'return xs[0].clone() — instead of E009',
+  },
+
+  // -----------------------------------------------------------------------
+  // clone-gate — 04-ownership/clone (#447 E5). The implements-Clone gate:
+  // E025 for every target x entry combination.
+  // -----------------------------------------------------------------------
+  '04-ownership/clone/err-method-clone-no-implements-e025': { cells: ['clone-gate:target=value;entry=method'] },
+  '04-ownership/clone/err-structuredclone-no-implements-e025': { cells: ['clone-gate:target=value;entry=fn'] },
+  '04-ownership/clone/err-heap-clone-no-implements-e025': { cells: ['clone-gate:target=heap;entry=method'] },
+  '04-ownership/clone/err-heap-fn-clone-no-implements-e025': { cells: ['clone-gate:target=heap;entry=fn'] },
+  '04-ownership/clone/err-arc-clone-no-implements-e025': { cells: ['clone-gate:target=arc;entry=method'] },
+  '04-ownership/clone/err-arc-fn-clone-no-implements-e025': { cells: ['clone-gate:target=arc;entry=fn'] },
+  '04-ownership/clone/err-arr-elem-clone-no-implements-e025': { cells: ['clone-gate:target=array;entry=method'] },
+  '04-ownership/clone/err-arr-fn-clone-no-implements-e025': { cells: ['clone-gate:target=array;entry=fn'] },
 };
 
 // Narrow the accidental-typo surface: array-store cells in this map must be

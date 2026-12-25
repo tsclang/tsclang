@@ -40,6 +40,16 @@ import {
   ARC_FIELD_CELLS,
   ARC_REJECT_CELLS,
   ARC_REJECT_WHAT,
+  CLONE_ESCAPE_CELLS,
+  CLONE_ESCAPE_VIAS,
+  CLONE_FORM_CELLS,
+  CLONE_FORM_ENTRIES,
+  CLONE_FORM_TARGETS,
+  CLONE_GATE_CELLS,
+  CLONE_GATE_ENTRIES,
+  CLONE_GATE_TARGETS,
+  CLONE_PAYLOAD_CELLS,
+  CLONE_PAYLOAD_WHATS,
   WEAK_FLOW_ACTS,
   WEAK_FLOW_CELLS,
   DEATH_CELLS,
@@ -204,6 +214,22 @@ describe('ownership matrices: structure', () => {
     expect(WEAK_FLOW_CELLS.length).toBe(WEAK_FLOW_ACTS.length);
     expect(ARC_REJECT_CELLS.length).toBe(ARC_REJECT_WHAT.length);
     expect(ARC_ESCAPE_CELLS.length).toBe(ARC_ESCAPE_RETS.length);
+  });
+
+  // #447 E5: clone axes. form is target x entry (two syntaxes, one deep-copy
+  // semantics); gate is target x entry over every refusal combination (E025);
+  // payload and escape are flat scenario lists. Nothing blocked.
+  test('clone-form product = targets x entries', () => {
+    expect(CLONE_FORM_CELLS.length).toBe(CLONE_FORM_TARGETS.length * CLONE_FORM_ENTRIES.length);
+  });
+
+  test('clone-gate product = targets x entries (all E025)', () => {
+    expect(CLONE_GATE_CELLS.length).toBe(CLONE_GATE_TARGETS.length * CLONE_GATE_ENTRIES.length);
+  });
+
+  test('clone-payload / clone-escape are flat axes', () => {
+    expect(CLONE_PAYLOAD_CELLS.length).toBe(CLONE_PAYLOAD_WHATS.length);
+    expect(CLONE_ESCAPE_CELLS.length).toBe(CLONE_ESCAPE_VIAS.length);
   });
 
   test('expectedKindOf classifies every cell', () => {

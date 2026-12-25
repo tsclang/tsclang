@@ -1,0 +1,5 @@
+// #447 E5 clone-gate:target=arc;entry=fn — the Clone gate applies to
+// structuredClone() on an Arc<T> exactly as to the .clone() entry.
+class Counter { v: i32; }
+let a: Arc<Counter> = new Counter();
+let b = structuredClone(a);

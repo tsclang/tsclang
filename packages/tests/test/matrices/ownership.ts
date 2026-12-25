@@ -426,6 +426,64 @@ export const ARC_REJECT_WHAT = [
 export const ARC_ESCAPE_RETS = ['arc', 'weak'] as const;
 
 // ---------------------------------------------------------------------------
+// Domain: clone-form — the target's value form vs the call entry (#447 E5).
+// Spec: 04-ownership/04-clone.md: two syntaxes, one semantics — `.clone()`
+// and `structuredClone(x)` both produce an independent deep copy: a value
+// class returns a new X, a @heap class and an Arc<T> allocate a fresh block
+// (tsc_malloc / tsc_arc_alloc) with the header reset.
+
+export const CLONE_FORM_TARGETS = ['value', 'heap', 'arc'] as const;
+export const CLONE_FORM_ENTRIES = ['method', 'fn'] as const;
+
+// ---------------------------------------------------------------------------
+// Domain: clone-payload — what the derived X_clone deep-copies (#447 E5).
+// Spec: 04-ownership/04-clone.md field categories: primitives copy by value,
+// strings retain, nested value classes recurse (virality), shapes are raw
+// copies; arrays clone element-wise (runtime slice for strings/primitives,
+// X_clone per element for classes and @heap pointers); @heap nullable chains
+// allocate per link; an Arc payload re-clones owned fields (Arc/Weak fields
+// stay shared pointers by design). A hand-written clone() wins over the
+// derived one.
+
+export const CLONE_PAYLOAD_WHATS = [
+  'trivial',       // all-primitive fields — return *self
+  'string-field',  // string field — tsc_string_retain
+  'nested-value',  // nested owned value class — Y_clone recursion (viral gate)
+  'shape',         // shape struct — raw C copy
+  'string-type',   // a string itself — tsc_string_clone
+  'array-prim',    // array of primitives — runtime slice copy
+  'array-string',  // array of strings — slice with per-element retain
+  'array-class',   // array of Clone classes — X_clone per element
+  'array-heap',    // array of @heap pointers — fresh allocation per element
+  'heap-nullable', // @heap nullable self-chain — malloc + clone per link
+  'arc-nested',    // Arc payload — owned fields re-cloned, header reset
+  'arc-array',     // Arc payload with an array field — element-wise clone
+  'manual',        // a hand-written clone() wins, X_clone is not derived
+] as const;
+
+// ---------------------------------------------------------------------------
+// Domain: clone-escape — clone() as the E007/E009 workaround (#447 E5).
+// Spec: 04-ownership/04-clone.md: clone() borrows the source — nothing
+// moves — so cloning out of a field or an array element is legal where a
+// move would be refused (#384 A1/A3), and the source stays alive.
+
+export const CLONE_ESCAPE_VIAS = [
+  'field-let',         // let b = this.inner.clone(); take(b) — instead of E007
+  'field-arg',         // take(this.inner.clone()) — instead of E007
+  'field-array-return', // return this.arr.clone() — instead of E007
+  'elem-return',       // return xs[0].clone() — instead of E009
+] as const;
+
+// ---------------------------------------------------------------------------
+// Domain: clone-gate — the implements-Clone gate across targets and entries
+// (#447 E5). Spec: 04-ownership/04-clone.md: without `implements Clone` or a
+// hand-written clone() every entry refuses (E025) — method, structuredClone
+// and array elements alike, for value/@heap/Arc targets.
+
+export const CLONE_GATE_TARGETS = ['value', 'heap', 'arc', 'array'] as const;
+export const CLONE_GATE_ENTRIES = ['method', 'fn'] as const;
+
+// ---------------------------------------------------------------------------
 // Domain: spawn-join — worker error routes (flat scenarios, not a product).
 // Spec: 10-async/10-async-ownership.md (#355 p.13). The join must surface
 // the worker's error; env freed on every route; payload moves exactly once.
@@ -513,7 +571,15 @@ export const ARC_REJECT_CELLS: string[] = ARC_REJECT_WHAT.map((w) => `arc-reject
 
 export const ARC_ESCAPE_CELLS: string[] = ARC_ESCAPE_RETS.map((r) => `arc-escape:ret=${r}`);
 
-export const OWNERSHIP_DOMAINS = ['death', 'array-store', 'error-exit', 'spawn-join', 'cascade', 'error-path', 'throw-site', 'move', 'borrow-arg', 'borrow-prim', 'borrow-local', 'borrow-return', 'borrow-quarantine', 'borrow-await', 'arc-assign', 'arc-field', 'arc-death', 'weak-flow', 'arc-reject', 'arc-escape'] as const;
+export const CLONE_FORM_CELLS: string[] = cross(CLONE_FORM_TARGETS, CLONE_FORM_ENTRIES, (t, e) => `clone-form:target=${t};entry=${e}`);
+
+export const CLONE_PAYLOAD_CELLS: string[] = CLONE_PAYLOAD_WHATS.map((w) => `clone-payload:what=${w}`);
+
+export const CLONE_ESCAPE_CELLS: string[] = CLONE_ESCAPE_VIAS.map((v) => `clone-escape:via=${v}`);
+
+export const CLONE_GATE_CELLS: string[] = cross(CLONE_GATE_TARGETS, CLONE_GATE_ENTRIES, (t, e) => `clone-gate:target=${t};entry=${e}`);
+
+export const OWNERSHIP_DOMAINS = ['death', 'array-store', 'error-exit', 'spawn-join', 'cascade', 'error-path', 'throw-site', 'move', 'borrow-arg', 'borrow-prim', 'borrow-local', 'borrow-return', 'borrow-quarantine', 'borrow-await', 'arc-assign', 'arc-field', 'arc-death', 'weak-flow', 'arc-reject', 'arc-escape', 'clone-form', 'clone-payload', 'clone-escape', 'clone-gate'] as const;
 
 // Sorted lexicographically (guarded by the spec suite): stable order for
 // debt reports and cheap human diffing.
@@ -538,6 +604,10 @@ export const ALL_CELLS: string[] = [
   ...WEAK_FLOW_CELLS,
   ...ARC_REJECT_CELLS,
   ...ARC_ESCAPE_CELLS,
+  ...CLONE_FORM_CELLS,
+  ...CLONE_PAYLOAD_CELLS,
+  ...CLONE_ESCAPE_CELLS,
+  ...CLONE_GATE_CELLS,
 ].sort();
 
 export function domainOf(cell: string): string {
@@ -630,6 +700,11 @@ export function expectedKindOf(cell: string): 'ok' | 'error' {
   }
   if (cell.startsWith('arc-')) {
     return 'ok';
+  }
+  // clone (#447 E5): the implements-Clone gate refuses every target x entry
+  // combination (E025); form/payload/escape axes are legal-behavior pins.
+  if (cell.startsWith('clone-gate:')) {
+    return 'error';
   }
   // spawn-join / error-exit / cascade / error-path / throw-site
   return cell.includes('e415') ? 'error' : 'ok';

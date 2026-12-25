@@ -1,0 +1,5 @@
+// #447 E5 clone-gate:target=heap;entry=fn — the Clone gate applies to
+// structuredClone() on a @heap object exactly as to the .clone() entry.
+@heap class Point { x: i32; }
+let a = new Point();
+let b = structuredClone(a);
