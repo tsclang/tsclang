@@ -3188,3 +3188,36 @@ arc→arc остаётся зелёным.
 дополнен (E015 to Arc у let/const); спека 04-borrow.md — примечание к
 реализации (#455) + код ошибки в примере. Счётчики: 04-ownership 291 (+2),
 05/06/07/08 без изменений, matrix-audit 267/0 debt.
+
+## 98. #456 — Ref при живом Mut: E014 симметрично + две попутные раны (2026-12-25)
+
+**Рана**: `const r: Ref<Box> = b` при живом `m: Mut<Box> = b` компилировалась
+чисто — правило 2 (Mut+Ref взаимоисключающи) проверялось односторонне
+(Mut-при-Ref → E014, обратный порядок молчал).
+
+**Фикс (3 правки)**: (1) vardecl.ts Ref-Ident-ветка — гейт
+`if (srcSym._mutBorrowedBy) throw E014` перед `_trackRefBorrow` (зеркало
+Mut-ветки ниже); (2) **утечка флага заёма** — borrow-tracker.onScopeExit чистил
+опечатанное `_mutBorrowed` вместо `_mutBorrowedBy`: Mut из мёртвого скоупа
+«жил» вечно → ложные E012/E014 позже. Мёртвое поле `_mutBorrowed` удалено из
+SymbolInfo (жило только через `[key: string]: any`); (3) **`const m: Mut<T>`
+ломал запись** — varDecl-квалификатор `const` протекал на pointee:
+`const Box *m` → `m.value = 5` = invalid C (gcc: read-only object). Для
+объявленного `Mut<T>` квалификатор гасится (resolveType уже кодирует
+константность: Mut → `T *`, Ref → `const T *`; Mut-параметры и так эмитили
+`Box *`).
+
+**E014-диагностика** переписана нейтрально к направлению («cannot borrow
+'{name}' — a Mut<T> and a Ref<T> cannot be active on it at the same time»),
+body показывает оба порядка. Корпус пиннит только `error[E014]` — смена
+текста безопасна.
+
+**Готча на будущее**: `[key: string]: any` в SymbolInfo прячет опечатки в
+ad-hoc полях — при добавлении borrow-флагов декларировать их явно.
+
+**Изменения**: кейсы err-ref-while-mut-e014 ([E]) + ref-after-dead-mut ([R],
+`5`, пин scope-release: `Box *m` в блоке → `const Box *r` после);
+BORROW_LOCAL_NA очищена → 268 клеток / 0 debt; coverage-map +2; спека
+04-borrow.md (правило 2 — оба порядка + код ошибки) и 04-invariants.md
+(строка ref-при-mut → покрыто). Счётчики: 04-ownership 293 (+2), 05/06/07/08
+без изменений.

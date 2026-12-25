@@ -613,6 +613,14 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     note: 'Mut-var binding pose of the same E013 cell',
   },
   '04-ownership/ownership/err-mut-while-ref': { cells: ['borrow-local:kind=mut;from=ref-active'] },
+  '04-ownership/ownership/err-ref-while-mut-e014': {
+    cells: ['borrow-local:kind=ref;from=mut-active'],
+    note: '#456: rule 2 is symmetric — a Ref over a live Mut refuses with the same E014',
+  },
+  '04-ownership/ownership/ref-after-dead-mut': {
+    cells: ['borrow-local:kind=ref;from=let'],
+    note: '#456 scope-release pin: the Mut dies with its block, the owner lends a Ref again right after',
+  },
   '04-ownership/ownership/err-mut-while-ref-active': {
     cells: ['borrow-local:kind=mut;from=ref-active'],
     note: 'Mut argument while a Ref is live in scope — same E014 cell',

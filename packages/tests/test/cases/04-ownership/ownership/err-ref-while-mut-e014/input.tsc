@@ -1,0 +1,13 @@
+// #456 borrow-local:kind=ref;from=mut-active — rule 2 is symmetric: while a
+// Mut is live on the source, a Ref must refuse exactly like the reverse order.
+class Box {
+    value: i32;
+    constructor(v: i32) { this.value = v; }
+}
+function main(): void {
+    let b = new Box(1);
+    const m: Mut<Box> = b;
+    const r: Ref<Box> = b;
+    console.log(m.value);
+    console.log(r.value);
+}

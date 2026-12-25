@@ -250,7 +250,7 @@ export type BorrowPrimCell =
 //                 exclusivity), Mut refuses (E013);
 //   ref-active  — a live Ref re-borrows as Ref (rule 3), Mut refuses (E014);
 //   mut-active  — a live Mut: re-Mut refuses (E012, rule 1); Ref-while-Mut
-//                 needs rule 2 checked backwards — compiles clean, #456;
+//                 refuses too — rule 2 is symmetric (#456);
 //   field-const — borrowing a field off a const owner: E018 (the owner
 //                 cannot lend interior mutability it does not have).
 
@@ -267,12 +267,10 @@ export const BORROW_LOCAL_SOURCES = [
 export type BorrowLocalCell =
   `borrow-local:kind=${(typeof BORROW_LOCAL_KINDS)[number]};from=${(typeof BORROW_LOCAL_SOURCES)[number]}`;
 
-// Blocked by open bug #456 (stage C rule): a Ref created while a Mut is live
-// compiles clean — checker rule 2 (unique Mut) is one-way.
-export const BORROW_LOCAL_NA: Partial<Record<BorrowLocalCell, string>> = {
-  'borrow-local:kind=ref;from=mut-active':
-    'Ref created while a Mut is active compiles clean — rule 2 is one-way — #456',
-};
+// Blocked by open bugs (stage C rule): none — #456 (a Ref created while a Mut
+// is live) landed with the symmetric rule-2 gate; the cell ships with its
+// covering case.
+export const BORROW_LOCAL_NA: Partial<Record<BorrowLocalCell, string>> = {};
 
 // ---------------------------------------------------------------------------
 // Domain: borrow-return — returning a Ref/Mut from a function (#447 E3b).

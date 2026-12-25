@@ -280,17 +280,23 @@ Fix: declare x as \`let\` if you need a mutable borrow, or use Ref<T>.
   E014: {
     code: 'E014',
     severity: 'error',
-    title: 'mutable borrow while immutable borrow active',
-    message: `cannot create mutable borrow of '{name}' while immutable borrow is active`,
-    help: ['release all Ref<T> borrows before creating a Mut<T>', 'use Ref<T> if you only need read access'],
+    title: 'mutual borrow exclusion violated',
+    // #456: rule 2 is symmetric — the message must not hardcode a direction
+    // (a Ref over a live Mut rejects the same way as a Mut over a live Ref).
+    message: `cannot borrow '{name}' — a Mut<T> and a Ref<T> cannot be active on it at the same time`,
+    help: ['release the active borrow before creating the opposite kind', 'use Ref<T> if you only need read access'],
     body: `
-You cannot create a mutable borrow (Mut<T>) while an immutable borrow
-(Ref<T>) is still active — readers would see torn data.
+A Mut<T> and a Ref<T> on the same value cannot be active at the same time
+(readers would see torn data written through the Mut). Rule 2 holds in both
+orders:
 
   const r = Ref<T>(x);
   const m = Mut<T>(x);   // error[E014]: x is immutably borrowed
 
-Fix: release the Ref<T> first, or use Ref<T> for the second borrow too.
+  const m2 = Mut<T>(x);
+  const r2 = Ref<T>(x);  // error[E014]: x is mutably borrowed
+
+Fix: release the active borrow first, or use Ref<T> for both borrows.
 `,
   },
 

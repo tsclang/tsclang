@@ -51,7 +51,10 @@ export interface SymbolInfo {
   // registered for them and the flag propagates through further aliases.
   _catchBorrow?: boolean;
   _refBorrowCount?: number;
-  _mutBorrowed?: boolean;
+  // #456: `_mutBorrowedBy` (the borrower id string, set by the vardecl /
+  // call-site Mut paths, cleared on scope exit / after the call statement)
+  // rides on the index signature below; the vestigial `_mutBorrowed`
+  // boolean is gone — nothing ever set it.
   _mutQuarantined?: boolean;
   _quarantinedBy?: string | null;
 

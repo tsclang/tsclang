@@ -53,7 +53,11 @@ export class BorrowTracker {
 
     const mutB = this._scopeMutBorrowStack.pop()!;
     for (const sym of mutB) {
-      delete sym._mutBorrowed;
+      // #456: the flag is `_mutBorrowedBy` (the borrower id string set by the
+      // vardecl/call-site Mut paths) — this used to clear a vestigial
+      // `_mutBorrowed`, leaking the borrow past the scope and making later
+      // borrows of the source refuse spuriously.
+      delete sym._mutBorrowedBy;
     }
   }
 

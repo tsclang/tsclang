@@ -2003,8 +2003,14 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                   else if (_retAnn.name === 'Mut') _retBorrowMode = 'Mut';
                 }
               }
-              // Suppress const if flagged by array element return, parse() result, or Mut return
-              const effQual = (ctx._lastArrayElemReturn || ctx._lastSuppressConst || _retBorrowMode === 'Mut') ? '' : qualifier;
+              // Suppress const if flagged by array element return, parse() result, or Mut return.
+              // #456: a `const m: Mut<T>` binding is const only as a binding
+              // (not rebindable) — the qualifier must not leak onto the
+              // pointee (resolveType already encodes it: Mut → `T *`,
+              // Ref → `const T *`), or writes through the Mut emit into a
+              // read-only object (invalid C).
+              const _declIsMut = typeAnn?.kind === 'TypeRef' && typeAnn.name === 'Mut';
+              const effQual = (ctx._lastArrayElemReturn || ctx._lastSuppressConst || _retBorrowMode === 'Mut' || _declIsMut) ? '' : qualifier;
               ctx._lastArrayElemReturn = undefined;
               ctx._lastSuppressConst = undefined;
               // D6: Conservative lifetime binding — borrow all Ref/Mut arguments
@@ -2089,7 +2095,15 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
                 if (srcSym && !srcSym.isPointer && !srcSym.ctype?.endsWith('*')) {
                   initC = `&${initC}`;
                 }
-                if (srcSym) ctx._trackRefBorrow(srcSym);
+                if (srcSym) {
+                  // #456: rule 2 is symmetric — while a Mut is live on the
+                  // source, a Ref must refuse exactly like the reverse order
+                  // (Mut over a live Ref is the E014 branch below).
+                  if (srcSym._mutBorrowedBy) {
+                    throw ctx.errorCode('E014', init, { name: init.name });
+                  }
+                  ctx._trackRefBorrow(srcSym);
+                }
               }
               if (init.kind === 'Ident' && typeAnn?.kind === 'TypeRef' && typeAnn.name === 'Mut' && ctype.endsWith('*')) {
                 const srcSym = ctx.lookup(init.name);

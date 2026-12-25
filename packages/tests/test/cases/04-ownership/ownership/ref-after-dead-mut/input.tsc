@@ -1,0 +1,15 @@
+// #456 pin: a Mut binding dies with its scope — the source lends a Ref again
+// right after the block (scope-exit release, no lexical leak of the flag).
+class Box {
+    value: i32;
+    constructor(v: i32) { this.value = v; }
+}
+function main(): void {
+    let b = new Box(1);
+    {
+        const m: Mut<Box> = b;
+        m.value = 5;
+    }
+    const r: Ref<Box> = b;
+    console.log(r.value);
+}

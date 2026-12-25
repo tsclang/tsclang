@@ -93,11 +93,14 @@ Deny-set шире, чем у E106 (Arc/Weak): включены decimal (`d8`–`
    let r2: Mut<number[]> = a;   // ошибка: уже есть активный Mut
    ```
 
-2. **Нельзя Mut + Ref одновременно**
+2. **Нельзя Mut + Ref одновременно** (правило симметрично, #456 — оба порядка дают E014)
    ```typescript
    let a = [1, 2, 3];
    let r1: Ref<number[]> = a;
-   let r2: Mut<number[]> = a;   // ошибка: a уже заимствован как Ref
+   let r2: Mut<number[]> = a;   // ошибка[E014]: a уже заимствован как Ref
+
+   let m1: Mut<number[]> = a;
+   let r3: Ref<number[]> = a;   // ошибка[E014]: a уже заимствован как Mut
    ```
 
 3. **Можно несколько Ref одновременно**
