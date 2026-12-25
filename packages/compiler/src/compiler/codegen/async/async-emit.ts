@@ -138,6 +138,41 @@ export function emitAsyncFunc(ctx: CodeGenContext, node: FuncDecl, opts?: { this
       }
     }
 
+    // #409: pull stored-promise callees defined below this function BEFORE
+    // the body scan — the scan registers `const p = b()` as deferred only
+    // when b already sits in _asyncFuncs, and a b declared later used to
+    // leave the registration to call-dispatch's E415 (order dependence П2
+    // breaks). The pull must not live in the scan branch itself: a pulled
+    // callee's emitAsyncFunc clears the per-function registries and swaps
+    // ctx._preScanTypes mid-walk, wiping entries earlier statements
+    // registered. Pulling here mirrors the await route — _collectAwaitStates
+    // above already pulls its forward callees the same way, before the scan
+    // populates anything. Stored cycles are already rejected (E429 pre-scan),
+    // so these pulls terminate; self-registration at the top of this
+    // function guards the mutual-pull pose regardless.
+    {
+      const _pullStoredCallees = (nd: unknown): void => {
+        if (!nd || typeof nd !== 'object') return;
+        if (Array.isArray(nd)) { nd.forEach(_pullStoredCallees); return; }
+        const n = nd as Record<string, unknown>;
+        // Don't recurse into nested function bodies
+        if (n.kind === 'FuncDecl' || n.kind === 'ArrowFunc') return;
+        if (n.kind === 'VarDecl') {
+          const init = n.init as Record<string, unknown> | undefined;
+          const callee = init?.callee as Record<string, unknown> | undefined;
+          if (init?.kind === 'Call' && callee?.kind === 'Ident'
+              && ctx._asyncFuncNames.has(callee.name as string)
+              && !ctx._asyncFuncs.has(callee.name as string)) {
+            ctx.tryPullPendingFunc(callee.name as string);
+          }
+        }
+        for (const v of Object.values(n)) {
+          if (v && typeof v === 'object') _pullStoredCallees(v);
+        }
+      };
+      _pullStoredCallees(body);
+    }
+
     // Scan fields and collect sub-state fields (also pre-emits any spawn env/fn)
     const { paramFields, bodyFields, inlined, inlinedTypes, spawnInfos } = ctx._scanAsyncBody(params, body);
     const awaitStates = ctx._collectAwaitStates(body);

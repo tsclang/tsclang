@@ -241,6 +241,86 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
       }
     }
 
+    // Pre-scan: stored-promise cycles (#409) — `a` stores b(), `b` stores
+    // a(), and no await ever consumes the promises. A stored call only
+    // starts at its first await (#362 p.2), so a stored-only cycle is a dead
+    // component: TS would run both calls eagerly at the stores, and
+    // compiling to "runs nothing" would be a silent divergence. Reject it
+    // loudly — the stored analogue of the E307 await-cycle guard. Detecting
+    // before any emission also lets the on-demand pulls of forward-defined
+    // stored callees stay cycle-free by construction.
+    {
+      const asyncNames = new Set<string>();
+      for (const node of ast.body) {
+        const n = node.kind === 'Export' ? node.decl : node;
+        if (n?.kind === 'FuncDecl' && n.async && n.name) asyncNames.add(n.name);
+      }
+      const storedGraph = new Map<string, Set<string>>();
+      // Self-edges are excluded: a self-stored recursive call that nothing
+      // awaits is warn-only (W006, pinned by async/warn-async-recursion) —
+      // only MUTUAL cross-function cycles are the dead component E429
+      // rejects.
+      const _collectStores = (nd: unknown, owner: string, result: Set<string>) => {
+        if (!nd || typeof nd !== 'object') return;
+        if (Array.isArray(nd)) { nd.forEach((x: unknown) => _collectStores(x, owner, result)); return; }
+        const n = nd as Record<string, unknown>;
+        // Don't recurse into nested function bodies
+        if (n.kind === 'FuncDecl' || n.kind === 'ArrowFunc') return;
+        if (n.kind === 'VarDecl') {
+          const init = n.init as Record<string, unknown> | undefined;
+          const callee = init?.callee as Record<string, unknown> | undefined;
+          if (init?.kind === 'Call' && callee?.kind === 'Ident'
+              && callee.name !== owner && asyncNames.has(callee.name as string)) {
+            result.add(callee.name as string);
+          }
+        }
+        for (const v of Object.values(n)) {
+          if (v && typeof v === 'object') _collectStores(v, owner, result);
+        }
+      };
+      for (const node of ast.body) {
+        const n = node.kind === 'Export' ? node.decl : node;
+        if (n?.kind === 'FuncDecl' && n.async && n.body) {
+          const stores = new Set<string>();
+          _collectStores(n.body, n.name, stores);
+          storedGraph.set(n.name, stores);
+        }
+      }
+      const visitedStored = new Set<string>();
+      const inStackStored = new Map<string, number>();
+      const pathStored: string[] = [];
+      const _dfsStored = (fn: string) => {
+        if (inStackStored.has(fn)) {
+          const cycle = pathStored.slice(inStackStored.get(fn));
+          const cycleStr = [...cycle, fn].join(' → ');
+          throw ctx.errorCode('E429', null, { detail: `stored-promise cycle ${cycleStr}: recursive async needs a heap-allocated state machine (not supported yet); with no await consuming them the cycle is also dead code — nothing can ever run` });
+        }
+        if (visitedStored.has(fn)) return;
+        inStackStored.set(fn, pathStored.length);
+        pathStored.push(fn);
+        for (const callee of (storedGraph.get(fn) ?? [])) {
+          if (storedGraph.has(callee)) _dfsStored(callee);
+        }
+        pathStored.pop();
+        inStackStored.delete(fn);
+        visitedStored.add(fn);
+      };
+      for (const fn of storedGraph.keys()) {
+        try {
+          _dfsStored(fn);
+        } catch (e) {
+          // Same bagging as the E307 pre-scan above (runner contract)
+          if ((e as Record<string, unknown>)?.isTscError) {
+            const bag = new Error('compilation failed') as Error & { isTscErrorBag: boolean; errors: unknown[] };
+            bag.isTscErrorBag = true;
+            bag.errors = [e];
+            throw bag;
+          }
+          throw e;
+        }
+      }
+    }
+
     // Pre-scan: recursion detection when no-recursion strict rule is set
     if (ctx._strictRules?.has('no-recursion')) {
       // Build call graph: funcName → Set of called top-level funcNames

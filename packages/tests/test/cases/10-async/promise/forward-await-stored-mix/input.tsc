@@ -1,0 +1,14 @@
+// [R] #409: a forward await AND a stored promise in one body — the pull of
+// the forward callee must not wipe the stored registration (the registries
+// are per-function and cleared at every emitAsyncFunc entry; pulls fire
+// before the scan populates them).
+async function c(): Promise<void> { console.log("c"); }
+async function a(): Promise<void> {
+    const p1 = c();
+    const v = await b();
+    await p1;
+}
+async function b(): Promise<void> {
+    console.log("b");
+}
+async function main(): Promise<void> { await a(); }

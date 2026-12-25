@@ -1,0 +1,10 @@
+// [E] #409: mutual stored-promise cycle — a stores b(), b stores a(), and
+// no await ever starts either call. Nothing outside the cycle can run it;
+// the honest error is the stored analogue of E307's await-cycle rejection.
+async function a(): Promise<void> {
+    const p = b();
+}
+async function b(): Promise<void> {
+    const q = a();
+}
+async function main(): Promise<void> { await a(); }

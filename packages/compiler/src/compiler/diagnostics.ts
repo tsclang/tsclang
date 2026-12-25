@@ -1674,6 +1674,31 @@ until the widening is designed.
 `,
   },
 
+  E429: {
+    code: 'E429',
+    severity: 'error',
+    title: 'stored-promise cycle',
+    message: `{detail}`,
+    help: [
+      `a stored promise only starts at its first 'await p' — if nothing awaits it, the call never starts`,
+      `break the cycle: await the stored promise in one of its members, or make the call a plain awaited call`,
+    ],
+    body: `
+Mutual stored promises form a cycle TSClang cannot lower: if awaits
+consume them the state structs nest into each other (recursive async
+needs a heap-allocated state machine, not supported yet — E307's reason),
+and if nothing awaits them the cycle is a dead component (a stored call
+only starts at its first await, #362 p.2) that TS would have run eagerly
+at the stores. Either way compiling on silently would diverge from TS,
+so the cycle is rejected. Self-stored recursion that nothing awaits
+stays warn-only (W006). This guard also keeps the on-demand pulls of
+forward-defined stored callees (#409) free of cycle checks.
+
+  async function a(): Promise<void> { const p = b(); }   // error[E429]
+  async function b(): Promise<void> { const q = a(); }
+`,
+  },
+
   // ── E4xx: Runtime panics ─────────────────────────────────────────────────
   E401: {
     code: 'E401',

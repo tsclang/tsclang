@@ -3357,3 +3357,40 @@ scan.ts:188 тайпит Ident-init только из preScanTypes — catch-п�
 
 Спека: 10-async.md, bullet после if/loop-гейтов (await в catch-арме + подтекст
 #446). Счётчики: 10-async 248 (+1).
+
+## 103. #409 — stored promise forward-defined callee: pre-pass pull + E429 stored-циклы (2026-12-25)
+
+Рана: `const p = b()` в async `a` давал E415, когда `b` объявлена НИЖЕ `a` —
+порядко-зависимость (П2: TS хостит декларации). Scan-ветка stored-promise
+(scan.ts:102) требует `ctx._asyncFuncs.has(callee)` в момент скана; pull был
+только у await-маршрута (`_awaitInfoOf` → tryPullPendingFunc).
+
+Ключевая находка (почему фикс НЕ «pull в scan-ветке», как предлагал issue):
+pull внутри скана запускает полный emitAsyncFunc(callee), который на входе
+чистит per-function реестры (`_deferredPromises.clear()` и ещё три,
+async-emit.ts:104-109) и подменяет `ctx._preScanTypes` (:144 null'ит) —
+посреди обхода тела это затирает регистрации earlier-stmts и типы последующих.
+Сегодня всё безопасно потому, что await-маршрут тянет в `_collectAwaitStates`
+на :132 — СТРОГО ДО `_scanAsyncBody` на :142, когда реестры ещё пусты.
+Фикс зеркалит этот прецедент: **pre-pass pull в emitAsyncFunc до скана** —
+обход тела, VarDecl с init `Call{callee: Ident}` где callee ∈ `_asyncFuncNames`
+(собирается по всей программе ДО эмиссии, program.ts:695) и ещё не в
+`_asyncFuncs` → tryPullPendingFunc. Pull'и терминированы: self-registration
+`_asyncFuncs.set` (async-emit.ts:115) до скана + E429-пре-скан (ниже).
+
+**E429 (новый код):** взаимные stored-циклы (`a` хранит `b()`, `b` хранит
+`a()`) — program-level DFS по stored-графу сразу за E307-блоком. Само-ребра
+ИСКЛЮЧЕНЫ: self-stored без await — warn-only W006 (запинено
+`async/warn-async-recursion` c expected.warning; П6 — не ломать). Сообщение
+честно для обеих поз: цикл с await'ами — непостроимая вложенность стейт-
+структур (причина E307), без await'ов — мёртвый компонент (в TS оба вызова
+стартовали бы eagerly). Готча будущего: E307-коллектор видит только
+`await <Call>` — `await p` на Ident не в графе, т.е. stored-рекурсия с await
+ловится E429, не E307 (осознанно).
+
+Тесты: `10-async/promise/{forward-stored-await, forward-stored-never-awaited,
+forward-await-stored-mix}` [R] + `err-stored-mutual-cycle` [E]. Mix-кейс —
+регрессия на wipe-hazard (pull forward-await + stored в одном теле).
+Спека: 10-async.md (Stored promises: порядок + dead + E429; E307-статус),
+10-async-ownership.md §197 digest. Счётчики: 10-async 252 (+4), все фазы
+зелёные, guard 28/28.

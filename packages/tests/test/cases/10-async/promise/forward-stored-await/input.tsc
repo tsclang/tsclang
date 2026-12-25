@@ -1,0 +1,13 @@
+// [R] #409: a stored promise whose callee is defined BELOW the caller.
+// TS hoists function declarations, so declaration order must not decide
+// whether `const p = b()` compiles (П2). The call stays deferred until the
+// first `await p` (#362 p.2) — b's body runs there, then a resumes.
+async function a(): Promise<void> {
+    const p = b();
+    await p;
+    console.log("a");
+}
+async function b(): Promise<void> {
+    console.log("b");
+}
+async function main(): Promise<void> { await a(); }

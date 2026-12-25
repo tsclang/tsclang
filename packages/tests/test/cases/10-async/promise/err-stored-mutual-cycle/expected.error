@@ -1,0 +1,2 @@
+stored-promise cycle a → b → a: recursive async needs a heap-allocated state machine
+error[E429]

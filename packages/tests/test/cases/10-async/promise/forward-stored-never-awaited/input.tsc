@@ -1,0 +1,11 @@
+// [R] #409: a stored promise that is never awaited stays deferred — the
+// call never starts (dead store, #362 p.2 model). The callee being defined
+// below must not change that: the output has no "b".
+async function a(): Promise<void> {
+    const p = b();
+    console.log("a");
+}
+async function b(): Promise<void> {
+    console.log("b");
+}
+async function main(): Promise<void> { await a(); }
