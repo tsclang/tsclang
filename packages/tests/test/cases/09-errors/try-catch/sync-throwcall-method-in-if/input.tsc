@@ -1,0 +1,15 @@
+// #450: a throws METHOD called inside an if branch of a try body shares
+// the control-flow divert route (MethodInfo mirrors the Result fields).
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+class Svc {
+    n: i32;
+    constructor(n: i32) { this.n = n; }
+    fail(p: string): void throws AppError { throw new AppError(p); }
+}
+function main(): void {
+    const s = new Svc(1);
+    try {
+        if (s.n === 1) { s.fail("boom"); }
+        console.log("unreachable");
+    } catch (e: AppError) { console.log(e.message); }
+}

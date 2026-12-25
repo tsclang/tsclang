@@ -1,0 +1,17 @@
+// #450: partial divert — a union-throws call inside an if branch: classes
+// an arm covers divert into it, the single leftover propagates out of the
+// throws function re-wrapped from its union slot member.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+class OtherErr extends Error { constructor(msg: string) { super(msg); } }
+function failU(p: string, a: boolean): void throws AppError | OtherErr { if (a) throw new AppError(p); throw new OtherErr(p); }
+function relay(a: boolean): void throws OtherErr {
+    let i: i32 = 1;
+    try {
+        if (i === 1) { failU("boom", a); }
+        console.log("unreachable");
+    } catch (e: AppError) { console.log(e.message); }
+}
+function main(): void {
+    try { relay(false); } catch (e: OtherErr) { console.log("relay:", e.message); }
+    try { relay(true); } catch (e: OtherErr) { console.log("no"); }
+}

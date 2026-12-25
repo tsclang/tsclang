@@ -3001,3 +3001,50 @@ if-in-try [E] (пиннинг: if-текст внутри try-региона —
 fallback); 04-invariants.md и ownership.ts — формулировки «деградирует» →
 «громкий E415». Клетки `throw-site:ctx=async;site={in-if,in-loop}`
 остаются красными до реализации slicing — но теперь с честным отказом (П6).
+
+## 92. #450 — sync throws-call в control flow try-тела: диверт вместо ложного E415 / молчаливого проглатывания (2026-12-25)
+
+**Рана** (issue #450, двойной корень): вызов throws-функции внутри
+`if`/loop в try-теле. (а) Braced: ExprStmt-чекер
+`!ctx._throwsCtx && !ctx._inMathTry && expr.kind === 'Call'` не видел живой
+`ctx._syncTryInfo` (ставится на эмиссию try-тела, жива в потомках) → ложный
+E415 «requires error handling». (б) Braceless: If-кейс «Inline (no else)»
+пихал консеквент через `ctx.exprToC` напрямую `if (test) exprC;` — минуя
+ExprStmt-обработчик: Result отброшен, catch молча не срабатывает.
+
+**Диагностика сузила рану** (probe450 a1-a4/p4): async-позы НЕ были раной —
+await закрыт #449 (громкий E415), прямой throw в async if/loop работал;
+sync прямой throw (p4) работал. Рана — только sync throws-call в control
+flow try-тела (функции и методы).
+
+**Фикс** (control-flow.ts): divert-ветка в ExprStmt-кейсе при живом
+`ctx._syncTryInfo` и `symLike._isThrowsFunc` (symLike: SymbolInfo |
+MethodInfo — у MethodInfo есть `_resultErrTypes/_resultType/_resultIsVoid/
+_resultValueType`, `_wrapErrForCaller` читает только `_resultErrTypes` →
+методы приземлились бесплатно). Вызов → `_res_N`; скрининг
+`_screenSyncDivertArms` (матчит классы по `_coversErrClass` против arms,
+upcast-arms — `_upcastReleases`-гейт) и эмиссия `_emitSyncDivertArms`
+(`if (!_res_N.ok) [tag-цепочка] { _caught_K_A = …; goto _catch_K_A; }`)
+выведены из #448-кода match.ts в control-flow.ts — разделяются обоими.
+Гото перепрыгивает `Result_free` → слот arm'а = единственный владелец.
+Uncovered: точный E415 «throws … inside try propagates …: no enclosing
+catch clause matches» (без throws) / propagation-остаток (репак из
+union-члена `._idx`; поднабор >1 — громкий E415 по правилу #448).
+Value-плечо не-void: `droppedValueRelease` на happy path. Braceless-поза:
+guard `!_bareThrowsCallExpr(ctx, consequent.expr)` в If-кейсе — bare
+throws-call форсируется в блочную форму.
+
+**Готчи**: (1) ESM-цикл control-flow ⇄ match осознанный — оба экспортируют
+function declarations (hoisted), безопасен в рантайме; закомментирован в
+импорте. (2) `droppedValueRelease` в match.ts возвращает строку С `;` —
+не срезать `;` при инлайне в `if (res.ok) { … }` (валидный C требует её).
+(3) Раннер через dist → `pnpm build` перед прогонами.
+
+**Кейсы**: sync-throwcall-in-if / -in-if-braceless / -in-loop /
+sync-throwcall-method-in-if / sync-throwcall-partial [R],
+err-sync-throwcall-uncovered [E]. 09-errors 194 (+6), 04-ownership 283,
+10-async 243, ownership-matrices 28. Спека: 09-errors.md — #450-фраза в
+divert-блоке (#436/#437) + перекрёстная ссылка в #448-блоке;
+04-invariants.md стр. 90 (throw-site: call-вариант дивертит, красная поза
+только async await #449). Матрицы: coverage-map +7 записей, ownership.ts —
+комментарий приземлён.

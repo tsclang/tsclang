@@ -1,0 +1,13 @@
+// #450 braceless pose: `if (c) fail(...)` used to bypass the ExprStmt
+// checker entirely — the call compiled, the Result was discarded and the
+// error silently swallowed (catch never fired). The divert must fire here
+// too (block form forced for bare throws calls).
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(p: string): void throws AppError { throw new AppError(p); }
+function main(): void {
+    let i: i32 = 1;
+    try {
+        if (i === 1) fail("boom");
+        console.log("unreachable");
+    } catch (e: AppError) { console.log(e.message); }
+}

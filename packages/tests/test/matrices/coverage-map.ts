@@ -260,11 +260,35 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   },
   '09-errors/try-catch/sync-throw-in-if': {
     cells: ['throw-site:ctx=sync;site=in-if'],
-    note: 'direct throw inside an if in the try body; the throws-call variant of this pose is red (#450)',
+    note: 'direct throw inside an if in the try body; the throws-call variant is pinned by sync-throwcall-in-if (#450)',
   },
   '09-errors/matrix/mx-sync-throw-in-loop': {
     cells: ['throw-site:ctx=sync;site=in-loop'],
-    note: 'throw from mid-loop inside the try body: 2 rounds then catch, payload owned once (direct throw; the call variant is red, #450)',
+    note: 'throw from mid-loop inside the try body: 2 rounds then catch, payload owned once (direct throw; the call variant is pinned by sync-throwcall-in-loop, #450)',
+  },
+  '09-errors/try-catch/sync-throwcall-in-if': {
+    cells: ['throw-site:ctx=sync;site=in-if'],
+    note: 'throws call in a braced if branch diverts into the live sync-try arms — was a false E415 (#450)',
+  },
+  '09-errors/try-catch/sync-throwcall-in-if-braceless': {
+    cells: ['throw-site:ctx=sync;site=in-if'],
+    note: 'braceless `if (c) fail()`: block form forced for bare throws calls — was a silent swallow (#450)',
+  },
+  '09-errors/try-catch/sync-throwcall-in-loop': {
+    cells: ['throw-site:ctx=sync;site=in-loop'],
+    note: 'throws call mid-loop: divert fires on the failing iteration, earlier ones complete (#450)',
+  },
+  '09-errors/try-catch/sync-throwcall-method-in-if': {
+    cells: ['throw-site:ctx=sync;site=in-if'],
+    note: 'throws method shares the control-flow divert route (MethodInfo mirrors the Result fields, #450)',
+  },
+  '09-errors/try-catch/sync-throwcall-partial': {
+    cells: ['throw-site:ctx=sync;site=in-if'],
+    note: 'partial divert: union classes an arm covers divert, the single leftover re-wraps from its union slot member and propagates (#450)',
+  },
+  '09-errors/try-catch/err-sync-throwcall-uncovered': {
+    cells: [],
+    note: 'error contract, no cell: uncovered call class inside try rejects with the precise propagation text (#450)',
   },
   '09-errors/matrix/mx-sync-multi-throw-loop': {
     cells: ['error-exit:ctx=sync;exit=union-catch'],

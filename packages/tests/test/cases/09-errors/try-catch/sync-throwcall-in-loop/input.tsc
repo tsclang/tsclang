@@ -1,0 +1,12 @@
+// #450 mid-loop pose: a throws call inside a loop body of a try diverts to
+// the arm on the failing iteration; earlier iterations run to completion.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(p: string): void throws AppError { throw new AppError(p); }
+function main(): void {
+    try {
+        for (let i: i32 = 0; i < 3; i++) {
+            console.log("r");
+            fail("boom");
+        }
+    } catch (e: AppError) { console.log(e.message); }
+}

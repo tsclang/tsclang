@@ -1,0 +1,12 @@
+// #450: a throws call inside an if branch whose class no catch arm covers
+// rejects with the precise propagation text — the call is already inside
+// try/catch, a bare "requires error handling" would mislead.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+class OtherErr extends Error { constructor(msg: string) { super(msg); } }
+function fail(p: string): void throws OtherErr { throw new OtherErr(p); }
+function main(): void {
+    let i: i32 = 1;
+    try {
+        if (i === 1) { fail("boom"); }
+    } catch (e: AppError) { console.log(e.message); }
+}

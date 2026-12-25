@@ -1,0 +1,13 @@
+// #450: a throws call inside a braced if branch of a try body diverts into
+// the enclosing catch arm — the local handler wins, same as a direct throw
+// (#436). Used to be a false E415: the ExprStmt checker ignored the live
+// sync-try arms.
+class AppError extends Error { constructor(msg: string) { super(msg); } }
+function fail(p: string): void throws AppError { throw new AppError(p); }
+function main(): void {
+    let i: i32 = 1;
+    try {
+        if (i === 1) { fail("boom"); }
+        console.log("unreachable");
+    } catch (e: AppError) { console.log(e.message); }
+}

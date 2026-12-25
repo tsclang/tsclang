@@ -111,9 +111,9 @@ export const ERROR_EXITS = [
 // only when the covering case can land (stage C rule, 04-invariants.md):
 //   async in-if / in-loop: state-machine slicing not implemented — await
 //     inside control flow in the try region rejects with a loud E415
-//     carrying the slicing text (#449, #450);
-//   sync in-loop throws-CALL variant: false E415 braced / silent swallow
-//     braceless (#450) — the cell ships on the direct-throw pose only.
+//     carrying the slicing text (#449). Direct throws work in those poses;
+//     the sync throws-CALL variant diverts too (#450: _screenSyncDivertArms
+//     + _emitSyncDivertArms in control-flow.ts, shared with #448).
 
 export const THROW_SITES_SYNC = [
   'top',    // throw (or awaited throwing call) directly in the try body
