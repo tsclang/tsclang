@@ -259,14 +259,19 @@ export function newToC(ctx: CodeGenContext, node: New, lines: string[], depth: n
         if (!sym) {
           throw ctx.errorCode('E412', node, { detail: `@arena("${arenaName}") names no binding in this scope — declare 'const ${arenaName} = Arena.new(N)' or pass it as a 'Mut<Arena>' parameter before "new ${name}()"` });
         }
+        // #402: a module-level arena is a renamed static global (prefix +
+        // name); resolve through the symbol's C alias exactly like Ident
+        // emission does — a bare TS name would reference an undeclared
+        // identifier in cross-module code (owner and importer alike).
+        const arenaC = sym._cAlias ?? arenaName;
         let arenaPtr: string;
         if (sym.ctype === 'Arena') {
           if (sym._isFnParam) {
             throw ctx.errorCode('E412', node, { detail: `"${arenaName}" is a by-value Arena parameter — allocations must go through the caller's arena; pass it as 'Mut<Arena>'` });
           }
-          arenaPtr = `&${arenaName}`;
+          arenaPtr = `&${arenaC}`;
         } else if (sym.ctype === 'Arena *') {
-          arenaPtr = arenaName;
+          arenaPtr = arenaC;
         } else if (sym.ctype === 'const Arena *') {
           throw ctx.errorCode('E412', node, { detail: `"${arenaName}" is a Ref<Arena> — allocations mutate the cursor; pass it as 'Mut<Arena>'` });
         } else {

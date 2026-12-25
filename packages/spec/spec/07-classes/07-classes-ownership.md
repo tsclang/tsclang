@@ -763,10 +763,13 @@ if (p != NULL) { Particle_free(p); }   // только деструктор, б�
 | Байндинг | C-форма | Правило |
 |---|---|---|
 | `let/const frame = Arena.new(N)` (локаль/глобаль) | `&frame` | bump по значению-курсору |
+| module-level `frame` в модуле / импорт `frame` (#402) | `&<prefix>_frame` | глобал переименован — C-имя через `_cAlias` символа (тот же механизм, что Ident-эмиссия) |
 | параметр `Mut<Arena>` (`Arena *`) | `frame` | уже указатель |
 | параметр `Ref<Arena>` (`const Arena *`) | — | `E412`: аллокация мутирует курсор |
 | by-value параметр `Arena` | — | `E412`: bump копии курсора развёл бы аллокации |
 | нет байндинга / не-Arena тип | — | `E412` |
+
+**Модульность (#402).** Арена — обычный module-level value: модуль-владелец объявляет и экспортирует её, импортёры резолвят имя через import, и все видят **ту же** арену (C-глобал по ссылке, не копию). Класс с `@arena(name)` может жить в другом модуле, чем арена. `reset()` — у владельца (напрямую или через экспортированную функцию-обёртку); время жизни не проверяется (reset раньше смерти объектов — UB, ответственность программиста). Детали — [12-modules.md](../12-modules/12-modules.md) «Арена в модулях».
 
 Тексты (`E412`): `@arena("nope") names no binding in this scope — declare 'const nope = Arena.new(N)' or pass it as a 'Mut<Arena>' parameter before "new X()"` · `"frame" is a by-value Arena parameter — allocations must go through the caller's arena; pass it as 'Mut<Arena>'` · `"frame" is a Ref<Arena> — allocations mutate the cursor; pass it as 'Mut<Arena>'` · `@arena("nope") must name an Arena binding — "nope" is int32_t, not Arena; use 'const nope = Arena.new(N)'`.
 

@@ -186,6 +186,35 @@ const buf: u8[256] = [0, ...]       // ✅ фиксированный масси
 | Singleton (embedded) | функция-геттер + статический буфер |
 | Буфер (embedded) | `const buf: u8[N] = [...]` |
 
+### Арена в модулях (#402)
+
+Арена (`Arena.new(N)`) — обычный module-level value, без отдельной формы объявления. Модуль-владелец объявляет и экспортирует её; импортёры получают **ту же** арену — переименованный static global по ссылке, не копию (консистентно с shared-mutable-global семантикой module-level `let`).
+
+```typescript
+// arenas.tsc — владелец арены
+export const frame = Arena.new(4096);
+export function resetFrame(): void { frame.reset(); }
+
+// main.tsc — импортёр: класс живёт здесь, память — у владельца
+import { frame, resetFrame } from "./arenas";
+
+@arena("frame")
+class Node { v: i32; constructor(v: i32) { this.v = v; } }
+
+function main(): void {
+    const a = new Node(10);   // tsc_arena_alloc(&arenas_frame, ...)
+    console.log(frame.used());
+    resetFrame();             // reset у владельца (обёртка)
+}
+```
+
+Правила:
+
+- C-имя арены — `<prefix>_<name>` (как у любого promoted static global); `new X()` арена-класса, `reset()`/`used()` эмитят C-имя через `_cAlias` символа — тот же механизм, что Ident-эмиссия.
+- Класс с `@arena(name)` может жить в другом модуле, чем арена: имя резолвится через import на new-сайте.
+- `reset()` — у владельца: напрямую или через экспортированную функцию-обёртку (пример выше). Мутация пересекает границы функций только как `Mut<Arena>` (см. 14-stdlib «Arena»).
+- Время жизни не проверяется: `reset()` раньше смерти объектов другого модуля — UB, ответственность программиста (то же правило, что в пределах одного файла).
+
 ## Path Aliases
 
 Path aliases — короткие имена для путей, избавляют от `../../..` в импортах:

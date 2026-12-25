@@ -144,7 +144,9 @@ export function _dispatchBuiltin(ctx: CodeGenContext, node: Call, lines: string[
     if (callee.kind === 'Member' && callee.object.kind === 'Ident') {
       const arenaSym = ctx.lookup(callee.object.name);
       if (arenaSym?.ctype === 'Arena') {
-        const objC = callee.object.name;
+        // #402: module-level arenas are renamed static globals — emit the
+        // symbol's C alias, not the bare TS name (same as Ident emission).
+        const objC = arenaSym._cAlias ?? callee.object.name;
         if (callee.prop === 'reset') {
           // #399 stage 3: a by-value Arena parameter holds a COPY of the
           // cursor — resetting it would silently strand the caller's view.
@@ -161,7 +163,8 @@ export function _dispatchBuiltin(ctx: CodeGenContext, node: Call, lines: string[
       // (Mut → "Arena *", Ref → "const Arena *") — no address-of. reset()
       // mutates, so the const Ref spelling is E412.
       if (arenaSym?.ctype === 'Arena *' || arenaSym?.ctype === 'const Arena *') {
-        const objC = callee.object.name;
+        // #402: renamed static global — same alias rule as the value branch.
+        const objC = arenaSym._cAlias ?? callee.object.name;
         if (callee.prop === 'reset') {
           if (arenaSym.ctype === 'const Arena *') {
             throw ctx.errorCode('E412', node, { detail: `'${objC}' is a Ref<Arena> parameter — reset() mutates; pass it as 'Mut<Arena>'` });

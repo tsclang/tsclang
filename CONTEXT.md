@@ -3622,3 +3622,52 @@ respawn-loop [R] (сериализация: job 0, job 1, main done, job 2), 4 �
 
 Счётчики: 10-async 260 кейсов (259 passed + 1 skipped), spawn-task 7;
 регресс 11-concurrency 52, book 6; всего 2999 passed / 8 skipped.
+
+## §110 — #402: арена в модульной системе (кросс-модульный C-алиас)
+
+**Суть.** Арена — обычный module-level value: модуль-владелец объявляет и
+экспортирует `const frame = Arena.new(N)`, импортёры видят ТУ ЖЕ арену
+(renamed static global по ссылке, не копию — консистентно с module-level
+`let` shared-mutable-global). Класс `@arena(name)` может жить в другом
+модуле, чем арена; `reset()` — у владельца (напрямую или через экспор-
+тированную обёртку). Время жизни не проверяется (чекер об аренах не
+знает): reset раньше смерти объектов — UB, ответственность программиста.
+Отдельная форма `declare arena` отвергнута (YAGNI).
+
+**Баг.** Модульная система переименовывает promoted static globals в
+`<prefix>_<name>` и разрешает TS-имя → C-имя через `sym._cAlias` — это
+механизм Ident-эмиссии (`expr/dispatch.ts:82`: `if (sym?._cAlias) return
+sym._cAlias`). Арена строила C-форму вручную из TS-имени в ТРЁХ местах,
+минуя `_cAlias`: арена-ветка new-сайта (`new-expr.ts`: `&${arenaName}` /
+голое имя для `Arena *`) и обе ветки member-call `reset()/used()`
+(`builtin.ts`: `objC = callee.object.name`). Кросс-модульно это давало
+невалидный C: глобал объявлен как `arenas_frame`, а все вызовы — `&frame`
+(undeclared identifier), и у владельца, и у импортёра. Фикс: все три места
+читают `sym._cAlias ?? tsName`. Без префикса (однофайловый /
+`Mut<Arena>`-параметр) fallback — прежнее поведение.
+
+**Готча CLI-кэша:** `compile.ts` ключует artifact-cache по
+`_cacheKey(src, modulePrefix, depCacheKeys)` — ВЕРСИЯ КОМПИЛЯТОРА в ключ
+не входит. После правки кодегена зонд молча вернул старый C для
+зависимости (`cache-hit-identical`) — main-файл пересобрался, а модуль
+вышел из кэша со старым багом. При пробах после правок компилятора —
+всегда `--no-cache`.
+
+**Механика rename (для будущих правок):** top-level VarDecl в dispatch.ts
+мутирует `node.name = prefix + orig` → visitStmt эмитит/дефайнит символ
+под C-именем → затем (`dispatch.ts:457-465`) `_sym._cAlias = cName` +
+`define(origName, _sym)`. Порядок фаз program.ts: Phase A.0 обходит
+funcRef-VarDecl'ы ДО функций (поэтому у resetFrame алиас уже стоит),
+Phase B — остальное в source order. Импортёры получают entry с `_cAlias`
+напрямую из `moduleExports` (`codegen.ts` define(localName, entry)).
+
+Проверки (без кейсов — по решению владельца): рантайм-зонд 2 модулей
+(30/20/0 — alloc у импортёра, reset у владельца, used до/после);
+однофайловый module-level и control value-импорт не задеты; прогоны
+14-stdlib/arena 15, drop-matrix 23, alloc-universal 12,
+13-build/alignment 16.
+
+Спека: 12-modules.md — «Арена в модулях (#402)» (пример + правила);
+07-classes-ownership.md — строка таблицы new-сайта + абзац модульности;
+14-stdlib.md — пункт в семантике Arena; INDEX — сводки 12 и таблица
+раздела.
