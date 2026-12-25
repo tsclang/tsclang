@@ -1,0 +1,11 @@
+// #447 E3b borrow-quarantine:ret=ref;act=method — read-only members on the
+// source stay legal under a Ref-return borrow (mutate-only quarantine).
+function getRefArr(a: Ref<i32[]>): Ref<i32[]> {
+    return a;
+}
+function main(): void {
+    let arr: i32[] = [1, 2, 3];
+    const r = getRefArr(arr);
+    console.log(arr.length);
+    console.log(r[0]);
+}

@@ -12,9 +12,22 @@ import {
   BORROW_ARG_NA,
   BORROW_ARG_PARAMS,
   BORROW_ARG_SOURCES,
+  BORROW_AWAIT_CELLS,
+  BORROW_AWAIT_FORMS,
+  BORROW_AWAIT_KINDS,
+  BORROW_LOCAL_CELLS,
+  BORROW_LOCAL_KINDS,
+  BORROW_LOCAL_NA,
+  BORROW_LOCAL_SOURCES,
   BORROW_PRIM_CELLS,
   BORROW_PRIM_KINDS,
   BORROW_PRIM_POSITIONS,
+  BORROW_QUAR_ACTS,
+  BORROW_QUAR_CELLS,
+  BORROW_QUAR_RETS,
+  BORROW_RETURN_CELLS,
+  BORROW_RETURN_RETS,
+  BORROW_RETURN_SOURCES,
   DEATH_CELLS,
   ERROR_EXIT_CELLS,
   MOVE_CELLS,
@@ -116,6 +129,39 @@ describe('ownership matrices: structure', () => {
   // a full product, nothing blocked.
   test('borrow-prim product = positions x kinds', () => {
     expect(BORROW_PRIM_CELLS.length).toBe(BORROW_PRIM_POSITIONS.length * BORROW_PRIM_KINDS.length);
+  });
+
+  // #447 E3b: local-source borrows — 2x5 product minus the #456-blocked
+  // cell (a Ref bound while a Mut is live compiles clean).
+  test('borrow-local product = kinds x sources minus bug-blocked cells', () => {
+    expect(BORROW_LOCAL_CELLS.length).toBe(BORROW_LOCAL_KINDS.length * BORROW_LOCAL_SOURCES.length - Object.keys(BORROW_LOCAL_NA).length);
+    expect(Object.keys(BORROW_LOCAL_NA).length).toBe(1);
+  });
+
+  test('borrow-local N/A entries are real product members with a reason', () => {
+    const product: string[] = [];
+    for (const kind of BORROW_LOCAL_KINDS) {
+      for (const from of BORROW_LOCAL_SOURCES) product.push(`borrow-local:kind=${kind};from=${from}`);
+    }
+    for (const [cell, reason] of Object.entries(BORROW_LOCAL_NA)) {
+      expect(product).toContain(cell);
+      expect(reason ?? '').toBeTruthy();
+      expect(BORROW_LOCAL_CELLS).not.toContain(cell);
+    }
+  });
+
+  // #447 E3b: full products, nothing blocked — escapes, quarantine and
+  // await axes have no bug-blocked cells.
+  test('borrow-return product = rets x sources', () => {
+    expect(BORROW_RETURN_CELLS.length).toBe(BORROW_RETURN_RETS.length * BORROW_RETURN_SOURCES.length);
+  });
+
+  test('borrow-quarantine product = rets x acts', () => {
+    expect(BORROW_QUAR_CELLS.length).toBe(BORROW_QUAR_RETS.length * BORROW_QUAR_ACTS.length);
+  });
+
+  test('borrow-await product = kinds x forms', () => {
+    expect(BORROW_AWAIT_CELLS.length).toBe(BORROW_AWAIT_KINDS.length * BORROW_AWAIT_FORMS.length);
   });
 
   test('expectedKindOf classifies every cell', () => {

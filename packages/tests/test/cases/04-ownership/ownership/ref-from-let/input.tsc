@@ -1,0 +1,10 @@
+// #447 E3b borrow-local:kind=ref;from=let — a plain Ref binding off a let owner.
+class Box {
+    value: i32;
+    constructor(v: i32) { this.value = v; }
+}
+function main(): void {
+    let b = new Box(7);
+    const r: Ref<Box> = b;
+    console.log(r.value);
+}

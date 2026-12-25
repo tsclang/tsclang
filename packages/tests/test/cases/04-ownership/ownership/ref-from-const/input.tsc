@@ -1,0 +1,11 @@
+// #447 E3b borrow-local:kind=ref;from=const — a const owner still lends a Ref
+// (immutability is not exclusivity: the E013 ban is Mut-only).
+class Box {
+    value: i32;
+    constructor(v: i32) { this.value = v; }
+}
+function main(): void {
+    const b = new Box(7);
+    const r: Ref<Box> = b;
+    console.log(r.value);
+}

@@ -1,0 +1,15 @@
+// #447 E3b borrow-quarantine:ret=ref;act=read — Ref-return borrows the source
+// immutably: reading the source stays legal while the result is alive.
+class Box {
+    value: i32;
+    constructor(v: i32) { this.value = v; }
+}
+function getRef(b: Ref<Box>): Ref<Box> {
+    return b;
+}
+function main(): void {
+    let box = new Box(7);
+    const r = getRef(box);
+    console.log(box.value);
+    console.log(r.value);
+}

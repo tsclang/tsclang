@@ -132,7 +132,26 @@ Mut→Ref/Mut, Arc→Ref/Arc. Спека: 04-ownership/04-borrow.md (матри�
 | `Arc<T>`: downgrade до Ref и re-share как Arc легальны; Mut → E015; owned → E016 | E015 / E016 | `borrow-arg:src=arc` | покрыто 4/4 |
 | Ref/Mut standalone-примитива отклоняются во всех трёх позициях (param/local/capture); deny-set шире E106 — boolean/char/d32; заём внутри complex-типов (слот массива, поле класса) остаётся легальным — вне этого домена | E128 | `borrow-prim:pos={param,local,capture};kind={ref,mut}` | покрыто 6/6 (+ дубль-кейсы boolean/char/d32 на тех же клетках) |
 
-## 6. Документированные инварианты вне матриц (stage E — триаж)
+## 6. Borrow — трекинг заёмщиков (local × return × quarantine × await)
+
+Генеральный инвариант (#447 E3b): unique-Mut трекинг локальных источников,
+побег заёма из фрейма, карантин источника при живом borrow-return и запрет
+заёма через suspend-точку. Спека: 04-ownership/04-borrow.md (правила 1–4,
+Conservative Union).
+
+| Инвариант | Диагностика | Матрица | Статус |
+|---|---|---|---|
+| Mut-биндинг: let-владелец — ок; const → E013; при живом Ref → E014; при живом Mut → E012 (правила 1–3 checker'а) | E012/E013/E014 | `borrow-local:kind=mut;from={let,const,ref-active,mut-active}` | покрыто 4/4 (+ дубль-позы var-биндинг / mutate-аргумент / read-then-mutate на тех же клетках) |
+| Ref-биндинг: let, const и живой Ref — ок (immutability ≠ exclusivity: запрет — только Mut); const не может лишить права читать | — | `borrow-local:kind=ref;from={let,const,ref-active}` | покрыто 3/3 |
+| Ref при живом Mut: спека требует запрета (правило 2 в обе стороны), checker проверяет его односторонне | — | `borrow-local:kind=ref;from=mut-active` | **красный: Ref при живом Mut компилируется чисто** — **#456** |
+| Заём поля const-владельца запрещён в обоих видах: владелец не может выдать interior mutability, которой у него нет | E018 | `borrow-local:kind={ref,mut};from=field-const` | покрыто 2/2 |
+| Заём покидает фрейм только из параметра (caller-owned переживает смерть фрейма); локал и элемент массива — висячие (правило 2) | — | `borrow-return:ret={ref,mut};src={param,local,index}` | покрыто 6/6 (param — ok, local/index — отказ; E-кейсы pinnят отказ) |
+| Ref-return карантинит только мутацию источника: чтение и read-only-члены (`arr.length`) легальны; действия — через сам результат или после освобождения скоупа заимствования (Conservative Union) | E010 | `borrow-quarantine:ret=ref;act={read,write,method,via-result,scope-release}` | покрыто 5/5 |
+| Mut-return — тотальный карантин источника: чтение/запись/метод запрещены, пока жив результат; легальны via-result и после scope-release | E011 | `borrow-quarantine:ret=mut;act={read,write,method,via-result,scope-release}` | покрыто 5/5 |
+| Заём не переживает await (правило 4): прямой биндинг и capture в замыкании — оба E019; owned-значения через await проходят (вне домена) | E019 | `borrow-await:kind={ref,mut};form={direct,closure}` | покрыто 4/4 |
+| @static let: множественный Mut разрешён (глобальный слот, алиасинга нет по построению) | — | нет (осознанно: побег из unique-Mut по построению @static; пиннинг — кейс `static-multi-mut`) | покрыто кейсом |
+
+## 7. Документированные инварианты вне матриц (stage E — триаж)
 
 Перечислены компактно; у каждого уже есть спека и диагностика, но нет
 машиночитаемой матрицы. Появление повторяющихся багов в теме = сигнал
@@ -140,9 +159,11 @@ Mut→Ref/Mut, Arc→Ref/Arc. Спека: 04-ownership/04-borrow.md (матри�
 
 - **Borrow (Ref/Mut)**: aliasing XOR mutability; скоуп-лайфтаймы; правила
   1–5 (глобал, return-локал, Conservative Union, через await, замыкания-ARC).
-  Caller/callee-матрица и E128 оматричены — `borrow-arg`/`borrow-prim` (E3a,
-  раздел 5). Остальное — Mut-tracking, Conservative Union return, borrow через
-  await — **матрицы нет** (E3b). Спека: 04-borrow.md.
+  Оматричены: caller/callee + E128 — `borrow-arg`/`borrow-prim` (E3a,
+  раздел 5); Mut-tracking, borrow-return, Conservative Union quarantine,
+  borrow через await — `borrow-local`/`borrow-return`/`borrow-quarantine`/
+  `borrow-await` (E3b, раздел 6). Замыкания-ARC (правило 5) — не оматричены.
+  Спека: 04-borrow.md.
 - **Arc/Weak**: retain/release на присваивании; primary-slot death convention
   (#394); Weak как единственный break циклов; E106. Спека: 04-arc-weak.md.
   **Матрица: нет.**
@@ -154,7 +175,10 @@ Mut→Ref/Mut, Arc→Ref/Arc. Спека: 04-ownership/04-borrow.md (матри�
 ## Диагностики домена (сводка)
 
 E002 (use-after-death) · E003 (move из const) · E004 (move из Ref) · E006 (moved field) ·
-E007/E009 (move из field/element) · E016 (move-метод на borrow) · E021 (spawn-мутация глобала) ·
+E007/E009 (move из field/element) · E010/E011 (Ref-/Mut-return карантин источника) ·
+E012/E013/E014 (double-Mut / Mut из const / Mut при живом Ref) ·
+E015 (несовместимый borrow-вид) · E016 (move-метод на borrow) · E018 (заём поля const-владельца) ·
+E019 (borrow через await) · E020 (capture без Ref/Mut) · E021 (spawn-мутация глобала) ·
 E025 (no Clone gate) · E106 (Arc на heap/pool) · E128 (Ref/Mut на примитиве) · E129 (value cycle) ·
 panic E403 (arena bump) · panic E405 (array OOB) · E415 (error-contract) · E416 (drop-формы) ·
 E418 (spawn env non-const capture) · E422/E423 (nullable field / static indirection) ·

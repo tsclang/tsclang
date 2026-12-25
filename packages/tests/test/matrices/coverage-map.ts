@@ -425,8 +425,8 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     note: 'one let owner feeding both borrow kinds: Mut write + Ref read',
   },
   '04-ownership/ownership/mut-from-let': {
-    cells: ['borrow-arg:src=let;param=mut'],
-    note: 'fill(nums): a let array owner lends a Mut',
+    cells: ['borrow-arg:src=let;param=mut', 'borrow-local:kind=mut;from=let'],
+    note: 'fill(nums): a let array owner lends a Mut — same pose through two axes',
   },
   '04-ownership/ownership/const-to-ref-call': { cells: ['borrow-arg:src=const;param=ref'] },
   '04-ownership/ownership/err-const-to-mut-call-e013': { cells: ['borrow-arg:src=const;param=mut'] },
@@ -480,6 +480,105 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   },
   '04-ownership/ownership/err-ref-capture-primitive': { cells: ['borrow-prim:pos=capture;kind=ref'] },
   '04-ownership/ownership/err-mut-capture-primitive': { cells: ['borrow-prim:pos=capture;kind=mut'] },
+
+  // -----------------------------------------------------------------------
+  // borrow-local — 04-ownership/ownership (#447 E3b). Mut tracking rules 1-3
+  // (04-borrow.md): Mut needs a mutable owner with no live borrow (E012/
+  // E013/E014), const still lends Ref, const-owned fields lend nothing
+  // (E018). ref|mut-active lives in BORROW_LOCAL_NA until #456 lands.
+  // -----------------------------------------------------------------------
+  '04-ownership/ownership/ref-from-let': { cells: ['borrow-local:kind=ref;from=let'] },
+  '04-ownership/ownership/ref-from-const': {
+    cells: ['borrow-local:kind=ref;from=const'],
+    note: 'immutability is not exclusivity: the E013 ban is Mut-only',
+  },
+  '04-ownership/ownership/multi-ref-ok': {
+    cells: ['borrow-local:kind=ref;from=ref-active'],
+    note: 'rule 3: live Refs coexist on the same value',
+  },
+  '04-ownership/ownership/err-ref-field-borrow': { cells: ['borrow-local:kind=ref;from=field-const'] },
+  '04-ownership/ownership/err-mut-from-const': { cells: ['borrow-local:kind=mut;from=const'] },
+  '04-ownership/ownership/err-mut-var-const': {
+    cells: ['borrow-local:kind=mut;from=const'],
+    note: 'Mut-var binding pose of the same E013 cell',
+  },
+  '04-ownership/ownership/err-mut-while-ref': { cells: ['borrow-local:kind=mut;from=ref-active'] },
+  '04-ownership/ownership/err-mut-while-ref-active': {
+    cells: ['borrow-local:kind=mut;from=ref-active'],
+    note: 'Mut argument while a Ref is live in scope — same E014 cell',
+  },
+  '04-ownership/ownership/err-mut-var-while-ref': {
+    cells: ['borrow-local:kind=mut;from=ref-active'],
+    note: 'Mut-var binding under a live Ref — same E014 cell',
+  },
+  '04-ownership/ownership/err-mut-and-ref': {
+    cells: ['borrow-local:kind=mut;from=ref-active'],
+    note: 'read(b) then mutate(b) — same E014 cell',
+  },
+  '04-ownership/ownership/err-double-mut': { cells: ['borrow-local:kind=mut;from=mut-active'] },
+  '04-ownership/ownership/err-mut-var-double': {
+    cells: ['borrow-local:kind=mut;from=mut-active'],
+    note: 'Mut-var double binding — same E012 cell',
+  },
+  '04-ownership/ownership/err-mut-field-borrow': { cells: ['borrow-local:kind=mut;from=field-const'] },
+
+  // -----------------------------------------------------------------------
+  // borrow-return — 04-ownership/ownership (#447 E3b). Rule 2 (04-borrow.md):
+  // only a caller-owned parameter may lend out of a frame; locals and
+  // elements dangle (E- ref/mut return rejections).
+  // -----------------------------------------------------------------------
+  '04-ownership/ownership/return-ref-param': { cells: ['borrow-return:ret=ref;src=param'] },
+  '04-ownership/ownership/ref-return-single': {
+    cells: ['borrow-return:ret=ref;src=param', 'borrow-quarantine:ret=ref;act=via-result'],
+    note: 'param lends out; the source is untouched, acts go via the result',
+  },
+  '04-ownership/ownership/err-return-ref-local': { cells: ['borrow-return:ret=ref;src=local'] },
+  '04-ownership/ownership/err-return-ref-index': { cells: ['borrow-return:ret=ref;src=index'] },
+  '04-ownership/ownership/err-return-mut-local': { cells: ['borrow-return:ret=mut;src=local'] },
+  '04-ownership/ownership/mut-return-single': {
+    cells: ['borrow-return:ret=mut;src=param', 'borrow-quarantine:ret=mut;act=via-result'],
+    note: 'param lends out; m.x = 10 writes through the result, not the source',
+  },
+  '04-ownership/ownership/err-return-mut-index': { cells: ['borrow-return:ret=mut;src=index'] },
+
+  // -----------------------------------------------------------------------
+  // borrow-quarantine — 04-ownership/ownership (#447 E3b). Conservative
+  // Union (04-borrow.md): Ref-return blocks only writes (E010); Mut-return
+  // blocks every source access (E011) until the code goes via the result or
+  // the borrow's scope releases.
+  // -----------------------------------------------------------------------
+  '04-ownership/ownership/ref-quarantine-read': {
+    cells: ['borrow-quarantine:ret=ref;act=read'],
+    note: 'plain source read stays legal under a Ref-return borrow',
+  },
+  '04-ownership/ownership/ref-quarantine-method': {
+    cells: ['borrow-quarantine:ret=ref;act=method'],
+    note: 'read-only member (arr.length) on the source stays legal',
+  },
+  '04-ownership/ownership/ref-return-multi-blocks': { cells: ['borrow-quarantine:ret=ref;act=write'] },
+  '04-ownership/ownership/ref-return-multi-source': {
+    cells: ['borrow-quarantine:ret=ref;act=via-result'],
+    note: 'both borrowed values used via their results — same cell as ref-return-single',
+  },
+  '04-ownership/ownership/ref-return-scope-release': { cells: ['borrow-quarantine:ret=ref;act=scope-release'] },
+  '04-ownership/ownership/mut-return-blocks-read': { cells: ['borrow-quarantine:ret=mut;act=read'] },
+  '04-ownership/ownership/mut-return-blocks-mutation': { cells: ['borrow-quarantine:ret=mut;act=write'] },
+  '04-ownership/ownership/mut-return-blocks-method': { cells: ['borrow-quarantine:ret=mut;act=method'] },
+  '04-ownership/ownership/mut-return-multi-blocks': {
+    cells: ['borrow-quarantine:ret=mut;act=write'],
+    note: 'two Mut params, one mutated — same E011 cell',
+  },
+  '04-ownership/ownership/mut-return-scope-release': { cells: ['borrow-quarantine:ret=mut;act=scope-release'] },
+
+  // -----------------------------------------------------------------------
+  // borrow-await — 10-async/borrow-await (#447 E3b). Rule 4 (04-borrow.md):
+  // a borrow never crosses a suspend point (E019), direct or through a
+  // closure capture.
+  // -----------------------------------------------------------------------
+  '10-async/borrow-await/err-ref-across-await': { cells: ['borrow-await:kind=ref;form=direct'] },
+  '10-async/borrow-await/err-mut-across-await': { cells: ['borrow-await:kind=mut;form=direct'] },
+  '10-async/borrow-await/err-ref-closure-across-await': { cells: ['borrow-await:kind=ref;form=closure'] },
+  '10-async/borrow-await/err-mut-closure-across-await': { cells: ['borrow-await:kind=mut;form=closure'] },
 };
 
 // Narrow the accidental-typo surface: array-store cells in this map must be

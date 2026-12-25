@@ -236,6 +236,93 @@ export type BorrowPrimCell =
   `borrow-prim:pos=${(typeof BORROW_PRIM_POSITIONS)[number]};kind=${(typeof BORROW_PRIM_KINDS)[number]}`;
 
 // ---------------------------------------------------------------------------
+// Domain: borrow-local — binding a Ref/Mut off a local source (#447 E3b).
+// Spec: 04-ownership/04-borrow.md (Mut tracking rules 1-3, E012/E013/E014,
+// E018 field borrows). Core invariants:
+//   let         — owner: both Ref and Mut bind (rules 1/2);
+//   const       — owner, but immutable: Ref binds (immutability is not
+//                 exclusivity), Mut refuses (E013);
+//   ref-active  — a live Ref re-borrows as Ref (rule 3), Mut refuses (E014);
+//   mut-active  — a live Mut: re-Mut refuses (E012, rule 1); Ref-while-Mut
+//                 needs rule 2 checked backwards — compiles clean, #456;
+//   field-const — borrowing a field off a const owner: E018 (the owner
+//                 cannot lend interior mutability it does not have).
+
+export const BORROW_LOCAL_KINDS = ['ref', 'mut'] as const;
+
+export const BORROW_LOCAL_SOURCES = [
+  'let',         // let binding — owner
+  'const',       // const binding — immutable owner
+  'ref-active',  // a Ref to the same value is live
+  'mut-active',  // a Mut to the same value is live
+  'field-const', // field read off a const owner
+] as const;
+
+export type BorrowLocalCell =
+  `borrow-local:kind=${(typeof BORROW_LOCAL_KINDS)[number]};from=${(typeof BORROW_LOCAL_SOURCES)[number]}`;
+
+// Blocked by open bug #456 (stage C rule): a Ref created while a Mut is live
+// compiles clean — checker rule 2 (unique Mut) is one-way.
+export const BORROW_LOCAL_NA: Partial<Record<BorrowLocalCell, string>> = {
+  'borrow-local:kind=ref;from=mut-active':
+    'Ref created while a Mut is active compiles clean — rule 2 is one-way — #456',
+};
+
+// ---------------------------------------------------------------------------
+// Domain: borrow-return — returning a Ref/Mut from a function (#447 E3b).
+// Spec: 04-ownership/04-borrow.md rule 2: a borrow may escape only when the
+// source outlives the frame — a parameter does (caller-owned), a local slot
+// or an array element does not (dangling otherwise).
+
+export const BORROW_RETURN_RETS = ['ref', 'mut'] as const;
+
+export const BORROW_RETURN_SOURCES = [
+  'param', // Ref/Mut parameter passed through — caller keeps the value alive
+  'local', // local slot — dies with the frame, refused (rule 2)
+  'index', // a[i] element — the array is a local, refused (rule 2)
+] as const;
+
+export type BorrowReturnCell =
+  `borrow-return:ret=${(typeof BORROW_RETURN_RETS)[number]};src=${(typeof BORROW_RETURN_SOURCES)[number]}`;
+
+// ---------------------------------------------------------------------------
+// Domain: borrow-quarantine — what the source may do while a borrow-return
+// result is live (#447 E3b). Spec: 04-ownership/04-borrow.md "Conservative
+// Union": a Ref-return quarantines only mutations (E010) — reads and
+// read-only members of the source stay legal; a Mut-return quarantines
+// everything (E011: read/write/method) until the code acts via the borrow
+// result itself or the scope releases it.
+
+export const BORROW_QUAR_RETS = ['ref', 'mut'] as const;
+
+export const BORROW_QUAR_ACTS = [
+  'read',          // plain read of the source (source.value)
+  'write',         // mutation of the source (source.x = v)
+  'method',        // read-only member call on the source (arr.length)
+  'via-result',    // act through the borrow result itself (r.value / m.x = v)
+  'scope-release', // act on the source after the borrow result's scope ended
+] as const;
+
+export type BorrowQuarCell =
+  `borrow-quarantine:ret=${(typeof BORROW_QUAR_RETS)[number]};act=${(typeof BORROW_QUAR_ACTS)[number]}`;
+
+// ---------------------------------------------------------------------------
+// Domain: borrow-await — Ref/Mut borrows across an await (#447 E3b).
+// Spec: 04-ownership/04-borrow.md rule 4: a borrow cannot outlive a suspend
+// point (E019), in either form — a direct local binding or a closure
+// capture. Owned values cross awaits fine (outside this domain).
+
+export const BORROW_AWAIT_KINDS = ['ref', 'mut'] as const;
+
+export const BORROW_AWAIT_FORMS = [
+  'direct',  // let r: Ref<T> = ...; ... await p ...
+  'closure', // closure capturing the borrow, then awaited
+] as const;
+
+export type BorrowAwaitCell =
+  `borrow-await:kind=${(typeof BORROW_AWAIT_KINDS)[number]};form=${(typeof BORROW_AWAIT_FORMS)[number]}`;
+
+// ---------------------------------------------------------------------------
 // Domain: spawn-join — worker error routes (flat scenarios, not a product).
 // Spec: 10-async/10-async-ownership.md (#355 p.13). The join must surface
 // the worker's error; env freed on every route; payload moves exactly once.
@@ -301,7 +388,16 @@ export const BORROW_ARG_CELLS: string[] = cross(BORROW_ARG_SOURCES, BORROW_ARG_P
 
 export const BORROW_PRIM_CELLS: string[] = cross(BORROW_PRIM_POSITIONS, BORROW_PRIM_KINDS, (p, k) => `borrow-prim:pos=${p};kind=${k}`);
 
-export const OWNERSHIP_DOMAINS = ['death', 'array-store', 'error-exit', 'spawn-join', 'cascade', 'error-path', 'throw-site', 'move', 'borrow-arg', 'borrow-prim'] as const;
+export const BORROW_LOCAL_CELLS: string[] = cross(BORROW_LOCAL_KINDS, BORROW_LOCAL_SOURCES, (k, f) => `borrow-local:kind=${k};from=${f}`)
+  .filter((c) => !(c in BORROW_LOCAL_NA));
+
+export const BORROW_RETURN_CELLS: string[] = cross(BORROW_RETURN_RETS, BORROW_RETURN_SOURCES, (r, s) => `borrow-return:ret=${r};src=${s}`);
+
+export const BORROW_QUAR_CELLS: string[] = cross(BORROW_QUAR_RETS, BORROW_QUAR_ACTS, (r, a) => `borrow-quarantine:ret=${r};act=${a}`);
+
+export const BORROW_AWAIT_CELLS: string[] = cross(BORROW_AWAIT_KINDS, BORROW_AWAIT_FORMS, (k, f) => `borrow-await:kind=${k};form=${f}`);
+
+export const OWNERSHIP_DOMAINS = ['death', 'array-store', 'error-exit', 'spawn-join', 'cascade', 'error-path', 'throw-site', 'move', 'borrow-arg', 'borrow-prim', 'borrow-local', 'borrow-return', 'borrow-quarantine', 'borrow-await'] as const;
 
 // Sorted lexicographically (guarded by the spec suite): stable order for
 // debt reports and cheap human diffing.
@@ -316,6 +412,10 @@ export const ALL_CELLS: string[] = [
   ...MOVE_CELLS,
   ...BORROW_ARG_CELLS,
   ...BORROW_PRIM_CELLS,
+  ...BORROW_LOCAL_CELLS,
+  ...BORROW_RETURN_CELLS,
+  ...BORROW_QUAR_CELLS,
+  ...BORROW_AWAIT_CELLS,
 ].sort();
 
 export function domainOf(cell: string): string {
@@ -369,6 +469,32 @@ export function expectedKindOf(cell: string): 'ok' | 'error' {
   }
   // borrow-prim: Ref/Mut of a standalone primitive is always E128.
   if (cell.startsWith('borrow-prim:')) {
+    return 'error';
+  }
+  // borrow-local: Mut needs a mutable owner with no live borrow of the value
+  // (E012/E013/E014/E018); Ref needs any readable source except a const
+  // owner's field (E018) — const still lends Ref (not exclusive).
+  if (cell.startsWith('borrow-local:')) {
+    const kind = /kind=([^;]+)/.exec(cell)?.[1] ?? '';
+    const from = /from=([^;]+)$/.exec(cell)?.[1] ?? '';
+    const okPairs = new Set(['ref|let', 'ref|const', 'ref|ref-active', 'mut|let']);
+    return okPairs.has(`${kind}|${from}`) ? 'ok' : 'error';
+  }
+  // borrow-return: only a parameter (caller-owned) may lend out of a frame.
+  if (cell.startsWith('borrow-return:')) {
+    const src = /src=([^;]+)$/.exec(cell)?.[1] ?? '';
+    return src === 'param' ? 'ok' : 'error';
+  }
+  // borrow-quarantine: Ref-return blocks only writes (E010); Mut-return
+  // blocks every source access (E011) until via-result/scope-release.
+  if (cell.startsWith('borrow-quarantine:')) {
+    const ret = /ret=([^;]+)/.exec(cell)?.[1] ?? '';
+    const act = /act=([^;]+)$/.exec(cell)?.[1] ?? '';
+    if (ret === 'ref') return act === 'write' ? 'error' : 'ok';
+    return act === 'via-result' || act === 'scope-release' ? 'ok' : 'error';
+  }
+  // borrow-await: a borrow never crosses a suspend point (E019).
+  if (cell.startsWith('borrow-await:')) {
     return 'error';
   }
   // spawn-join / error-exit / cascade / error-path / throw-site

@@ -2715,3 +2715,41 @@ cc1.exe молча умирает (exit 1, пустой stderr); единств�
 `ownership/` — аудит ROT ловит неверный путь в карте; (3) err-позы без вызова
 fwd компилируются с диагностикой уже в теле функции (как существующие
 err-ref-to-mut-call) — вызов не нужен.
+
+## 85. Stage E / #447 E3b — домен borrow: tracking 4 осями (2026-12-25)
+
+E3b закрывает остаток borrow-семантики четырьмя осями: `borrow-local:kind=
+{ref,mut};from={let,const,ref-active,mut-active,field-const}` (правила 1–3
+checker'а + E018; 9 живых из 10), `borrow-return:ret={ref,mut};src={param,
+local,index}` (правило 2: побег заёма только из параметра; 6), `borrow-
+quarantine:ret={ref,mut};act={read,write,method,via-result,scope-release}`
+(Conservative Union: Ref-return карантинит только мутации E010, Mut-return —
+тотально E011; 10), `borrow-await:kind={ref,mut};form={direct,closure}`
+(правило 4, E019; 4). Итого +30 клеток (29 живых, 1 NA), домен владения:
+193 клетки, 0 debt. ok 10 / err 19: читающая сторона Ref шире запрещающей
+(Ref|const и Ref|ref-active легальны — immutability ≠ exclusivity, E013
+запрещает только Mut).
+
+Кейсы: 4 новых [R] (ref-from-let, ref-from-const, ref-quarantine-read,
+ref-quarantine-method — все gcc-прогнаны через msys2-login-bash); 25 клеток
+закрыты существующими кейсами по прочитанным input'ам (правило честности
+#431): borrow-local 9 живых клеток на 14 записях (6 дубль-поз одного E014/
+E012/E013 на разных синтаксисах), borrow-return 6 на 7 (ref/mut-return-single
+несут двойную клетку return+via-result), quarantine 10 на 11 записях, await
+4/4 в 10-async/borrow-await. mut-from-let получил вторую клетку (borrow-arg +
+borrow-local, как move-to-fn). Шестой баг этапа (зонд probe8 ДО коммита,
+красный input в issue): #456 — Ref при живом Mut компилируется чисто
+(правило 2 проверяется односторонне); ref|mut-active в BORROW_LOCAL_NA.
+@static-multi-mut осознанно вне продукта (побег из unique-Mut по построению
+@static; пиннинг — static-multi-mut, строка в спеке). 04-ownership: 273
+passed; аудит 193/193/0; guard +5 (17 total). Спека: 04-invariants.md §6
+(новый; триаж → §7), сводка диагностик дополнена E010/E011/E012/E013/E014/
+E015/E018/E019/E020.
+
+Готчи E3b: (1) `cp dir/{a,b,c}/expected.c dst/` — brace-expansion даёт 4
+источника с одним именем в одну цель: «will not overwrite just-created» —
+копировать циклом с явным именем цели; (2) ось await НЕ 2×3: owned-capture
+через await — не клетка, явный capture требует Ref/Mut-аннотацию (E020);
+(3) консолидация deny-поз: один err-домен даёт несколько синтаксических поз
+одной клетки (var-биндинг / аргумент / read-then-mutate) — пишутся дублями
+в карту, как E128-дубли E3a.
