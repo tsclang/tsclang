@@ -671,7 +671,7 @@ error[E127]: cannot compare string and null with '==': string can never be null 
 | W005 | `unsafe` блок — ownership и type checks отключены | `control-flow.ts` |
 | W006 | Прямая рекурсия в async функции — heap allocation required | `async-emit.ts` |
 | W007 | `@struct` с неэффективным порядком полей (padding ≥4 bytes, >20%) | `class.ts` |
-| W008 | Move из `const` binding в strict mode (без strict → E003) | `assign.ts`, `vardecl.ts`, `call-dispatch.ts` |
+| W008 | Move из `const` binding в strict mode (без strict → E003); НЕ применяется к move-out на выходах из фрейма — `return`/`throw` легальны в любом режиме (#437, #454) | `assign.ts`, `vardecl.ts`, `call-dispatch.ts` |
 | W009 | `mut` метод на классе где ВСЕ поля readonly | `decorators.ts` |
 | W010 | `AsyncMutex.lock()` в async функции (блокирующий вызов) | `concurrency.ts` |
 | W011 | `i64`/`u64`/`f64`/`f32` на 8-bit платформе (дорого) | `vardecl.ts` |

@@ -21,6 +21,10 @@ let b = arr;       // ошибка: cannot move out of const
 
 const arr2: Arc<User[]> = [user1, user2];
 let b2 = arr2;     // ok — retain, не move
+
+// move-out на выходе из фрейма — легален (см. ниже)
+const u = new User();
+return u;          // ok: слот не перепривязывается, фрейм умирает с привязкой
 ```
 
 `const` фиксирует **привязку**, а не содержимое (interior mutability, #430):
@@ -30,6 +34,10 @@ let b2 = arr2;     // ok — retain, не move
 - запись по индексу в пределах length легальна — `a[0] = 9;`;
 - рост переаллоцирует хранилище, на которое указывает заголовок, — заголовок
   не перепривязывается, поэтому E003 не возникает;
-- `let b = a;` (move из const) и `arr.push(constItem)` — по-прежнему E003.
+- `let b = a;` (move из const) и `arr.push(constItem)` — по-прежнему E003;
+- `return a` / `throw a` из const — **легальный move-out** (#437, #454): привязка
+  не перепривязывается, значение читается однократно в точке смерти фрейма
+  (двойного free нет, zero-out не нужен — cleanup фрейма подавлен тем же
+  механизмом, что и для `let`). Rust-аналог: move из non-`mut` binding.
 
 

@@ -3144,3 +3144,18 @@ field-param;pos=field → 'ok'; комментарий elem-оси и в move-fi
 обновлены; спека 07-classes-ownership.md — строка таблицы «store в class-field
 из поля: retain-copy + free-old, владелец-источник не влияет» (#453).
 Счётчики: 04-ownership 289 (+1), matrix-audit 265/0 debt. Компилятор НЕ менялся.
+
+## 96. #454 — return из const: закреплён как легальный move-out (вариант 1) (2026-12-25)
+
+**Решение issue (investigation)**: принят рекомендованный вариант 1 —
+`return a` / `throw a` из const легальны в любом режиме. Обоснование: слот не
+перепривязывается, значение читается однократно в точке смерти фрейма,
+double free нет, zero-out не нужен (cleanup фрейма подавлен). Rust-аналог:
+move из non-mut binding. Реализация и так себя так вела; матрица
+(expectedKindOf const;pos=return/throw → 'ok') и кейсы (move-const-return,
+throw-const-owned) уже пиннили поведение.
+
+**Спека**: 04-const-vs-let.md — пример `return u` из const + пункт списка
+«легальный move-out (#437, #454)»; 16-compiler.md W008-строка — «НЕ
+применяется к move-out на выходах из фрейма (return/throw)». Компилятор и
+тесты НЕ менялись (позиция уже покрыта).
