@@ -1,0 +1,12 @@
+// #447 E3a borrow-arg:src=const;param=mut — a const binding is never a Mut source.
+class Box {
+    value: i32;
+    constructor(v: i32) { this.value = v; }
+}
+function toMut(x: Mut<Box>): void {
+    x.value += 1;
+}
+const u = new Box(1);
+function main(): void {
+    toMut(u);
+}

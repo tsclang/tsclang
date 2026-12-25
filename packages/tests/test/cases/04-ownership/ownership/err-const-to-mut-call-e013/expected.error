@@ -1,0 +1,2 @@
+cannot borrow 'u' as mutable: it is a const binding
+error[E013]

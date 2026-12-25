@@ -330,7 +330,10 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   // cells live in MOVE_NA until their fixes land (#451/#453).
   // -----------------------------------------------------------------------
   '04-ownership/ownership/move-assign': { cells: ['move:src=local;pos=assign'] },
-  '04-ownership/ownership/move-to-fn': { cells: ['move:src=local;pos=arg'] },
+  '04-ownership/ownership/move-to-fn': {
+    cells: ['move:src=local;pos=arg', 'borrow-arg:src=let;param=owned'],
+    note: 'same pose through two axes: a let owner moves into an owned param',
+  },
   '04-ownership/ownership/move-local-return': { cells: ['move:src=local;pos=return'] },
   '04-ownership/ownership/move-local-field': {
     cells: ['move:src=local;pos=field'],
@@ -350,7 +353,9 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     cells: ['move:src=const;pos=assign'],
     note: 'const-owned field read joins the const axis: E003, not E007',
   },
-  '04-ownership/ownership/err-move-const-arg-e003': { cells: ['move:src=const;pos=arg'] },
+  '04-ownership/ownership/err-move-const-arg-e003': {
+    cells: ['move:src=const;pos=arg', 'borrow-arg:src=const;param=owned'],
+  },
   '04-ownership/ownership/move-const-return': {
     cells: ['move:src=const;pos=return'],
     note: 'legal move-out at return: the frame dies with the binding (#454 pins it)',
@@ -362,7 +367,7 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
   '04-ownership/ownership/err-move-const-elem-e003': { cells: ['move:src=const;pos=elem'] },
   '04-ownership/ownership/err-move-from-ref': { cells: ['move:src=ref;pos=assign'] },
   '04-ownership/ownership/err-ref-to-owned-call': {
-    cells: ['move:src=ref;pos=arg'],
+    cells: ['move:src=ref;pos=arg', 'borrow-arg:src=ref;param=owned'],
     note: 'Ref<T> into an owned param: E016, the borrow cannot transfer',
   },
   '04-ownership/ownership/move-field': {
@@ -408,6 +413,73 @@ export const COVERAGE_MAP: Record<string, CoverageEntry> = {
     cells: ['move:src=elem;pos=elem'],
     note: 'flat-array push keeps the retain-copy sound; nested arrays are blocked by #452',
   },
+
+  // -----------------------------------------------------------------------
+  // borrow-arg — 04-ownership/ownership (#447 E3a). The spec's 5x4 caller/
+  // callee compatibility table (04-borrow.md): owners feed their kind and
+  // downgrade, borrows re-borrow only. let/const -> Arc cells live in
+  // BORROW_ARG_NA until #455 lands (silent invalid C).
+  // -----------------------------------------------------------------------
+  '04-ownership/ownership/mut-to-ref': {
+    cells: ['borrow-arg:src=let;param=mut', 'borrow-arg:src=let;param=ref'],
+    note: 'one let owner feeding both borrow kinds: Mut write + Ref read',
+  },
+  '04-ownership/ownership/mut-from-let': {
+    cells: ['borrow-arg:src=let;param=mut'],
+    note: 'fill(nums): a let array owner lends a Mut',
+  },
+  '04-ownership/ownership/const-to-ref-call': { cells: ['borrow-arg:src=const;param=ref'] },
+  '04-ownership/ownership/err-const-to-mut-call-e013': { cells: ['borrow-arg:src=const;param=mut'] },
+  '04-ownership/ownership/ref-reborrow-call': {
+    cells: ['borrow-arg:src=ref;param=ref'],
+    note: 'Ref pass-through: an immutable borrow re-borrows as immutable',
+  },
+  '04-ownership/ownership/err-ref-to-mut-call': { cells: ['borrow-arg:src=ref;param=mut'] },
+  '04-ownership/ownership/err-ref-to-shared-call-e015': { cells: ['borrow-arg:src=ref;param=arc'] },
+  '04-ownership/ownership/mut-to-ref-call': {
+    cells: ['borrow-arg:src=mut;param=ref'],
+    note: 'Mut downgrade: a mutable borrow lends a read-only view',
+  },
+  '04-ownership/ownership/mut-reborrow-call': {
+    cells: ['borrow-arg:src=mut;param=mut'],
+    note: 'Mut re-borrow; the caller binding stays readable after the scope ends',
+  },
+  '04-ownership/ownership/err-mut-to-owned-call-e016': { cells: ['borrow-arg:src=mut;param=owned'] },
+  '04-ownership/ownership/err-mut-to-shared-call': { cells: ['borrow-arg:src=mut;param=arc'] },
+  '04-ownership/arc/shared-to-ref': {
+    cells: ['borrow-arg:src=arc;param=ref'],
+    note: 'Arc downgrade: view(x) borrows a Ref off the shared handle',
+  },
+  '04-ownership/arc/err-shared-to-mut': { cells: ['borrow-arg:src=arc;param=mut'] },
+  '04-ownership/ownership/err-arc-to-owned-call-e016': { cells: ['borrow-arg:src=arc;param=owned'] },
+  '04-ownership/ownership/arc-to-shared-call': {
+    cells: ['borrow-arg:src=arc;param=arc'],
+    note: 'Arc re-share: the handle passes on without ownership transfer',
+  },
+
+  // -----------------------------------------------------------------------
+  // borrow-prim — E128 (#292, #447 E3a): Ref/Mut of a standalone primitive
+  // is rejected in all three positions; the deny-set spans boolean/char/d32
+  // (wider than E106). Borrowing inside complex types stays legal elsewhere.
+  // -----------------------------------------------------------------------
+  '04-ownership/ownership/err-ref-param-primitive': { cells: ['borrow-prim:pos=param;kind=ref'] },
+  '04-ownership/ownership/err-mut-param-primitive': { cells: ['borrow-prim:pos=param;kind=mut'] },
+  '04-ownership/ownership/err-ref-param-boolean': {
+    cells: ['borrow-prim:pos=param;kind=ref'],
+    note: 'deny-set width: boolean joins i32 in the E128 rejection',
+  },
+  '04-ownership/ownership/err-mut-param-char': {
+    cells: ['borrow-prim:pos=param;kind=mut'],
+    note: 'deny-set width: char joins i32 in the E128 rejection',
+  },
+  '04-ownership/ownership/err-ref-local-ident-primitive': { cells: ['borrow-prim:pos=local;kind=ref'] },
+  '04-ownership/ownership/err-mut-local-ident-primitive': { cells: ['borrow-prim:pos=local;kind=mut'] },
+  '04-ownership/ownership/err-ref-local-d32': {
+    cells: ['borrow-prim:pos=local;kind=ref'],
+    note: 'deny-set width: d32 joins the E128 rejection',
+  },
+  '04-ownership/ownership/err-ref-capture-primitive': { cells: ['borrow-prim:pos=capture;kind=ref'] },
+  '04-ownership/ownership/err-mut-capture-primitive': { cells: ['borrow-prim:pos=capture;kind=mut'] },
 };
 
 // Narrow the accidental-typo surface: array-store cells in this map must be

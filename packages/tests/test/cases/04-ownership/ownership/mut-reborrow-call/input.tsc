@@ -1,0 +1,17 @@
+// #447 E3a borrow-arg:src=mut;param=mut — a Mut re-borrows as Mut; the
+// caller's binding stays readable after the borrow scope ends.
+class Box {
+    value: i32;
+    constructor(v: i32) { this.value = v; }
+}
+function toMut(x: Mut<Box>): void {
+    x.value += 1;
+}
+function fwd(x: Mut<Box>): void {
+    toMut(x);
+}
+function main(): void {
+    let u = new Box(6);
+    fwd(u);
+    console.log(u.value);
+}

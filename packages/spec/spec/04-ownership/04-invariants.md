@@ -115,15 +115,34 @@ store-позиции легальны из любого читаемого ис�
 | Store массива-поля целиком (`o.arr = src`) двигает хэндл массива — это домен array-store, не move; источник всё равно проходит E003/E009-гейт | E003/E009 | `array-store:recv=field;op=write-existing` | покрыто (домен 2) |
 | strict-релаксация move из const (W008 + zero-out вместо E003) | W008 | нет (осознанно: режимная ветка, не отдельная клетка; пиннинг — кейсы `warn-move-const-*`) | покрыто кейсами |
 
-## 5. Документированные инварианты вне матриц (stage E — триаж)
+## 5. Borrow — совместимость caller/callee (source × param) + примитивы
+
+Генеральный инвариант (#447 E3a): вид параметра на вызове полностью определяет
+семантику сайта вызова. Владелец (let/const) кормит свой вид и нижестоящие
+(downgrade неявный); заём пере-заимствуется только «в сторону» — Ref→Ref,
+Mut→Ref/Mut, Arc→Ref/Arc. Спека: 04-ownership/04-borrow.md (матрица
+совместимости 5×4; E128).
+
+| Инвариант | Диагностика | Матрица | Статус |
+|---|---|---|---|
+| let-владелец передаётся в Ref/Mut/owned-параметры без ограничений | — | `borrow-arg:src=let` | покрыто 3/3 живых; let→Arc — **красный: молча эмитится invalid C (значение в pointer-параметр)** — **#455** |
+| const-владелец: Ref-параметр легален; Mut → E013; owned → E003 | E013 / E003 | `borrow-arg:src=const` | покрыто 3/3 живых; const→Arc — та же эмиссия invalid C — **#455** |
+| `Ref<T>`: re-borrow как Ref легален; Mut → E015; owned → E016; Arc → E015 | E015 / E016 | `borrow-arg:src=ref` | покрыто 4/4 |
+| `Mut<T>`: downgrade до Ref и re-borrow как Mut легальны; owned → E016; Arc → E015 | E015 / E016 | `borrow-arg:src=mut` | покрыто 4/4 |
+| `Arc<T>`: downgrade до Ref и re-share как Arc легальны; Mut → E015; owned → E016 | E015 / E016 | `borrow-arg:src=arc` | покрыто 4/4 |
+| Ref/Mut standalone-примитива отклоняются во всех трёх позициях (param/local/capture); deny-set шире E106 — boolean/char/d32; заём внутри complex-типов (слот массива, поле класса) остаётся легальным — вне этого домена | E128 | `borrow-prim:pos={param,local,capture};kind={ref,mut}` | покрыто 6/6 (+ дубль-кейсы boolean/char/d32 на тех же клетках) |
+
+## 6. Документированные инварианты вне матриц (stage E — триаж)
 
 Перечислены компактно; у каждого уже есть спека и диагностика, но нет
 машиночитаемой матрицы. Появление повторяющихся багов в теме = сигнал
 вывести её осями. Полная семантика — в разделах ниже по ссылкам.
 
 - **Borrow (Ref/Mut)**: aliasing XOR mutability; скоуп-лайфтаймы; правила
-  1–5 (глобал, return-локал, Conservative Union, через await, замыкания-ARC);
-  E128; матрица совместимости caller/callee. Спека: 04-borrow.md. **Матрица: нет.**
+  1–5 (глобал, return-локал, Conservative Union, через await, замыкания-ARC).
+  Caller/callee-матрица и E128 оматричены — `borrow-arg`/`borrow-prim` (E3a,
+  раздел 5). Остальное — Mut-tracking, Conservative Union return, borrow через
+  await — **матрицы нет** (E3b). Спека: 04-borrow.md.
 - **Arc/Weak**: retain/release на присваивании; primary-slot death convention
   (#394); Weak как единственный break циклов; E106. Спека: 04-arc-weak.md.
   **Матрица: нет.**

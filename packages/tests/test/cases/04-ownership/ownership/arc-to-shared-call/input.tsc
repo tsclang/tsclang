@@ -1,0 +1,15 @@
+// #447 E3a borrow-arg:src=arc;param=arc — an Arc handle re-shares as Arc.
+class Box {
+    value: i32;
+    constructor(v: i32) { this.value = v; }
+}
+function toShared(x: Arc<Box>): void {
+    console.log(x.value);
+}
+function fwd(x: Arc<Box>): void {
+    toShared(x);
+}
+function main(): void {
+    const a: Arc<Box> = new Box(7);
+    fwd(a);
+}

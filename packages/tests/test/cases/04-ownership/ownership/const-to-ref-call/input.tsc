@@ -1,0 +1,12 @@
+// #447 E3a borrow-arg:src=const;param=ref — a const owner feeds a Ref param.
+class Box {
+    value: i32;
+    constructor(v: i32) { this.value = v; }
+}
+function toRef(x: Ref<Box>): void {
+    console.log(x.value);
+}
+const u = new Box(7);
+function main(): void {
+    toRef(u);
+}

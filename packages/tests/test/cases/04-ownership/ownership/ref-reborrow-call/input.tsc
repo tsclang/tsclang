@@ -1,0 +1,15 @@
+// #447 E3a borrow-arg:src=ref;param=ref — a Ref re-borrows as Ref (pass-through).
+class Box {
+    value: i32;
+    constructor(v: i32) { this.value = v; }
+}
+function toRef(x: Ref<Box>): void {
+    console.log(x.value);
+}
+function fwd(x: Ref<Box>): void {
+    toRef(x);
+}
+function main(): void {
+    const u = new Box(7);
+    fwd(u);
+}

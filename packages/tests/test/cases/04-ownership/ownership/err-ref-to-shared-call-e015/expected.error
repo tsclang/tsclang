@@ -1,0 +1,2 @@
+cannot pass Ref<T> 'x' as Arc<T> — incompatible borrow types
+error[E015]

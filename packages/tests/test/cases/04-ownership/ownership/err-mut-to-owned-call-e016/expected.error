@@ -1,0 +1,2 @@
+cannot pass Mut<T> 'x' as owned parameter
+error[E016]

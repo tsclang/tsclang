@@ -8,6 +8,13 @@ import {
   ARRAY_NA,
   ARRAY_OPS,
   ARRAY_RECEIVERS,
+  BORROW_ARG_CELLS,
+  BORROW_ARG_NA,
+  BORROW_ARG_PARAMS,
+  BORROW_ARG_SOURCES,
+  BORROW_PRIM_CELLS,
+  BORROW_PRIM_KINDS,
+  BORROW_PRIM_POSITIONS,
   DEATH_CELLS,
   ERROR_EXIT_CELLS,
   MOVE_CELLS,
@@ -84,6 +91,31 @@ describe('ownership matrices: structure', () => {
       expect(reason ?? '').toBeTruthy();
       expect(MOVE_CELLS).not.toContain(cell);
     }
+  });
+
+  // #447 E3a: the borrow-arg product is the spec's 5x4 compatibility table
+  // minus #455-blocked cells (non-Arc source into an Arc param — invalid C).
+  test('borrow-arg product = sources x params minus bug-blocked cells', () => {
+    expect(BORROW_ARG_CELLS.length).toBe(BORROW_ARG_SOURCES.length * BORROW_ARG_PARAMS.length - Object.keys(BORROW_ARG_NA).length);
+    expect(Object.keys(BORROW_ARG_NA).length).toBe(2);
+  });
+
+  test('borrow-arg N/A entries are real product members with a reason', () => {
+    const product: string[] = [];
+    for (const src of BORROW_ARG_SOURCES) {
+      for (const param of BORROW_ARG_PARAMS) product.push(`borrow-arg:src=${src};param=${param}`);
+    }
+    for (const [cell, reason] of Object.entries(BORROW_ARG_NA)) {
+      expect(product).toContain(cell);
+      expect(reason ?? '').toBeTruthy();
+      expect(BORROW_ARG_CELLS).not.toContain(cell);
+    }
+  });
+
+  // #447 E3a: Ref/Mut of a standalone primitive is E128 in every position —
+  // a full product, nothing blocked.
+  test('borrow-prim product = positions x kinds', () => {
+    expect(BORROW_PRIM_CELLS.length).toBe(BORROW_PRIM_POSITIONS.length * BORROW_PRIM_KINDS.length);
   });
 
   test('expectedKindOf classifies every cell', () => {

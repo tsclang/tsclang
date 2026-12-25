@@ -1,0 +1,11 @@
+// #447 E3a borrow-arg:src=ref;param=arc — a Ref cannot become an Arc handle.
+class Box {
+    value: i32;
+    constructor(v: i32) { this.value = v; }
+}
+function toShared(x: Arc<Box>): void {
+    console.log(x.value);
+}
+function fwd(x: Ref<Box>): void {
+    toShared(x);
+}

@@ -1,0 +1,11 @@
+// #447 E3a borrow-arg:src=arc;param=owned — an Arc handle is not an owner.
+class Box {
+    value: i32;
+    constructor(v: i32) { this.value = v; }
+}
+function toOwned(x: Box): void {
+    console.log(x.value);
+}
+function fwd(x: Arc<Box>): void {
+    toOwned(x);
+}

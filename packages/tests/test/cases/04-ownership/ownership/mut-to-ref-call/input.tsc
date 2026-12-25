@@ -1,0 +1,15 @@
+// #447 E3a borrow-arg:src=mut;param=ref — a Mut downgrades to Ref (read view).
+class Box {
+    value: i32;
+    constructor(v: i32) { this.value = v; }
+}
+function toRef(x: Ref<Box>): void {
+    console.log(x.value);
+}
+function fwd(x: Mut<Box>): void {
+    toRef(x);
+}
+function main(): void {
+    let u = new Box(7);
+    fwd(u);
+}

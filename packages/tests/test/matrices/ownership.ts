@@ -184,6 +184,58 @@ export const MOVE_NA: Partial<Record<MoveCell, string>> = {
 };
 
 // ---------------------------------------------------------------------------
+// Domain: borrow-arg — caller/callee borrow compatibility (#447 E3a).
+// Spec: 04-ownership/04-borrow.md, the 5x4 compatibility table. The parameter
+// kind dictates callsite semantics; ok pairs mirror the spec table:
+//   let    — owner: feeds Ref/Mut/owned params;
+//   const  — owner, but never a Mut source (E013); transfer refused (E003);
+//   ref    — re-borrows as Ref only (E015 to Mut/Arc, E016 to owned);
+//   mut    — downgrades to Ref, re-borrows as Mut (E015 to Arc, E016 to owned);
+//   arc    — downgrades to Ref, re-shares as Arc (E015 to Mut, E016 to owned).
+
+export const BORROW_ARG_SOURCES = [
+  'let',   // let binding — owner, feeds every non-Arc param kind
+  'const', // const binding — owner, immutable-only (E013 to Mut, E003 to owned)
+  'ref',   // Ref<T> borrow — re-borrow as Ref only
+  'mut',   // Mut<T> borrow — downgrade to Ref / re-borrow as Mut
+  'arc',   // Arc<T> handle — downgrade to Ref / re-share as Arc
+] as const;
+
+export const BORROW_ARG_PARAMS = [
+  'ref',   // Ref<T> parameter — const view, widest acceptance
+  'mut',   // Mut<T> parameter — requires a mutable owner/borrow
+  'owned', // T parameter — by value, requires an owner
+  'arc',   // Arc<T> parameter — requires an Arc handle
+] as const;
+
+export type BorrowArgCell =
+  `borrow-arg:src=${(typeof BORROW_ARG_SOURCES)[number]};param=${(typeof BORROW_ARG_PARAMS)[number]}`;
+
+// Cells blocked by open bugs (stage C rule): #455 — a non-Arc source into an
+// Arc parameter compiles clean but emits a value into a pointer param.
+export const BORROW_ARG_NA: Partial<Record<BorrowArgCell, string>> = {
+  'borrow-arg:src=let;param=arc': 'non-Arc source into an Arc parameter silently emits invalid C — #455',
+  'borrow-arg:src=const;param=arc': 'same invalid-C emission from a const source — #455',
+};
+
+// ---------------------------------------------------------------------------
+// Domain: borrow-prim — Ref/Mut of a standalone primitive (#447 E3a).
+// Spec: 04-ownership/04-borrow.md E128 (#292): every cell is a compile error.
+// Borrowing INSIDE a complex type (array slot, class field) stays legal and
+// lives in other domains.
+
+export const BORROW_PRIM_POSITIONS = [
+  'param',   // function parameter typed Ref<number> / Mut<number>
+  'local',   // let r: Ref<number> = x — borrow off a bare identifier
+  'capture', // closure capturing a primitive as Ref/Mut
+] as const;
+
+export const BORROW_PRIM_KINDS = ['ref', 'mut'] as const;
+
+export type BorrowPrimCell =
+  `borrow-prim:pos=${(typeof BORROW_PRIM_POSITIONS)[number]};kind=${(typeof BORROW_PRIM_KINDS)[number]}`;
+
+// ---------------------------------------------------------------------------
 // Domain: spawn-join — worker error routes (flat scenarios, not a product).
 // Spec: 10-async/10-async-ownership.md (#355 p.13). The join must surface
 // the worker's error; env freed on every route; payload moves exactly once.
@@ -244,7 +296,12 @@ export const THROW_SITE_CELLS: string[] = [
 export const MOVE_CELLS: string[] = cross(MOVE_SOURCES, MOVE_POSITIONS, (s, p) => `move:src=${s};pos=${p}`)
   .filter((c) => !(c in MOVE_NA));
 
-export const OWNERSHIP_DOMAINS = ['death', 'array-store', 'error-exit', 'spawn-join', 'cascade', 'error-path', 'throw-site', 'move'] as const;
+export const BORROW_ARG_CELLS: string[] = cross(BORROW_ARG_SOURCES, BORROW_ARG_PARAMS, (s, p) => `borrow-arg:src=${s};param=${p}`)
+  .filter((c) => !(c in BORROW_ARG_NA));
+
+export const BORROW_PRIM_CELLS: string[] = cross(BORROW_PRIM_POSITIONS, BORROW_PRIM_KINDS, (p, k) => `borrow-prim:pos=${p};kind=${k}`);
+
+export const OWNERSHIP_DOMAINS = ['death', 'array-store', 'error-exit', 'spawn-join', 'cascade', 'error-path', 'throw-site', 'move', 'borrow-arg', 'borrow-prim'] as const;
 
 // Sorted lexicographically (guarded by the spec suite): stable order for
 // debt reports and cheap human diffing.
@@ -257,6 +314,8 @@ export const ALL_CELLS: string[] = [
   ...ERROR_PLATFORM_CELLS,
   ...THROW_SITE_CELLS,
   ...MOVE_CELLS,
+  ...BORROW_ARG_CELLS,
+  ...BORROW_PRIM_CELLS,
 ].sort();
 
 export function domainOf(cell: string): string {
@@ -293,6 +352,24 @@ export function expectedKindOf(cell: string): 'ok' | 'error' {
     if (src === 'field') return pos === 'arg' || pos === 'return' ? 'error' : 'ok';
     if (src === 'field-param') return pos === 'elem' ? 'ok' : 'error';
     return pos === 'field' || pos === 'elem' ? 'ok' : 'error'; // elem source
+  }
+  // borrow-arg: ok pairs mirror the spec's 5x4 compatibility table — an owner
+  // feeds its kind (and downgrades), borrows re-borrow only (E015/E016/E013).
+  if (cell.startsWith('borrow-arg:')) {
+    const src = /src=([^;]+)/.exec(cell)?.[1] ?? '';
+    const param = /param=([^;]+)$/.exec(cell)?.[1] ?? '';
+    const okPairs = new Set([
+      'let|ref', 'let|mut', 'let|owned',
+      'const|ref',
+      'ref|ref',
+      'mut|ref', 'mut|mut',
+      'arc|ref', 'arc|arc',
+    ]);
+    return okPairs.has(`${src}|${param}`) ? 'ok' : 'error';
+  }
+  // borrow-prim: Ref/Mut of a standalone primitive is always E128.
+  if (cell.startsWith('borrow-prim:')) {
+    return 'error';
   }
   // spawn-join / error-exit / cascade / error-path / throw-site
   return cell.includes('e415') ? 'error' : 'ok';

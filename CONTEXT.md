@@ -2686,3 +2686,32 @@ guard +2 (move product, MOVE_NA membership). Спека: 04-invariants.md §4 (�
 -Werror — runtime.h и неиспользуемые классы дают unused-шум, это не дефекты
 кодогена (раннер так не компилирует); (4) expected.out пишется по факту
 запуска скомпилированного бинарника, не по догадке.
+
+## 84. Stage E / #447 E3a — домен borrow: caller/callee 5×4 + E128 (2026-12-25)
+
+E3a borrow: две новые оси. `borrow-arg:src={let,const,ref,mut,arc};param={ref,
+mut,owned,arc}` — спек-матрица 04-borrow.md оматричена напрямую, продукт 5×4−2
+blocked = 18 (ok 9 / err 9): вид параметра определяет семантику вызова, владелец
+кормит свой вид и downgrade, заём пере-заимствуется только в сторону (Ref→Ref,
+Mut→Ref/Mut, Arc→Ref/Arc). `borrow-prim:pos={param,local,capture};kind={ref,mut}`
+— E128, полный продукт 6/6 err, deny-set шире E106 (boolean/char/d32, дубль-кейсы
+в карте). Итого домен владения: 164 клетки, 0 debt.
+
+Кейсы: 9 новых (5 [R] + 4 [E]); 15 клеток закрыты существующими (mut-to-ref,
+mut-from-let, move-to-fn/err-move-const-arg-e003/err-ref-to-owned-call —
+двойные клетки move+borrow-arg, err-ref-to-mut-call, err-mut-to-shared-call,
+arc/shared-to-ref, arc/err-shared-to-mut, 6× E128). 04-ownership: 269 passed;
+аудит 164/164/0; guard +3 (borrow-arg product, NA membership, borrow-prim
+product). Спека: 04-invariants.md §5 (новый; триаж переехал в §6). Пятый баг
+этапа (зонд ДО коммита, красный input в issue): #455 — let/const → Arc-параметр
+компилируется чисто, но эмитит значение в pointer-параметр (invalid C);
+let-arc/const-arc клетки в BORROW_ARG_NA до фикса.
+
+Готчи E3a: (1) gcc в Bash-харнессе ZCode НЕ работает даже с правильным PATH —
+cc1.exe молча умирает (exit 1, пустой stderr); единственный рабочий путь —
+`C:/msys64/usr/bin/bash.exe --login -c 'export PATH="/mingw64/bin:$PATH" && …'`
+(см. packages/tests/test/runtime-smoke.ts и test-engine msys2.ts — там это
+зафиксировано); (2) кейсы arc-домена лежат в `04-ownership/arc/`, не в
+`ownership/` — аудит ROT ловит неверный путь в карте; (3) err-позы без вызова
+fwd компилируются с диагностикой уже в теле функции (как существующие
+err-ref-to-mut-call) — вызов не нужен.
