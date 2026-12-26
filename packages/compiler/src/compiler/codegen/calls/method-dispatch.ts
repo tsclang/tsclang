@@ -52,10 +52,26 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
         const nextProp = (prevLink?.kind === 'Call' && prevLink.callee?.kind === 'Member') ? prevLink.callee.prop : callee.prop;
         const nextTargetClass = ctx.classes.get(resultType);
         const nextTargetIface = ctx.interfaces.get(resultType);
+        // #459: scalar results carry universal builtins too — toString (any
+        // non-void, non-container scalar: the `prop === 'toString'` branch
+        // below handles every scalar ctype) and toFixed/toPrecision on float
+        // results. Missing these made the chain emit the inner call as a
+        // discarded statement and apply the outer prop to the ROOT object:
+        // a.get().toString() → `Node_get(&a);` + `tsc_Node_to_string(a)`.
+        // Class/enum/interface names stay out — their dispatch routes
+        // elsewhere (enum toString is the conversion.ts path).
+        const _scalarHasBuiltin = resultType !== 'void'
+          && !resultType.startsWith('Array_') && !resultType.startsWith('opt_') && !resultType.startsWith('Promise_')
+          && !ctx._mapSuffix(resultType)
+          && !ctx.classes.has(resultType) && !ctx.interfaces.has(resultType)
+          && resultType !== 'String'
+          && (nextProp === 'toString'
+            || ((resultType === 'double' || resultType === 'float') && (nextProp === 'toFixed' || nextProp === 'toPrecision')));
         const hasNextMethod = (nextTargetClass?.methods?.some((m) => m.name === nextProp))
           || (nextTargetIface?.some((m: { kind: string; name?: string }) => m.kind === 'MethodSig' && m.name === nextProp))
           || (resultType.startsWith('Array_') && ['map','filter','slice','join','every','some','find','findIndex','forEach','sort','reduce','reduceRight','findLast','findLastIndex','flatMap','keys','values','entries','flat','concat','includes','indexOf','lastIndexOf','at','with','toReversed','toSorted','toSpliced','clone','pop','shift','unshift','splice','reverse','push','resize','reallocate','fill','set','view','viewMut','length','capacity'].includes(nextProp))
-          || (resultType === 'String' && ['slice','indexOf','lastIndexOf','at','includes','startsWith','endsWith','split','trim','toUpperCase','toLowerCase','replace','padStart','padEnd','repeat','charAt','charCodeAt','concat','codePoints','graphemes','replaceAll','substring','trimStart','trimEnd','search','match','matchAll','length','toString'].includes(nextProp));
+          || (resultType === 'String' && ['slice','indexOf','lastIndexOf','at','includes','startsWith','endsWith','split','trim','toUpperCase','toLowerCase','replace','padStart','padEnd','repeat','charAt','charCodeAt','concat','codePoints','graphemes','replaceAll','substring','trimStart','trimEnd','search','match','matchAll','length','toString'].includes(nextProp))
+          || _scalarHasBuiltin;
         if (hasNextMethod) {
           const tmpName = `_chain_${ctx.tempCount++}`;
           lines.push(`${I}${resultType} ${tmpName} = ${innerC};`);

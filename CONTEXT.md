@@ -3724,3 +3724,38 @@ lib+mylib, update → «Already up to date», lock байт-в-байт); 13-bui
 228 passed / 4 skipped; cli spec suite 177/0/2; typecheck чистый.
 Спека: 13-build.md — инвариант после таблицы install/update/remove,
 флаг --production, раздел devDependencies «Lock (#419)».
+
+## §113 — #459: цепочки методов — приёмник = результат, не корень
+
+Баг: `a.get().toString()` на любой форме класса (plain/@heap/Arc/arc-marked)
+эмитил `Node_get(&a);` (результат выброшен) + `tsc_Node_to_string(a)`
+(toString на объекте-корне); для @heap/Arc — implicit declaration C-ошибка.
+
+Причина: method-dispatch.ts chain-цикл (baseObject.kind === 'Call' с Member
+callee) решает hasNextMethod — создавать ли temp `_chain_N` для промежуточного
+результата. Проверка знала классы/интерфейсы/Array_/String, но НЕ примитивы:
+classes.get('int32_t') = undefined → false → внутренний вызов эмитился
+стейтментом-в-пустоту, ресивером оставался корневой Ident.
+
+Фикс: hasNextMethod += `_scalarHasBuiltin` — toString на любом не-void
+не-контейнерном скаляре (зеркалит предикат ветки `prop === 'toString'` в том
+же файле) и toFixed/toPrecision на double/float. Классы/enum-имена в клаузу
+НЕ входят: их toString идёт другими путями (enum — conversion.ts, имена
+хелперов без tsc_-префикса) — включение дало бы неверный C.
+
+Готча: chained enum toString (`getEnum().toString()`) остаётся сломан тем же
+образом (statement + корень) — смежный преконструированный пробел, вне скоупа
+#459 (класс-результаты работают, enum — нет); кандидат в issue.
+
+Готча: temp получает ctype от inferType линка = C-тип ('int32_t', 'double') —
+ветка toString ресолвит через lookup(temp).ctype + cTypeToIdent, всё сходится;
+usize/u8..u32 идут через _tsAlias-каст (как у arr.length.toString()).
+
+Проверки (без кейсов — решение владельца): зонды .tsclang-tmp/probe459 —
+plain (0), Arc<P> (7), c.getF().toFixed(1) (1.5), все gcc-скомпилированы и
+исполнены; регресс цепочек: 03-types/utility-types 37, 08-collections/strings
+50, /arrays 239, 10-async/promise-guard 13 + eager-await 10, 07-classes/
+methods 22 + classes 52 + interfaces 9 + inheritance 10, 04-ownership/
+ownership 190 — все зелёные; typecheck чистый.
+Спека: 03-type-conversion.md — приёмник toString/toFixed = результат
+выражения слева (#459).
