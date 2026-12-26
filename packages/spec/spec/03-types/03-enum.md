@@ -69,6 +69,29 @@ if (d != null) {
 }
 ```
 
+**Приёмник `.toString()` — любое значение enum-типа (#460):** переменная, результат вызова, цепочка вызовов — всё эквивалентно форме `Direction.North.toString()`:
+
+```typescript
+function getDir(): Direction { return Direction.South; }
+let d: Direction = Direction.West;
+
+d.toString()          // "West"
+getDir().toString()   // "South" — результат вызова
+obj.getDir().toString() // цепочка: приёмник — результат внутреннего вызова
+```
+
+Результат — строка-имя члена (для string-enum — его строковое значение); в C это `const char *` из статических таблиц, владение не передаётся.
+
+Enum-значения и в остальных строковых контекстах дают имя, как в TypeScript (#460):
+
+```typescript
+`${d}`           // "West" — интерполяция template literal
+"d=" + d         // "d=West" — конкатенация со строкой
+String(d)        // "West" — глобальный конструктор
+```
+
+На `const enum` все эти формы дают ту же ошибку компилятора, что и `Pin.PA0.toString()` (см. выше).
+
 ### enum в switch / match
 
 ```typescript

@@ -3,6 +3,7 @@ import type { TemplateLit, Arrow, FuncExpr, Expression, Param, TypeAnn, Block, S
 import type { ActiveEnv } from './nested-fns.js';
 import { escapeCString } from '../expr/literals.js';
 import { _guardResultValue } from '../types/helpers.js';
+import { _enumToStringExpr } from '../calls/conversion.js';
 
 interface TemplatePart { kind: string; value?: string; src?: string; }
 interface CompiledStrPart { kind: 'str'; value: string; }
@@ -124,7 +125,14 @@ export function _templateToC(ctx: CodeGenContext, node: TemplateLit, lines: stri
         } else if (t === 'String *') {
           if (isEmb) { fmt += '%s'; fmtArgs.push(`_tsc_str_to_ram(*${c}).data`); }
           else { fmt += '%.*s'; fmtArgs.push(`(int)(*${c}).length, (*${c}).data`); }
-        } else                       { fmt += '%d'; fmtArgs.push(c); }
+        }
+        // #460: enum parts stringify via the static name/string tables
+        // (`const char *`, TS parity — `${d}` prints the name, not the
+        // number the %d catch-all used to); an already-`const char *` part
+        // (an enum toString result) passes through as a string.
+        else if (t === 'const char *') { fmt += '%s'; fmtArgs.push(c); }
+        else if (ctx.classes.get(t)?.isEnum) { fmt += '%s'; fmtArgs.push(_enumToStringExpr(ctx, t, c) ?? c); }
+        else                       { fmt += '%d'; fmtArgs.push(c); }
       }
     }
     return `tsc_string_format("${fmt}", ${fmtArgs.join(', ')})`;

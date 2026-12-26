@@ -3759,3 +3759,55 @@ methods 22 + classes 52 + interfaces 9 + inheritance 10, 04-ownership/
 ownership 190 — все зелёные; typecheck чистый.
 Спека: 03-type-conversion.md — приёмник toString/toFixed = результат
 выражения слева (#459).
+
+## §114 — #460: enum toString на value-приёмниках (таблицы, не tsc_-хелпер)
+
+Баг (из §113-готчи, расширился при разведке): enum toString правильно эмитился
+ТОЛЬКО для член-формы `Dir.North.toString()` (conversion.ts:16-27 → `Dir_names/
+Dir_strings/Dir_toString`, возврат `const char *`). Все value-приёмники падали
+в generic-ветку toString (method-dispatch.ts `prop === 'toString'`), которая
+эмитит `tsc_<X>_to_string(x)` — для enum такой функции нет → implicit
+declaration. Затронуто 8 форм: `d.toString()`, `getDir().toString()`,
+`obj.getDir().toString()` (chain-predicate не знал enums), `String(d)`,
+`"d=" + d`, `"x" + Dir.North.toString()` (garbage `tsc_const_char___to_string`
+— член-форма в concat!), `` `${d.toString()}` `` (`%d` + char* = UB),
+`` `${d}` `` (число вместо имени — TS-parity). Спека 03-enum обещала
+`d.toString()` (примеры с for-of/fromValue) — реализация не выполняла.
+
+Ядро фикса: `_enumToStringExpr(ctx, typeName, valueC): string | null` в
+conversion.ts — value-зеркало член-формы (isStringEnum → `_strings[(int)x]`,
+needsToString → `_toString(x)`, иначе `_names[(int)x]`, `ec = _cname ?? tsName`,
+const enum → E416). Потребители: ветка toString в method-dispatch (до
+скалярного пути), `_enumResultHasBuiltin` в chain-predicate, String()-ctor
+(STR_LIT_RUNTIME-обёртка), конкатенации operators.ts (Binary левый/правый +
+_stringConcatChain: enum → `STR_LIT_RUNTIME(<таблица>)`; `'const char *'` →
+`STR_LIT_RUNTIME(c)` без temp), template-части closures.ts (`const char *` →
+`%s`+c; enum → `%s`+helper до catch-all `%d`).
+
+Ключевая согласованность типов: enum toString = `const char *` (rodata-view,
+release = no-op при `_refcount==NULL, capacity==0`). Поэтому: infer.ts —
+toString на enum-приёмнике → `'const char *'` (Ident-ветка + generic-ветка,
+паритет с член-формой); isStringExpr — Ident `'const char *'` и Call с
+`'const char *'` теперь строковые (concat/eq/console-роутинг);
+_derefStringPtr заворачивает `'const char *'` в STR_LIT_RUNTIME для
+by-value String-API (tsc_string_eq/concat); infer Binary `+` — операнд
+`'const char *'` → 'String' (ОБЕ копии проверки: inferType и _effectiveType
+— рассинхрон даёт misroute в console.log, поймано зондом `d.toString()+1`).
+
+Готча: `'const char *'` — полноценный строковый тип в инференсе, но НЕ
+владелец: любые новые String-consumer-пути обязаны либо брать char* напрямую
+(out_str, %s), либо оборачивать STR_LIT_RUNTIME — голая передача в
+tsc_string_eq/concat = невалидный C.
+
+Готча: `${enum}` теперь печатает ИМЯ (раньше — число через catch-all `%d`);
+пинов в корпусе не было (проверено grep), TS-parity П2.
+
+Проверки (без кейсов — режим владельца): зонды .tsclang-tmp/probe459b —
+16 форм gcc+run (значения/eq/конкатенации/template, string-enum `blue`,
+needsToString `B`, `West|South`, `West1`), E416 на const enum × 2 (переменная
++ chained); регресс: 03-types 601, 02-syntax 161, 08-collections strings 50 +
+arrays 239, 07-classes/methods 22, 06-functions 140, 14-stdlib/template-avr 2,
+03-types/utility-types 37 — зелёные; typecheck чистый. Существующие пины enum
+toString (только член-форма) не изменились.
+Спека: 03-enum.md — приёмник toString = любое значение enum; строковые
+контексты (template/concat/String()) дают имя (#460).

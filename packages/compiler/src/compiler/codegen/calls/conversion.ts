@@ -1,5 +1,23 @@
 import type { Call, Expression } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
+
+// #460: stringify a VALUE of enum type — any receiver form (variable, call
+// result, chain temp), not just the EnumMember form below. Same table/helper
+// selection: string enums index _strings, non-sequential numeric enums call
+// the _toString switch, sequential ones index _names. The tables are static
+// rodata, so the result is a `const char *` — wrap with STR_LIT_RUNTIME
+// where a String is expected. Returns null when typeName is not an enum.
+// Const enum → E416 (no runtime table), same as the member form.
+export function _enumToStringExpr(ctx: CodeGenContext, typeName: string | null | undefined, valueC: string): string | null {
+    const enumDef = typeName ? ctx.classes.get(typeName) : null;
+    if (!enumDef?.isEnum) return null;
+    if (enumDef.isConst) throw ctx.errorCode('E416', null, { detail: '"toString()" is not available on const enum' });
+    const ec = enumDef._cname ?? typeName;
+    if (enumDef.isStringEnum) return `${ec}_strings[(int)(${valueC})]`;
+    if (enumDef.needsToString) return `${ec}_toString(${valueC})`;
+    return `${ec}_names[(int)(${valueC})]`;
+}
+
 export function _dispatchConversion(ctx: CodeGenContext, node: Call, lines: string[], depth: number) {
     const { callee, args } = node;
     if (callee.kind === 'Member') {
@@ -330,12 +348,17 @@ export function _dispatchConversion(ctx: CodeGenContext, node: Call, lines: stri
       return `(${argType})(${argC})`;
     }
 
-    // String(n) constructor → tsc_T_to_string(n)
+    // String(n) constructor → tsc_T_to_string(n); enums route to the static
+    // name/string tables and an already-`const char *` operand (an enum
+    // toString result) wraps directly — both as a rodata String view (#460).
     if (callee.kind === 'Ident' && callee.name === 'String' && args.length === 1) {
       const argNode = args[0].expr;
       const argType = ctx.inferType(argNode);
-      const argIdent = ctx.cTypeToIdent(argType);
       const argC = ctx.exprToC(argNode, lines, depth);
+      const enumStr = _enumToStringExpr(ctx, argType, argC);
+      if (enumStr) return `STR_LIT_RUNTIME(${enumStr})`;
+      if (argType === 'const char *') return `STR_LIT_RUNTIME(${argC})`;
+      const argIdent = ctx.cTypeToIdent(argType);
       return `tsc_${argIdent}_to_string(${argC})`;
     }
 

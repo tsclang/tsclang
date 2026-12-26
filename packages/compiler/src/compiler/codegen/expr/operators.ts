@@ -1,6 +1,7 @@
 import type { Binary, Unary, Expression, TypeRef } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import { resolveDecimalBase } from '../types/decimal.js';
+import { _enumToStringExpr } from '../calls/conversion.js';
 
 // C types in the "number" category for equality coercion checking (E125/W012)
 const EQ_NUMERIC_CTYPES = new Set([
@@ -464,10 +465,16 @@ export function binaryToC(ctx: CodeGenContext, node: Binary, lines: string[], de
       let rType = ctx.inferType(node.right);
       // Ensure left is String
       if (lType !== 'String' && lType !== 'String *') {
-        const etIdent = ctx.cTypeToIdent(lType);
         const I = ' '.repeat(ctx.indent * depth);
         const tmp = `_tsc_cat_${ctx.tempCount++}`;
-        lines.push(`${I}String ${tmp} = tsc_${etIdent}_to_string(${l});`);
+        // #460: enum operands stringify via the static name/string tables
+        // (`const char *` → rodata String view); an already-`const char *`
+        // operand (an enum toString result) wraps directly. Both release as
+        // no-ops (_refcount == NULL, capacity == 0).
+        const _enumL = _enumToStringExpr(ctx, lType, l);
+        if (_enumL) lines.push(`${I}String ${tmp} = STR_LIT_RUNTIME(${_enumL});`);
+        else if (lType === 'const char *') lines.push(`${I}String ${tmp} = STR_LIT_RUNTIME(${l});`);
+        else lines.push(`${I}String ${tmp} = tsc_${ctx.cTypeToIdent(lType)}_to_string(${l});`);
         ctx._pushPostStmtCleanup(`${I}tsc_string_release(${tmp});`);
         ld = tmp;
       } else if (ctx._isHeapStringInit(node.left)) {
@@ -484,10 +491,13 @@ export function binaryToC(ctx: CodeGenContext, node: Binary, lines: string[], de
       }
       // Ensure right is String
       if (rType !== 'String' && rType !== 'String *') {
-        const etIdent = ctx.cTypeToIdent(rType);
         const I = ' '.repeat(ctx.indent * depth);
         const tmp = `_tsc_cat_${ctx.tempCount++}`;
-        lines.push(`${I}String ${tmp} = tsc_${etIdent}_to_string(${r});`);
+        // #460: same enum / `const char *` routing as the left operand above.
+        const _enumR = _enumToStringExpr(ctx, rType, r);
+        if (_enumR) lines.push(`${I}String ${tmp} = STR_LIT_RUNTIME(${_enumR});`);
+        else if (rType === 'const char *') lines.push(`${I}String ${tmp} = STR_LIT_RUNTIME(${r});`);
+        else lines.push(`${I}String ${tmp} = tsc_${ctx.cTypeToIdent(rType)}_to_string(${r});`);
         ctx._pushPostStmtCleanup(`${I}tsc_string_release(${tmp});`);
         rd_c = tmp;
       } else if (ctx._isHeapStringInit(node.right)) {
@@ -674,25 +684,34 @@ export function _hasFloatVar(ctx: CodeGenContext, node: Expression): boolean {
 export function isStringExpr(ctx: CodeGenContext, node: Expression): boolean {
     if (node.kind === 'Literal' && (node.litType === 'string' || node.litType === 'char')) return true;
     if (node.kind === 'Ident') {
-      const sym = ctx.lookup(node.name);
-      if (sym?.ctype === 'String' || sym?.ctype === 'String *') return true;
-      if (sym?.ctype === 'tsc_unknown' && ctx._narrowedUnknownVars?.has(node.name)) {
-        return ctx._narrowedUnknownVars.get(node.name) === 'String';
-      }
-      return false;
+        const sym = ctx.lookup(node.name);
+        if (sym?.ctype === 'String' || sym?.ctype === 'String *') return true;
+        // #460: enum toString yields a `const char *` rodata view — still a
+        // string value for TS semantics (concat, equality).
+        if (sym?.ctype === 'const char *') return true;
+        if (sym?.ctype === 'tsc_unknown' && ctx._narrowedUnknownVars?.has(node.name)) {
+            return ctx._narrowedUnknownVars.get(node.name) === 'String';
+        }
+        return false;
     }
     // Binary + whose left is a string → the result is also String
     if (node.kind === 'Binary' && node.op === '+') return ctx.isStringExpr(node.left);
     // Template literal, Call returning string, etc.
-    if (node.kind === 'Call') return ctx.inferType(node) === 'String';
+    if (node.kind === 'Call') {
+        const t = ctx.inferType(node);
+        return t === 'String' || t === 'const char *';
+    }
     return false;
 }
 
 export function _derefStringPtr(ctx: CodeGenContext, node: Expression, cexpr: string) {
     if (node.kind === 'Ident') {
-      const sym = ctx.lookup(node.name);
-      if (sym?.ctype === 'String *') return `(*${cexpr})`;
+        const sym = ctx.lookup(node.name);
+        if (sym?.ctype === 'String *') return `(*${cexpr})`;
     }
+    // #460: a `const char *` view (enum toString tables) wraps into a String
+    // for the by-value String APIs (tsc_string_eq / tsc_string_concat).
+    if (ctx.inferType(node) === 'const char *') return `STR_LIT_RUNTIME(${cexpr})`;
     return cexpr;
 }
 
@@ -721,9 +740,13 @@ export function _stringConcatChain(ctx: CodeGenContext, operands: Expression[], 
         part = ctx._derefStringPtr(operand, c);
         if (ctx._isHeapStringInit(operand)) needsTemp = true;
       } else {
-        const etIdent = ctx.cTypeToIdent(t);
-        part = `tsc_${etIdent}_to_string(${c})`;
-        needsTemp = true;
+        // #460: enums stringify via the static name/string tables and an
+        // already-`const char *` operand (an enum toString result) wraps
+        // directly — both as a rodata String view, no temp, no-op release.
+        const _enumP = _enumToStringExpr(ctx, t, c);
+        if (_enumP) part = `STR_LIT_RUNTIME(${_enumP})`;
+        else if (t === 'const char *') part = `STR_LIT_RUNTIME(${c})`;
+        else { part = `tsc_${ctx.cTypeToIdent(t)}_to_string(${c})`; needsTemp = true; }
       }
 
       if (needsTemp) {

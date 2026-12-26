@@ -8,6 +8,7 @@ import { _moveZeroableC } from '../stmt/vardecl.js';
 import { _ensureStaticMapFn } from './embedded-collections.js';
 import { _isArcPtrType } from '../types/helpers.js';
 import { _rejectBorrowedGrowth } from '../misc/array-growth-guard.js';
+import { _enumToStringExpr } from './conversion.js';
 
 // #385: the receiver of a move method is an owned value passed by value —
 // mark it moved (E002 on reuse) and zero the C slot so the caller's own
@@ -58,8 +59,7 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
         // results. Missing these made the chain emit the inner call as a
         // discarded statement and apply the outer prop to the ROOT object:
         // a.get().toString() → `Node_get(&a);` + `tsc_Node_to_string(a)`.
-        // Class/enum/interface names stay out — their dispatch routes
-        // elsewhere (enum toString is the conversion.ts path).
+        // Class/interface names stay out — their dispatch routes elsewhere.
         const _scalarHasBuiltin = resultType !== 'void'
           && !resultType.startsWith('Array_') && !resultType.startsWith('opt_') && !resultType.startsWith('Promise_')
           && !ctx._mapSuffix(resultType)
@@ -67,11 +67,17 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           && resultType !== 'String'
           && (nextProp === 'toString'
             || ((resultType === 'double' || resultType === 'float') && (nextProp === 'toFixed' || nextProp === 'toPrecision')));
+        // #460: an enum result carries the universal toString (name/string
+        // tables via the toString branch below); classes.has() above keeps
+        // enums out of _scalarHasBuiltin, so allow them separately.
+        const _enumResultHasBuiltin = nextProp === 'toString'
+          && !!(resultType && ctx.classes.get(resultType)?.isEnum);
         const hasNextMethod = (nextTargetClass?.methods?.some((m) => m.name === nextProp))
           || (nextTargetIface?.some((m: { kind: string; name?: string }) => m.kind === 'MethodSig' && m.name === nextProp))
           || (resultType.startsWith('Array_') && ['map','filter','slice','join','every','some','find','findIndex','forEach','sort','reduce','reduceRight','findLast','findLastIndex','flatMap','keys','values','entries','flat','concat','includes','indexOf','lastIndexOf','at','with','toReversed','toSorted','toSpliced','clone','pop','shift','unshift','splice','reverse','push','resize','reallocate','fill','set','view','viewMut','length','capacity'].includes(nextProp))
           || (resultType === 'String' && ['slice','indexOf','lastIndexOf','at','includes','startsWith','endsWith','split','trim','toUpperCase','toLowerCase','replace','padStart','padEnd','repeat','charAt','charCodeAt','concat','codePoints','graphemes','replaceAll','substring','trimStart','trimEnd','search','match','matchAll','length','toString'].includes(nextProp))
-          || _scalarHasBuiltin;
+          || _scalarHasBuiltin
+          || _enumResultHasBuiltin;
         if (hasNextMethod) {
           const tmpName = `_chain_${ctx.tempCount++}`;
           lines.push(`${I}${resultType} ${tmpName} = ${innerC};`);
@@ -1108,6 +1114,11 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
       const objType5 = (baseObject.kind === 'Ident' ? ctx.lookup(baseObject.name)?.ctype : null)
                        ?? ctx.inferType(baseObject);
       if (objType5 === 'String') return objC;
+      // #460: enum receivers (variable, call result, chain temp) route to the
+      // static name/string tables — the scalar `tsc_<X>_to_string` helper
+      // does not exist for enums and produced invalid C.
+      const _enumStr5 = _enumToStringExpr(ctx, objType5, objC);
+      if (_enumStr5) return _enumStr5;
       if (objType5 && !objType5.startsWith('Array_') && !ctx._mapSuffix(objType5) &&
           !objType5.startsWith('opt_') && objType5 !== 'void') {
         const etId5 = ctx.cTypeToIdent(objType5);

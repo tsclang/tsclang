@@ -42,7 +42,10 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
         if (['+','-','*','/','%'].includes(node.op)) {
           const lt = ctx.inferType(node.left);
           const rt = ctx.inferType(node.right);
-          if (lt === 'String' || lt === 'String *' || rt === 'String' || rt === 'String *') return 'String';
+          // #460: a `const char *` operand (enum toString result) concatenates
+          // as a string — TS semantics: toString() returns `string`.
+          if (lt === 'String' || lt === 'String *' || rt === 'String' || rt === 'String *'
+            || lt === 'const char *' || rt === 'const char *') return 'String';
           if (lt === 'double' || rt === 'double') return 'double';
           if (lt === 'float'  || rt === 'float')  return 'float';
           const INT_RANK: Record<string, number> = {
@@ -473,7 +476,10 @@ export function _effectiveType(ctx: CodeGenContext, node: Expression | null | un
         if (!numOps.includes(node.op)) return ctx.inferType(node);
         const lt = ctx._effectiveType(node.left);
         const rt = ctx._effectiveType(node.right);
-        if (lt === 'String' || lt === 'String *' || rt === 'String' || rt === 'String *') return 'String';
+        // #460: a `const char *` operand (enum toString result) concatenates
+        // as a string — TS semantics: toString() returns `string`.
+        if (lt === 'String' || lt === 'String *' || rt === 'String' || rt === 'String *'
+          || lt === 'const char *' || rt === 'const char *') return 'String';
         if (lt === 'double' || rt === 'double') return 'double';
         if (lt === 'float'  || rt === 'float')  return 'float';
         const si = ctx._numericTypeInfo(lt);
@@ -1119,6 +1125,9 @@ export function _inferMemberCall(ctx: CodeGenContext, node: Call): string | null
       const objSym2 = ctx.lookup(obj.name);
       const objEnumDef = objSym2?.ctype ? ctx.classes.get(objSym2.ctype) : null;
       if (objEnumDef?.isStringLiteralUnion) return 'const char *';
+      // #460: an enum-typed variable stringifies via the static name/string
+      // tables — a `const char *`, matching the EnumMember form below.
+      if (objEnumDef?.isEnum) return 'const char *';
     }
     if (prop === 'toString' && obj.kind === 'Member') {
       const enumName = obj.object?.kind === 'Ident' ? obj.object.name : null;
@@ -1127,6 +1136,9 @@ export function _inferMemberCall(ctx: CodeGenContext, node: Call): string | null
     }
     if (prop === 'toString') {
       const objType5 = ctx.inferType(obj);
+      // #460: enum receivers (call results, chain temps) — same `const char *`
+      // as the member/ident forms; the emission is the name/string tables.
+      if (objType5 && ctx.classes.get(objType5)?.isEnum) return 'const char *';
       if (objType5 && !objType5.startsWith('Array_') && !ctx._mapSuffix(objType5) &&
           !objType5.startsWith('opt_') && objType5 !== 'void') {
         return 'String';
