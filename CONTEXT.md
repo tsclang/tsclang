@@ -3690,3 +3690,37 @@ arena class-flagship, alloc-universal) и спеки; analysis фиксируе�
 
 Учёт: TOC (15.13 после 15.12), GLOSSARY (+Arena, Allocation source,
 Bump-аллокация, Pool), LOG (Блок 15 открыт).
+
+## §112 — #419: pm lock всегда полное дерево (npm-паритет)
+
+Баг: bare `install --production` вырезал devDep-записи из lock
+(prune-ветка по prod-only deps map), bare `update` их молча возвращал
+(deps map всегда полная) — flip-flop прод-состояния между командами.
+
+Решение (npm-verified, docs package-lock.json / npm update): lock у npm
+всегда описывает полное дерево (dev entries с `dev: true`), omit-режим
+влияет на установку, не на lock; `npm update` all-or-nothing. Отвергнут
+`update --production` — увековечил бы lock-churn модель (класс
+npm/cli#20906), от которого npm ушёл.
+
+Реализация: `syncFromManifest(production)` и bare-цикл `runUpdateCommand`
+заменены одной `syncLockWithManifest(cmd)` (cli/commands/package.ts) —
+deps всегда dependencies+devDependencies, prune только по манифесту;
+возвращает {installed, updated, removed}, команды форматируют свой вывод
+(«N installed, M updated, K removed» / «Updated N packages»). Named-ветки
+не тронуты. `--production` остаётся принятым флагом (COMMAND_FLAGS в
+args.ts), наблюдаемого эффекта сегодня нет (материализации registry-deps
+нет) — задокументировано в спеке. Сообщения #417/#426 сохранены (глагол
+skip-ноты параметризован: install 'skipped' / update 'left as-is').
+
+Готча: существующие пины баг-поведения пришлось перепиновать —
+corpus `13-build/install/production-flag` (devtool→mylib: devtool нет в
+MOCK_REGISTRY, старый тест проходил только из-за вырезания) и spec-тест
+`cli.test.ts` «bare install --production» (pkgB в lock вместо undefined).
+«Без тестов» = без НОВЫХ кейсов; пины бага обновлять обязательно.
+
+Проверки: зонд .tsclang-tmp/probe419 (install --production → lock с
+lib+mylib, update → «Already up to date», lock байт-в-байт); 13-build
+228 passed / 4 skipped; cli spec suite 177/0/2; typecheck чистый.
+Спека: 13-build.md — инвариант после таблицы install/update/remove,
+флаг --production, раздел devDependencies «Lock (#419)».

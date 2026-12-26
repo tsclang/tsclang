@@ -2414,11 +2414,13 @@ build/avr/
 | С именем пакета | добавляет в `dependencies` манифеста, пинит точную версию в lock | пересолвит constraint этого пакета из манифеста | вычищает из манифеста, lock и `tsc_packages/<имя>/` |
 | Результат | `Installed <имя>@<версия>` / `N installed, M updated, K removed` | `Updated <имя> <старая> -> <новая>` / `Updated N packages` | `Removed <имя>`; не установлен → exit 1 |
 
+Обе bare-команды синхронизируют lock через один общий механизм (#419): lock всегда зеркалит **полное** дерево манифеста — `dependencies` + `devDependencies` — как `package-lock.json` у npm (omit-режим влияет на установку, не на содержимое lock; `npm update` для того же дерева all-or-nothing). Инвариант: после любой bare-команды lock одинаков, с какими бы флагами она ни запускалась — вырезание dev-записей `--production` и их молчащее возвращение `update` (flip-flop прод-состояния) устранены.
+
 ### Флаги `tsclang install`
 
 | Флаг | Описание |
 |------|----------|
-| `--production` | Установить только `dependencies`, без `devDependencies` |
+| `--production` | Установить только `dependencies`, без `devDependencies` — **установка**, не lock: lock всегда записывает полное дерево (npm-паритет, #419). Материализация registry-зависимостей пока не реализована, поэтому сегодня флаг не имеет наблюдаемого эффекта |
 
 NOT YET (реестр не реализован): сокращение `-p`, флаги `--dev`/`-d` (только devDependencies) и `--force`/`-f` (игнорировать несовместимости зависимостей).
 
@@ -2791,6 +2793,8 @@ tsclang build src/main.tsc --emit exec    # собрать и запустить
 | `tsclang install` | `dependencies` + `devDependencies` |
 | `tsclang install -p` / `--production` | только `dependencies` |
 | `tsclang install -d` / `--dev` | только `devDependencies` |
+
+**Lock (#419):** режим установки не влияет на lock — `tsc.package.lock` всегда записывает полное дерево (`dependencies` + `devDependencies`), как `package-lock.json` у npm. `--production` вырезал dev-записи из lock и следующий `bare update` молча возвращал их (flip-flop прод-состояния) — устранено: обе bare-команды (`install`, `update`) синхронизируют lock одним общим механизмом полного дерева.
 
 **Публикация:**
 

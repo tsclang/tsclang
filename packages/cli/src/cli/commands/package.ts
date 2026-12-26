@@ -3,7 +3,7 @@ import { join, resolve } from 'path';
 import { MOCK_REGISTRY, readLock, writeLock, readManifest, resolveRange, manifestAddDependency, manifestRemoveDependency, extractTspkg } from '@tsclang/pm';
 import type { LockPackage, LockFile } from '@tsclang/pm';
 import { PACKAGE_FILE, PACKAGES_DIR } from '@tsclang/shared';
-import { hasFlag, getPositional } from '../args.js';
+import { getPositional } from '../args.js';
 
 export function runSearchCommand(args: string[]): void {
   const query = args[1] ?? '';
@@ -78,18 +78,23 @@ function isRegistryManaged(name: string, entry: LockPackage | undefined): boolea
   return MOCK_REGISTRY[name] !== undefined;
 }
 
-// Bare `install` / auto-install after `update`: reconcile the lock with the
-// manifest — resolves each constraint to an exact version, prunes entries no
-// longer listed. Returns the one-line summary.
-function syncFromManifest(production: boolean): string {
+// #419: one lock-sync core shared by bare `install` and bare `update`. The
+// lock always mirrors the FULL manifest — dependencies + devDependencies —
+// npm style: package-lock records the entire tree (dev entries included),
+// --production/--omit affect what gets installed, never lock contents, and
+// npm update is all-or-nothing over the same tree. Two diverging copies of
+// this loop were exactly how `install --production` pruned dev entries and
+// `update` silently re-added them (the prod flip-flop).
+function syncLockWithManifest(cmd: 'install' | 'update'): { installed: number; updated: number; removed: number } {
   const manifest = readManifest();
   if (!manifest) {
-    process.stderr.write('tsclang install: no tsc.package.json found in current directory\n');
+    process.stderr.write(`tsclang ${cmd}: no tsc.package.json found in current directory\n`);
     process.exit(1);
   }
-  const deps: Record<string, string> = production
-    ? (manifest.dependencies || {})
-    : { ...(manifest.dependencies || {}), ...(manifest.devDependencies || {}) };
+  const deps: Record<string, string> = {
+    ...(manifest.dependencies || {}),
+    ...(manifest.devDependencies || {}),
+  };
   const lock = readLock();
   let installed = 0, updated = 0;
   for (const [name, range] of Object.entries(deps)) {
@@ -100,39 +105,46 @@ function syncFromManifest(production: boolean): string {
       // the manifest asks for it, a silent drop with exit 0 is the same
       // class the named install/update branches already reject.
       if (!lock.packages[name]) {
-        process.stderr.write(`tsclang install: package '${name}' not found in the registry\n`);
+        process.stderr.write(`tsclang ${cmd}: package '${name}' not found in the registry\n`);
         process.exit(1);
       }
-      process.stderr.write(`tsclang install: '${name}' skipped — not managed by the registry\n`);
+      process.stderr.write(`tsclang ${cmd}: '${name}' ${cmd === 'install' ? 'skipped' : 'left as-is'} — not managed by the registry\n`);
       continue;
     }
     const resolved = resolveRange(name, range) ?? range;
-    if (!lock.packages[name]) {
+    const prev = lock.packages[name]?.version;
+    if (!prev) {
       lock.packages[name] = { version: resolved };
       installed++;
-    } else if (lock.packages[name].version !== resolved) {
-      lock.packages[name].version = resolved;
+    } else if (prev !== resolved) {
+      lock.packages[name] = { ...(lock.packages[name] || {}), version: resolved };
       updated++;
     }
   }
-  const removed: string[] = [];
+  // Prune is manifest-driven over the same full map: only entries removed
+  // from the manifest disappear — devDependencies are never pruned by a flag.
+  let removed = 0;
   for (const name of Object.keys(lock.packages)) {
-    if (!deps[name]) { delete lock.packages[name]; removed.push(name); }
+    if (!deps[name]) { delete lock.packages[name]; removed++; }
   }
   writeLock(lock);
-  const parts: string[] = [];
-  if (installed) parts.push(`${installed} installed`);
-  if (updated) parts.push(`${updated} updated`);
-  if (removed.length) parts.push(`${removed.length} removed`);
-  return parts.length ? parts.join(', ') : 'Already up to date';
+  return { installed, updated, removed };
 }
 
 export function runInstallCommand(args: string[]): void {
-  const productionFlag = hasFlag(args, '--production');
+  // #419: --production stays an accepted flag (validated by checkUnknownFlags
+  // against COMMAND_FLAGS, spec-documented) but affects installation only,
+  // never the lock — registry materialization is not implemented yet, so
+  // today it changes nothing observable.
   const pkgArg = getPositional(args, 'install');
 
   if (!pkgArg) {
-    process.stdout.write(syncFromManifest(productionFlag) + '\n');
+    const { installed, updated, removed } = syncLockWithManifest('install');
+    const parts: string[] = [];
+    if (installed) parts.push(`${installed} installed`);
+    if (updated) parts.push(`${updated} updated`);
+    if (removed) parts.push(`${removed} removed`);
+    process.stdout.write((parts.length ? parts.join(', ') : 'Already up to date') + '\n');
     process.exit(0);
   }
 
@@ -219,9 +231,9 @@ export function runUpdateCommand(args: string[]): void {
     ...(manifest.dependencies || {}),
     ...(manifest.devDependencies || {}),
   };
-  const lock: LockFile = readLock();
 
   if (pkgArg) {
+    const lock: LockFile = readLock();
     const range = deps[pkgArg];
     if (range === undefined) {
       process.stderr.write(`tsclang update: package '${pkgArg}' is not in tsc.package.json\n`);
@@ -251,30 +263,10 @@ export function runUpdateCommand(args: string[]): void {
 
   // Bare update: re-resolve every dependency, then sync the lock with the
   // manifest (the auto-install the spec promises) — never wipe the lock.
-  let changed = 0;
-  for (const [name, range] of Object.entries(deps)) {
-    // #417: platform/git/local entries are left as-is — see isRegistryManaged.
-    // #426: a fresh dependency unknown to the registry exits 1 — the bare
-    // branch mirrors the named update and bare install contracts.
-    if (!isRegistryManaged(name, lock.packages[name])) {
-      if (!lock.packages[name]) {
-        process.stderr.write(`tsclang update: package '${name}' not found in the registry\n`);
-        process.exit(1);
-      }
-      process.stderr.write(`tsclang update: '${name}' left as-is — not managed by the registry\n`);
-      continue;
-    }
-    const resolved = resolveRange(name, range) ?? range;
-    const prev = lock.packages[name]?.version;
-    if (!prev || prev !== resolved) {
-      lock.packages[name] = { ...(lock.packages[name] || {}), version: resolved };
-      changed++;
-    }
-  }
-  for (const name of Object.keys(lock.packages)) {
-    if (!deps[name]) delete lock.packages[name];
-  }
-  writeLock(lock);
+  // #419: same core as bare install — one full-tree invariant, no per-command
+  // dep sets (that divergence was the prod flip-flop).
+  const { installed, updated } = syncLockWithManifest('update');
+  const changed = installed + updated;
   process.stdout.write(changed
     ? `Updated ${changed} package${changed > 1 ? 's' : ''}\n`
     : 'Already up to date\n');

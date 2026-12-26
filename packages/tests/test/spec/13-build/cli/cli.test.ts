@@ -1136,7 +1136,7 @@ describe("13-build/cli — pm: remove + алиасы i/u/r + честный upda
     expect(out(r)).toContain("not in tsc.package.json")
   })
 
-  test("bare install --production — prod-only sync, не молчаливый exit (#254)", async () => {
+  test("bare install --production — lock записывает полное дерево, флаг про установку (#254, #419)", async () => {
     const dir = mkTmp()
     writeFileSync(join(dir, "tsc.package.json"), JSON.stringify({
       name: "probe", version: "0.1.0", type: "package",
@@ -1146,7 +1146,10 @@ describe("13-build/cli — pm: remove + алиасы i/u/r + честный upda
     expect(r.code).toBe(0)
     const lock = JSON.parse(readFileSync(join(dir, "tsc.package.lock"), "utf8"))
     expect(lock.packages.lib.version).toBe("1.0.0")
-    expect(lock.packages.pkgB).toBe(undefined)
+    // #419: --production affects installation, never lock contents — npm
+    // parity (package-lock keeps the full tree). The old prune-here /
+    // bare-update-re-add flip-flop is gone.
+    expect(lock.packages.pkgB.version).toBe("2.0.0")
   })
 
   test("help-листинг показывает алиасы install (i) / update (u) / remove (r) (#254)", async () => {
