@@ -1098,6 +1098,15 @@
 - 15.12.2-alternatives.md — Альтернативы
 - 15.12.3-comparison-with-rust.md — Сравнение с Rust
 
+### 15.13 Источники аллокации (#399 stage 4, #400)
+- 15.13.1-alloc-two-axes.md — Две оси: представление+владение × источник байтов; таблица heap/pool/arena; «деструктор — всегда, память — по стратегии»; drop vs reset
+- 15.13.2-heap-source.md — `@heap`: tsc_malloc/tsc_free, деревья/графы, OOM → abort, гейт allocator:"heap" → E301
+- 15.13.3-pool-source.md — `@pool(N)`: BSS-слоты, bitmask O(1), pool-full → исключение, N ≤ 64, embedded-модель, fresh slot
+- 15.13.4-arena-source.md — `@arena(name)`: Arena.new/used/reset, bump, смерть ≠ free, E403, static-плечо, модули (#402), чего арена не проверяет
+- 15.13.5-alloc-universal.md — `@alloc(strategy, size?, name?)` + сахара; E412-валидация; когда универсальная форма
+- 15.13.6-death-points.md — Матрица точек смерти × источники; overwrite RHS-first vs drop-old-first; `p = null`; E002
+- 15.13.7-when-to-use-which.md — Дерево выбора источника; сравнение с TS (GC) / C (malloc) / Rust (allocator-API); анти-паттерны
+
 ---
 
 ## Блок 16: Ownership по типам — серия «тип от и до» (16-ownership-types)

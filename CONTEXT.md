@@ -3671,3 +3671,22 @@ Phase B — остальное в source order. Импортёры получа�
 07-classes-ownership.md — строка таблицы new-сайта + абзац модульности;
 14-stdlib.md — пункт в семантике Arena; INDEX — сводки 12 и таблица
 раздела.
+
+## §111 — #400: Book 15.13 «Источники аллокации» (безтестовый режим)
+
+Первая глава Блока 15 (прыжок из #399 stage 4; остальной блок не написан —
+ссылки 15.1–15.12 по TOC-номерам). 7 тем: two-axes (представление ×
+источник, «деструктор — всегда, память — по стратегии»), heap, pool,
+arena (+модули #402), @alloc universal (E412-таблица), death-points
+(матрица: heap/arena RHS-first vs pool drop-old-first), when-to-use-which
+(дерево выбора + TS/C/Rust).
+
+Режим: БЕЗ corpus-тестов и БЕЗ собственных компиляций (директива
+владельца) — все typescript/C-блоки взяты дословно из зелёных
+корпус-тестов (drop-matrix heap-explicit-drop/pool-drop-destructor,
+arena class-flagship, alloc-universal) и спеки; analysis фиксирует
+источник каждого блока, 0 расхождений. Маркеры `Spec status: verified`
+на spec-файлах и book-кейсы — отложены (обычный режим книги вернёт их).
+
+Учёт: TOC (15.13 после 15.12), GLOSSARY (+Arena, Allocation source,
+Bump-аллокация, Pool), LOG (Блок 15 открыт).
