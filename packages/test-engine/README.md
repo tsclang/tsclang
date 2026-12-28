@@ -86,10 +86,19 @@ precision = 2)` (for f32/f64 where exact printing differs), `toBeTruthy` /
 `toBeFalsy` (**language** truthiness: `null`, `""`, any numeric zero, `false`,
 `NaN` are falsy — everything else truthy), `toMatchC(expectedC?)` (C compare:
 both sides through `normalizeC()`; without an argument — file-snapshot mode,
-keyed by the test's full name in `__c-snapshots__/<file>.jsonl` next to the
-calling test file; a missing entry is created, `TSC_SNAPSHOT_UPDATE=1`
-rewrites — except under `CI=true`, where a missing snapshot **fails** instead
-of being created: a fresh checkout must not silently pass on an empty store).
+**structural** (#342, CONTRACT §3.9): the entry stored under the test's full
+name in `__c-snapshots__/<file>.jsonl` next to the calling test file is the
+C's structure, not its text — sorted top-level units, in-order function-body
+declarations and call names, compiler temp names canonicalized (`_d_1` /
+`_d_2` → `_d_#`) so non-semantic emission churn does not flip snapshots.
+`toMatchC({ aspects })` narrows the projection to the checked aspects
+(`"units"`, `"decls"`, `"calls"`); a recorded aspects set that differs from
+the calling one is an error, never a silent pass on unrecorded aspects.
+`{ aspects: ["full"] }` keeps the legacy full-text store (temp-sensitive) for
+suites whose subject IS the codegen text. A missing entry is created,
+`TSC_SNAPSHOT_UPDATE=1` rewrites — except under `CI=true`, where a missing
+snapshot **fails** instead of being created: a fresh checkout must not
+silently pass on an empty store; review the snapshot diff in the PR).
 Full `not.*` for every matcher (`not.toMatchC` — inline only;
 inverted file snapshots are meaningless because a first run "creates and
 passes").

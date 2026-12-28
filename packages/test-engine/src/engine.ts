@@ -4,13 +4,14 @@ import { join, resolve, dirname, basename } from "path"
 import { fileURLToPath } from "url"
 import { compileTsc, parsePlatformDecl, capabilityDefines } from "@tsclang/compiler"
 import { RUNTIME_DIR, PROFILES_DIR } from "@tsclang/shared"
-import { registerAll, getBackend, getDefaultCompiler, normalizeC, toWslPath, listAvailable, msys2Bash, toMsysPath, shQuote, bashLoginArgs, bashExec, androidTargetFlagFor, buildAdbShellArgs, parseAdbRunOut, adbHasDevice, ndkClangTool, libuvDirsForTriple, type CompilerBackend } from "./compilers/index.js"
+import { registerAll, getBackend, getDefaultCompiler, normalizeC, toWslPath, listAvailable, msys2Bash, toMsysPath, shQuote, bashLoginArgs, bashExec, androidTargetFlagFor, buildAdbShellArgs, parseAdbRunOut, adbHasDevice, ndkClangTool, libuvDirsForTriple, extractCStructure, type CompilerBackend, type CStructure } from "./compilers/index.js"
 import { matrix, filterValidTypes, ALL_NUMBER_TYPES, DEFAULT_NUMBER_TYPES, DEFAULT_TARGETS, STRICT_ALL } from "./matrix.js"
 import type { ManifestWriter } from "./manifest.js"
 
 registerAll()
 
-export { normalizeC, toWslPath, getBackend, getDefaultCompiler, listAvailable, msys2Bash, toMsysPath, shQuote, bashLoginArgs, bashExec, androidTargetFlagFor, buildAdbShellArgs, parseAdbRunOut, adbHasDevice, ndkClangTool, libuvDirsForTriple }
+export { normalizeC, toWslPath, getBackend, getDefaultCompiler, listAvailable, msys2Bash, toMsysPath, shQuote, bashLoginArgs, bashExec, androidTargetFlagFor, buildAdbShellArgs, parseAdbRunOut, adbHasDevice, ndkClangTool, libuvDirsForTriple, extractCStructure }
+export type { CStructure }
 export { matrix, filterValidTypes, ALL_NUMBER_TYPES, DEFAULT_NUMBER_TYPES, DEFAULT_TARGETS, STRICT_ALL }
 
 /** Target profile → backend able to compile AND run code for that platform.
@@ -486,11 +487,15 @@ export interface ValueMatchers {
   toContain(sub: string): void
   toMatch(regex: string): void
   /** Compare generated C against expected C (normalizeC() on both sides).
-   *  Without an argument: file-snapshot mode — the normalized C is stored
-   *  under the test's full name in `__c-snapshots__/<file>.jsonl` next to
-   *  the calling test file; a missing entry is created, an existing one is
-   *  compared (rewrite with TSC_SNAPSHOT_UPDATE=1). */
-  toMatchC(expected?: string): void
+   *  Without an argument: file-snapshot mode — the STRUCTURE of the C
+   *  (CONTRACT §3.9, #342: units/decls/calls, temp names canonicalized) is
+   *  stored under the test's full name in `__c-snapshots__/<file>.jsonl`
+   *  next to the calling test file; a missing entry is created, an existing
+   *  one is compared (rewrite with TSC_SNAPSHOT_UPDATE=1). With
+   *  { aspects: [...] } the stored projection narrows to the checked
+   *  aspects; { aspects: ["full"] } keeps the legacy full-text store
+   *  (temp-sensitive) for suites whose subject IS the codegen text. */
+  toMatchC(expected?: string | { aspects?: CAspect[] }): void
   toBeTruthy(): void
   toBeFalsy(): void
   toBeNull(): void
@@ -563,7 +568,56 @@ function callerFile(): string {
   throw new Error("toMatchC() could not locate the calling test file")
 }
 
-interface SnapshotEntry { key: string; c: string }
+/** Aspect of a structural file snapshot (#342, CONTRACT §3.9): which
+ *  projection the stored entry covers. "full" opts back into the legacy
+ *  full-text store — it cannot combine with structural aspects. */
+export type CAspect = "units" | "decls" | "calls" | "full"
+
+const STRUCTURAL_ASPECTS = ["units", "decls", "calls"] as const
+const ALL_ASPECTS = new Set<string>([...STRUCTURAL_ASPECTS, "full"])
+/** Default file-mode projection: everything structural. */
+const DEFAULT_ASPECTS: CAspect[] = ["units", "decls", "calls"]
+
+/** Validate an aspects argument and return the canonical calling set. */
+function resolveAspects(aspects: CAspect[] | undefined): CAspect[] | undefined {
+  if (aspects === undefined) return undefined
+  if (aspects.length === 0) throw new Error("toMatchC({ aspects }) requires at least one aspect")
+  for (const a of aspects) {
+    if (!ALL_ASPECTS.has(a)) throw new Error(`unknown toMatchC aspect "${String(a)}" — expected units, decls, calls or full`)
+  }
+  if (aspects.includes("full") && aspects.length > 1)
+    throw new Error('aspect "full" cannot be combined with structural aspects')
+  return [...aspects]
+}
+
+/** The stored projection for the given structural aspects, in canonical key
+ *  order — stable JSON.stringify on both the write and the compare side. */
+function structureProjection(s: CStructure, aspects: CAspect[]): Partial<CStructure> {
+  const out: Partial<CStructure> = {}
+  for (const a of STRUCTURAL_ASPECTS) if (aspects.includes(a)) out[a] = s[a]
+  return out
+}
+
+/** First differing structural aspect of two stored projections, readable. */
+function structureDiff(stored: Partial<CStructure>, actual: Partial<CStructure>): string {
+  for (const a of STRUCTURAL_ASPECTS) {
+    const e = JSON.stringify(stored[a] ?? null)
+    const g = JSON.stringify(actual[a] ?? null)
+    if (e !== g) return `C structure mismatch (${a}): expected ${e} but got ${g}`
+  }
+  return "C structure mismatch"
+}
+
+interface SnapshotEntry {
+  key: string
+  /** Legacy full-text store (aspects: ["full"], or pre-#342 entries). */
+  c?: string
+  /** Aspects the entry was recorded with — mismatch with the calling set is
+   *  an error, never a silent pass on unrecorded aspects. */
+  aspects?: CAspect[]
+  /** Structural projection (units/decls/calls subsets). */
+  structure?: Partial<CStructure>
+}
 
 function readSnapshotStore(path: string): SnapshotEntry[] {
   if (!existsSync(path)) return []
@@ -578,30 +632,59 @@ function writeSnapshotStore(path: string, entries: SnapshotEntry[]): void {
   writeFileSync(path, entries.map(e => JSON.stringify(e)).join("\n") + "\n", "utf8")
 }
 
-/** File-snapshot compare: key = full test name, store = JSONL next to the
- *  calling test file. Missing entry → create + pass — except under CI, where
- *  a missing snapshot fails (a fresh checkout must not silently pass on an
- *  empty store; create them locally first). TSC_SNAPSHOT_UPDATE=1 → always
- *  rewrite, even under CI. Existing entry → normalized compare. */
-function matchCSnapshot(actual: string): void {
+/** File-snapshot compare (CONTRACT §3.9, #342): key = full test name, store =
+ *  JSONL next to the calling test file. By default the STRUCTURE of the C
+ *  (sorted units, ordered decls/calls, temps canonicalized) is recorded —
+ *  immune to non-semantic emission churn; `{ aspects: ["full"] }` keeps the
+ *  legacy full-text store for suites whose subject is the codegen text
+ *  itself. Missing entry → create + pass — except under CI, where a missing
+ *  snapshot fails (a fresh checkout must not silently pass on an empty
+ *  store; create them locally first). TSC_SNAPSHOT_UPDATE=1 → always
+ *  rewrite, even under CI. A recorded aspects set that differs from the
+ *  calling one is an error, not a silent pass on unrecorded aspects. */
+function matchCSnapshot(actual: string, aspects?: CAspect[]): void {
   if (typeof actual !== "string")
     throw new Error("toMatchC expects C code strings (compile() output)")
   const key = state.currentTest
   if (!key) throw new Error("toMatchC() file mode requires a running test (called outside test()?)")
   const testFile = callerFile()
   const storePath = join(dirname(testFile), "__c-snapshots__", basename(testFile).replace(/\.ts$/, "") + ".jsonl")
-  const normalized = normalizeC(actual)
+  const asp = aspects ?? DEFAULT_ASPECTS
   const entries = readSnapshotStore(storePath)
   const stored = entries.find(e => e.key === key)
   if (!stored && !process.env.TSC_SNAPSHOT_UPDATE && process.env.CI) {
     throw new Error(
       `no snapshot stored for "${key}" and CI is set — run the suite locally once (or with TSC_SNAPSHOT_UPDATE=1) to record it`)
   }
-  if (!stored || process.env.TSC_SNAPSHOT_UPDATE) {
-    writeSnapshotStore(storePath, [...entries.filter(e => e.key !== key), { key, c: normalized }])
+  const rewriting = !stored || !!process.env.TSC_SNAPSHOT_UPDATE
+  if (asp.includes("full")) {
+    // Legacy full-text store — temp-sensitive by design.
+    const normalized = normalizeC(actual)
+    if (rewriting) {
+      writeSnapshotStore(storePath, [...entries.filter(e => e.key !== key), { key, aspects: ["full"], c: normalized }])
+      return
+    }
+    const storedAspects = stored.aspects ?? (stored.c !== undefined ? ["full" as CAspect] : undefined)
+    if (!storedAspects || !storedAspects.includes("full"))
+      throw new Error(
+        `snapshot "${key}" was recorded with aspects [${(storedAspects ?? []).join(", ")}] but the test now passes [${asp.join(", ")}] — update it consciously with TSC_SNAPSHOT_UPDATE=1`)
+    if (normalizeC(stored.c ?? "") !== normalized)
+      throw new Error(cDiff(normalizeC(stored.c ?? ""), normalized))
     return
   }
-  if (normalizeC(stored.c) !== normalized) throw new Error(cDiff(normalizeC(stored.c), normalized))
+  // Structural store — the default (#342 payoff: emission churn that does
+  // not change the checked aspects does not flip the snapshot).
+  const structure = structureProjection(extractCStructure(actual), asp)
+  if (rewriting) {
+    writeSnapshotStore(storePath, [...entries.filter(e => e.key !== key), { key, aspects: asp, structure }])
+    return
+  }
+  const storedAspects = stored.aspects ?? (stored.c !== undefined ? ["full" as CAspect] : undefined)
+  if (!storedAspects || JSON.stringify(storedAspects) !== JSON.stringify(asp))
+    throw new Error(
+      `snapshot "${key}" was recorded with aspects [${(storedAspects ?? []).join(", ")}] but the test now passes [${asp.join(", ")}] — update it consciously with TSC_SNAPSHOT_UPDATE=1`)
+  const message = structureDiff(stored.structure ?? {}, structure)
+  if (message !== "C structure mismatch") throw new Error(message)
 }
 
 export function expect(actual: (...args: any[]) => unknown): FunctionMatchers
@@ -641,9 +724,9 @@ export function expect(actual: any): FunctionMatchers | ValueMatchers {
     toBeFalsy() { if (!isFalsyOutput(s)) throw new Error(`expected falsy but got "${s}"`) },
     toBeNull() { if (s !== "null") throw new Error(`expected null but got "${s}"`) },
     toBeNaN() { if (!NAN_OUTPUT.test(s.trim())) throw new Error(`expected NaN but got "${s}"`) },
-    toMatchC(expected?: string) {
-      if (expected === undefined) matchCSnapshot(actual)
-      else matchCInline(actual, expected)
+    toMatchC(expected?: string | { aspects?: CAspect[] }) {
+      if (typeof expected === "string") matchCInline(actual, expected)
+      else matchCSnapshot(actual, resolveAspects(expected?.aspects))
     },
     toBeCloseTo(expected: number, precision = 2) {
       const actualNum = numberOutput(s)
