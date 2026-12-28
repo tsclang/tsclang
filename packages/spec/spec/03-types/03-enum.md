@@ -92,6 +92,29 @@ String(d)        // "West" — глобальный конструктор
 
 На `const enum` все эти формы дают ту же ошибку компилятора, что и `Pin.PA0.toString()` (см. выше).
 
+### Печать enum в console (#461)
+
+`console.log` печатает enum-значение так же, как JS/Node:
+
+```typescript
+enum Direction { North, South, East, West }
+enum Status { Ok = "OK", Fail = "FAIL" }
+
+let d: Direction = Direction.West;
+let s: Status = Status.Ok;
+console.log(d);   // 3  — числовой enum печатается числом (C-значение = TS-число)
+console.log(s);   // OK — строковый enum печатает строковое значение члена
+```
+
+Nullable-enum (`T | null`, `x?: T`) печатает `null` при отсутствии значения — не внутренний сентинел:
+
+```typescript
+const miss = Direction.fromValue(99);
+console.log(miss);   // null
+```
+
+На `const enum` печать строкового значения — та же ошибка `E416` (нет runtime-таблицы); числовой `const enum` печатается числом без таблиц.
+
 ### enum в switch / match
 
 ```typescript

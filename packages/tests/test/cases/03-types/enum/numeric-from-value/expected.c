@@ -13,7 +13,7 @@ static inline opt_Dir Dir_fromValue(int32_t v) {
 int main(void) {
     TSC_INIT();
     opt_Dir d = Dir_fromValue(2);
-    tsc_out_i32((int32_t)(d.has_value ? d.value : -1));
+    d.has_value ? tsc_out_i32((int32_t)(d.value)) : tsc_out_str("null");
     tsc_out_ch('\n');
     return 0;
 }

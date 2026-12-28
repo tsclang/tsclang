@@ -8,7 +8,7 @@ typedef struct { bool has_value; Color value; } opt_Color;
 int main(void) {
     TSC_INIT();
     opt_Color c = {false, 0};
-    tsc_out_i32((int32_t)(c.has_value ? c.value : -1));
+    c.has_value ? tsc_out_i32((int32_t)(c.value)) : tsc_out_str("null");
     tsc_out_ch('\n');
     return 0;
 }

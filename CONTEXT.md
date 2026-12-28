@@ -3811,3 +3811,50 @@ arrays 239, 07-classes/methods 22, 06-functions 140, 14-stdlib/template-avr 2,
 toString (только член-форма) не изменились.
 Спека: 03-enum.md — приёмник toString = любое значение enum; строковые
 контексты (template/concat/String()) дают имя (#460).
+
+## §115 — #462: дедуп opt_T-typedef в addTop (анонимные теги конфликтуют)
+
+Всплыло в #461-зонде: два объявления opt одного типа в одном скоупе
+(`let od?: Dir; let od2: Dir | null = ...`) дают ДВА одинаковых
+`typedef struct { bool has_value; Dir value; } opt_Dir;` → gcc
+«conflicting types». Причина: каждый анонимный struct-decl — НОВЫЙ тип,
+повтор typedef illegal в C11 (6.7/3 разрешает redefine только идентичного
+типа; именованные теги были бы ок). addTop пушит typedef-строки без дедупа
+(addFwd — с дедупом), а opt_-typedef эмитят 9 сайтов без общего гейта:
+resolve.ts:198/298/317/371, concurrency.ts:200, stdlib.ts:113,
+conversion.ts:66, emit-helpers.ts:44, helpers.ts:765/789 — любые два
+declaration-пути одного opt-типа (сахар `?:` + явный `T | null`, поле +
+переменная) дублируют.
+
+Фикс центральный, без правки 9 сайтов: output-buffer.ts addTop — строки
+`typedef struct { bool has_value;` схлопываются по полному совпадению.
+Живых пинов нет (grep: единственный expected.c с двумя opt_-typedef —
+chain-field-i32, типы РАЗНЫЕ, легально). Готча: именованные теги и прочие
+typedef НЕ дедупятся (их повтор легален C11) — паттерн узкий
+намеренно; новый сайт эмиссии анонимного struct-typedef должен либо
+использовать opt_-префикс, либо дедупиться сам.
+
+## §116 — #461: console.log(enum) — string-enum значение, null «null»
+
+Вариант (a) (согласован): string-enum печатает СТРОЧНОЕ значение члена
+(`blue`), numeric enum — число (Node печатает число; C-значение = TS-число,
+НЕ внутренний id — таблица `_strings` не нужна), opt-null печатает `"null"`
+вместо утечки сентинела `-1` (консистентно с opt_String/opt_ref). const
+string enum → E416 «no runtime table» (паритет toString #460); const
+numeric enum → число без таблиц.
+
+Реализация: `_stringEnumValue(typeName, valueC)` в console.ts — локальный
+helper (возвращает `Ec_strings[(int)(v)]` или null для не-string; E416 на
+const). Три сайта: прямой enum-аргумент (str vs i32), opt_-коробка
+(тернарник `has_value ? <print> : str("null")` — прецедент isOptArrayIndex:
+оба плеча void-вызовы, валидный C; Call-приёмник hoist-ится в `_v_N` tmp —
+коробка читается дважды), deref-ветка (string enum за Ref/Arc/T* → таблица,
+numeric проваливается в #380 width-роутинг).
+
+Перепи́нены (пины бага): optional/enum-nullable-init (out `-1`→`null`, C —
+тернарник), enum/numeric-from-value (C-форма — found-случай печатает `2`
+как раньше). Зонды probe461: 14 форм gcc+run (числа/строки/opt/null/пара
+аргументов/прямой fromValue-hoist/Ref-deref из массива), E416 ×1. Регресс:
+03-types 601, 08-collections 359 — зелёные; typecheck чистый.
+Спека: 14-stdlib таблица форматирования (enum/null строки) + 03-enum секция
+«Печать enum в console».

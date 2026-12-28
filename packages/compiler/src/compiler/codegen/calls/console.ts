@@ -101,6 +101,21 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
       pieces.push({ call: code });
     };
 
+    // #461: string enums print their member string everywhere in console.* —
+    // direct values, opt boxes, pointer derefs. Numeric enums keep the number
+    // (Node prints the number too — the C value IS the TS number, not an
+    // internal id). Const string enums have no runtime table: the same E416
+    // toString throws (#460).
+    const _stringEnumValue = (typeName: string | null | undefined, valueC: string): string | null => {
+      const ed = typeName ? ctx.classes.get(typeName) : null;
+      if (!ed?.isStringEnum) return null;
+      if (ed.isConst) {
+        throw ctx.errorCode('E416', null, { detail: 'const enum has no runtime table' });
+      }
+      const ec = ed._cname ?? typeName;
+      return `${ec}_strings[(int)(${valueC})]`;
+    };
+
     const processArg = (arg: Argument) => {
       const expr  = arg.expr;
       let ctype = ctx.inferType(expr);
@@ -230,6 +245,14 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
           const dd = ctx.classes.get(derefType);
           if ((dd && !dd.isEnum && !dd.isScalarAlias) || ctx.interfaces.has(derefType)) {
             throw ctx.errorCode('E416', expr, { detail: `console.${method}() cannot print a composite value of type '${ctx.ctypeToTsName(derefType)}' (deref of a pointer): print its fields or elements individually` });
+          }
+          // #461: a string enum behind a pointer (Arc/Weak/T*) prints its
+          // member string; numeric enums fall through to the width-routed
+          // number below.
+          const dsv = _stringEnumValue(derefType, `*${cexpr}`);
+          if (dsv) {
+            pushCall(`${pfx}str(${dsv})`);
+            return;
           }
           // #380: scalar derefs route by width on bits<32, same as direct values
           if (ctx._cap('bits') < 32) {
@@ -377,7 +400,21 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
         const sym2 = expr.kind === 'Ident' ? ctx.lookup(expr.name) : null;
         const isNullLiteral = expr.kind === 'Literal' && expr.litType === 'null';
         if (ed?.isEnum) {
-          pushCall(`${pfx}i32((int32_t)(${cexpr}.has_value ? ${cexpr}.value : -1))`);
+          // #461: null prints "null" (TS console parity — the old -1 was an
+          // internal sentinel leak); a string enum prints its member string.
+          // Hoist a Call receiver once — the ternary reads the box twice.
+          let ev = cexpr;
+          if (expr.kind === 'Call') {
+            const tmp = `_v_${ctx.tempCount++}`;
+            lines.push(`${I}${ctype} ${tmp} = ${cexpr};`);
+            ev = tmp;
+          }
+          const esv = _stringEnumValue(innerIdent, `${ev}.value`);
+          if (esv) {
+            pushCall(`${ev}.has_value ? ${pfx}str(${esv}) : ${pfx}str("null")`);
+          } else {
+            pushCall(`${ev}.has_value ? ${pfx}i32((int32_t)(${ev}.value)) : ${pfx}str("null")`);
+          }
           return;
         }
         if (sym2?.optIsNull || isNullLiteral || (() => {
@@ -454,6 +491,11 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
         return;
       }
       if (enumDef?.isEnum) {
+        // #461: a string enum prints its member string; numeric enums keep
+        // the number (Node parity — the C value is the TS number, not an
+        // internal id).
+        const sv = _stringEnumValue(ctype, cexpr);
+        if (sv) { pushCall(`${pfx}str(${sv})`); return; }
         pushCall(`${pfx}i32((int32_t)${cexpr})`);
         return;
       }
