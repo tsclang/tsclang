@@ -1,0 +1,11 @@
+// #339: printing i64/u64 on AVR — manual 64-bit conversion in the runtime
+// formatters (repeated divide-by-10), no printf %ll. The witnesses are
+// values f64 cannot represent exactly, so a 32-bit or double detour would
+// corrupt the output: 2^53+1 (odd, past double precision), UINT64_MAX and
+// INT64_MIN (the -(v+1)+1 negate path of _tsc_fmt_i64).
+let x: i64 = 9007199254740993n;
+let u: u64 = 18446744073709551615n;
+let m: i64 = -9223372036854775808n;
+console.log(x);
+console.log(u);
+console.log(m);

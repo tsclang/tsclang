@@ -1,0 +1,6 @@
+// #339 leaf path: an i64/u64 field inside a composite print (#335) routes
+// through the same manual formatters on AVR — the interior-value gate
+// (_scalarLeafCall) is lifted with the direct-argument one.
+class Big { a: i64 = 9007199254740993n; b: u64 = 18446744073709551615n; }
+const b = new Big();
+console.log(b);

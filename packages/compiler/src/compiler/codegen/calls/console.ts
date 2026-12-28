@@ -160,7 +160,9 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
       lines.push(`${ip}${pfx}ch('\\'');`);
     };
     // Scalar-leaf formatter as a pure call string (same routing as the direct
-    // path: #380 widths, i64 gated by E201), or null when ct is not a scalar.
+    // path: #380 widths; i64/u64 print on every profile — manual 64-bit
+    // conversion in the runtime formatters, E201 only under no-i64-print
+    // (#339)), or null when ct is not a scalar.
     const _scalarLeafCall = (ct: string, cexpr: string): string | null => {
       if (ct === 'bool') return `${pfx}bool(${cexpr})`;
       if (ct === 'double' || ct === 'float') return `${pfx}f64((double)(${cexpr}))`;
@@ -168,11 +170,13 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
       if (ct === 'd32_t') return `${pfx}dec((int64_t)(${cexpr}), 10000, 4)`;
       if (ct === 'd64_t') return `${pfx}dec((int64_t)(${cexpr}), 100000000, 8)`;
       if (ct === 'int64_t') {
-        if (ctx._strictRules?.has('no-i64-print') || ctx._cap('bits') < 32) throw ctx.errorCode('E201', null);
+        // #339: no width gate — the manual 64-bit formatters run on any
+        // target; E201 stays strict-rule-only.
+        if (ctx._strictRules?.has('no-i64-print')) throw ctx.errorCode('E201', null);
         return `${pfx}i64(${cexpr})`;
       }
       if (ct === 'uint64_t') {
-        if (ctx._strictRules?.has('no-i64-print') || ctx._cap('bits') < 32) throw ctx.errorCode('E201', null);
+        if (ctx._strictRules?.has('no-i64-print')) throw ctx.errorCode('E201', null);
         return `${pfx}u64(${cexpr})`;
       }
       if (ct === 'uint8_t' || ct === 'uint16_t') return ctx._cap('bits') < 32 ? `${pfx}u16(${cexpr})` : `${pfx}u32((unsigned)(${cexpr}))`;
@@ -420,7 +424,7 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
         } else if (derefType === 'double' || derefType === 'float') {
           pushCall(`${pfx}f64(*${cexpr})`);
         } else if (derefType === 'int64_t') {
-          if (ctx._strictRules?.has('no-i64-print') || ctx._cap('bits') < 32) {
+          if (ctx._strictRules?.has('no-i64-print')) {
             throw ctx.errorCode('E201', expr);
           }
           pushCall(`${pfx}i64(*${cexpr})`);
@@ -525,14 +529,17 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
       }
 
       if (ctype === 'int64_t') {
-        if (ctx._strictRules?.has('no-i64-print') || ctx._cap('bits') < 32) {
+        // #339: no width gate — the runtime converts 64-bit values by hand
+        // (repeated divide-by-10, no printf %ll), so printing works on
+        // bits<32 targets too; E201 stays strict-rule-only.
+        if (ctx._strictRules?.has('no-i64-print')) {
           throw ctx.errorCode('E201', expr);
         }
         pushCall(`${pfx}i64(${cexpr})`);
         return;
       }
       if (ctype === 'uint64_t') {
-        if (ctx._strictRules?.has('no-i64-print') || ctx._cap('bits') < 32) {
+        if (ctx._strictRules?.has('no-i64-print')) {
           throw ctx.errorCode('E201', expr);
         }
         pushCall(`${pfx}u64(${cexpr})`);
@@ -676,7 +683,7 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
         if (innerCType === 'double' || innerCType === 'float') {
           pushCall(`${pfx}f64((double)(${valExpr}.value))`);
         } else if (innerCType === 'int64_t') {
-          if (ctx._strictRules?.has('no-i64-print') || ctx._cap('bits') < 32) {
+          if (ctx._strictRules?.has('no-i64-print')) {
             throw ctx.errorCode('E201', expr);
           }
           pushCall(`${pfx}i64(${valExpr}.value)`);

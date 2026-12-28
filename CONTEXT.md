@@ -3949,3 +3949,26 @@ cases-engine — ноль, формат хранилища менялся без
 матчер, П5: писались падающими до реализации). Полный `pnpm test:engine:lib`
 315 passed/0 failed. README движка (toMatchC-секция) + CONTRACT §3.9
 дописаны API-фактом. Спека языка НЕ трогалась — это инструмент.
+
+## §119 — #339: печать i64/u64 на bits<32 (снятие E201-гейта ширины)
+
+Разведка вскрыла: runtime УЖЕ готов — `tsc_out_i64/u64` (`runtime.h` :4534) идут
+через `_tsc_fmt_i64/_u64` (ручная конверсия повторным делением на 10, без printf
+%ll; появились в #380-эпике), `${}`-интерполяция i64 на embedded давно через
+`tsc_i64_to_string` (closures.ts _templateToC). Запрет жил ТОЛЬКО в кодогене:
+6 гейтов console.ts `no-i64-print || bits < 32` → E201 (прямой аргумент ×2,
+_scalarLeafCall ×2 — композитные interior, deref, opt-box). Фикс: убрать
+`bits < 32` из всех шести; E201 остаётся strict-only. Правило no-i64-print было
+НЕ документировано в спеке — добавлена строка в 13-strict-mode Quick reference.
+
+Кейсы [R avr] (avr-gcc+simavr в WSL): console-avr/log-i64 — свидетели
+невыразимые в f64 (2^53+1, UINT64_MAX, INT64_MIN) — печать исполняется на
+железо-симе; log-i64-composite — leaf-путь (i64-поле объекта, #335-развёртка).
+Готч эмиссии: INT64_MIN печатается как `(-9223372036854775807LL - 1)` —
+компилятор обходит gcc «integer constant so large that it is unsigned».
+Готч рабочей среды: tests/runner.ts импортирует компилятор из dist — после
+правок `pnpm build`, иначе гоняется старый кодоген.
+Регрессии зелёные: console-avr 8, no-i64-print 3 (strict-путь жив), console
+51, 02-syntax/let 38. Спека: 14-stdlib (i64/u64 на любой разрядности),
+13-strict-mode (строка правила), 13-platform-capabilities (bits-описание без
+printf-легаси).
