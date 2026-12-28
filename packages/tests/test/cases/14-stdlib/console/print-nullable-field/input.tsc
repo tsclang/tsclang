@@ -1,0 +1,3 @@
+class Node { v: i32 = 1; next: Node | null = null }
+const n = new Node();
+console.log(n);

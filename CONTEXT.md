@@ -3858,3 +3858,59 @@ numeric проваливается в #380 width-роутинг).
 03-types 601, 08-collections 359 — зелёные; typecheck чистый.
 Спека: 14-stdlib таблица форматирования (enum/null строки) + 03-enum секция
 «Печать enum в console».
+
+## §117 — #335: console.log композитов (array/object) — Node-паритет печатью
+
+Было: массив/класс/интерфейс/Arc/Weak/T* → E416 «нет печатной формы»
+(выводите поля вручную). Node печатает композиты — теперь и мы.
+
+Формат (байт-в-байт Node, однострочный): `[ 1, 2, 3 ]` (пробел после `[`,
+`" ]"` при length>0; пустой `[]`), `{ a: 1, b: true }`, именованный класс
+`Point { x: 0, y: 0 }` (имя из TS-типа), пустой класс `Empty {}` (closeLit
+только при fields>0, иначе имя+`{}` одним литералом). Строки ВНУТРИ
+композита — `'x'` (три statement'а: ch('\'') + string + ch('\'')), корневые
+— без кавычек как раньше. Уровни 0..2 печатаются, level>=3 →
+`[Object]`/`[Array]` (память не читается — циклы безопасны by construction).
+Указатели (Arc/Weak/T*/nullable X*): `if (p) { разворот } else { null }`.
+opt_-поля → значение|`null`, optional interface props → has_x|`undefined`.
+Node-обрезка 100 элементов НЕ воспроизводится (задокументировано).
+
+Механика (console.ts): pieces-модель расширена — композитные statements
+эмитятся в `lines` МЕЖДУ piece-вызовами: `consumeSpace()` →
+`flushPieces()` (флашит накопленные pieces в lines) → эмиссия → финальный
+`'\n'` остаётся expression-возвратом. `_emitComposite(cexpr, ct, level,
+viaPtr, ip)`: dot = `.`/`->` по viaPtr; массив → str(`[ `|`[`) + runtime
+for-цикл `size_t _p_iN < len` с `if (i>0) str(", ")` + `_emitValuePrint` на
+элемент + str(`" ]"`|`]`); struct → поля из ctx.classes / interfaces
+(только PropSig — методные → E416), ctype поля из `ctx._fieldTypeCType`.
+`_emitValuePrint(cexpr, ct, level, ip)` — рекурсивный роутер листа:
+String/const char* → quoted; enum → _stringEnumValue/i32; скаляры →
+`_scalarLeafCall` (ВСЕ ветки processArg — включая `int32_t`, его забыть =
+E416 «cannot print 'i32' inside» на первом же объекте); opt_ → тернарник
+has_value; указатели → if/dsc; printable-композит → _emitComposite(level+1);
+fallback → E416.
+
+Готчи: (1) C-литералы в TS-темплейтах — `${cond ? " }" : "}"}` вставляет
+ЗНАЧЕНИЕ без кавычек → gcc error; собирать openLit/closeLit как
+TS-строки, уже содержащие кавычки. (2) Hoist: `_isPureRead` (Ident/Literal/
+Member-цеп/Index-с-литералом) читается многократно без temp; остальное
+(Call/New/…) → `${ct} _p_N` — Call, возвращающий Array_ (owning rvalue),
+обязан `tsc_array_free_${elemIdent}(&_p_N)` после печати. (3) Элементы
+массивов через указатель: `p->data[i]`, `p->length`. (4) E416 остаётся:
+методные интерфейсы (vtable за указателем), DU, Map/Set (boxing void*),
+Slice/Buffer, tuple, неизвестные interior-типы.
+
+Кейсы: 13 новых [R] print-* в 14-stdlib/console (массив/объект/класс/enum/
+nullable/nested/deep/mixed-args) + перепин err-print-composite →
+04-ownership/arc/print-arc (`Data { x: 0 }`); err-log-array/object удалены
+(суть в print-*). Зонды probe335/probe335b: 14 форм + доп (null Arc,
+Box-элементы, concat-hoist+free, глубина 3, `[ 'blue' ]`) — gcc+run
+Node-паритет. Регресс: 14-stdlib 416+3s, 04-ownership 302, 03-types 601,
+08-collections 359, 07-classes 105, 02-syntax 161 — зелёные.
+Спека: 14-stdlib таблица (строки array/object/указатели/E416-остатки +
+абзац формата), 04-invariants arc-reject уточнён.
+
+Попутные кандидаты в issues (из зондов, НЕ фиксились): (1) инлайн-литерал
+массива в concat выводится как Array_f64 при Array_i32-приёмнике — ошибка
+типов; (2) nullable-поле на non-heap класс → Box_free fwd-declared, но
+не определён (у Box нет nullable-полей) — линк-ошибка.

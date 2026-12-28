@@ -1,0 +1,3 @@
+class P { x: i32 = 1 }
+const a: P[] = [new P(), new P()];
+console.log(a);

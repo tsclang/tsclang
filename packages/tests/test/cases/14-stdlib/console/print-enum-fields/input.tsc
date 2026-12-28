@@ -1,0 +1,4 @@
+enum Color { Red = "red", Blue = "blue" }
+enum Dir { North, West = 3 }
+const o = { c: Color.Blue, d: Dir.West };
+console.log(o);

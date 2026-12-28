@@ -1,2 +1,0 @@
-console.log() cannot print a composite value of type 'Point': print its fields or elements individually
-error[E416]

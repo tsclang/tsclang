@@ -1,4 +1,4 @@
-import type { Argument, Expression, Literal } from '@tsclang/ast';
+import type { Argument, Expression, Literal, TypeAnn } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import { _guardResultValue } from '../types/helpers.js';
 import { escapeCString } from '../expr/literals.js';
@@ -114,6 +114,196 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
       }
       const ec = ed._cname ?? typeName;
       return `${ec}_strings[(int)(${valueC})]`;
+    };
+
+    // #335: JS-style composite printing (Node console.log parity) — the
+    // compiler statically expands fields into a statement sequence over the
+    // existing tsc_out_*/tsc_err_* calls; arrays loop at runtime (length is
+    // runtime). No new runtime formatter: static allocators are safe by
+    // construction, the cost is more C statements (spec 14-stdlib). Depth
+    // mirrors Node: nesting levels 0..2 print, deeper composites collapse
+    // to [Object]/[Array] literals — memory is never read past that point,
+    // so cyclic structures terminate by construction. Strings INSIDE a
+    // composite print quoted ('x', like util.inspect); a root string stays
+    // bare. Node's 100-element array cutoff is intentionally not mirrored —
+    // full output is more useful for debugging (documented spec difference).
+    const COMPOSITE_MAX_LEVEL = 2;
+    const IND = ' '.repeat(ctx.indent);
+    const _printableComposite = (ct: string): 'array' | 'struct' | null => {
+      if (ct.startsWith('Array_')) return 'array';
+      const def = ctx.classes.get(ct);
+      if (def && def.fields && !def.isEnum && !def.isScalarAlias && !def.isTuple && !def.isDiscriminatedUnion && !def.isStringLiteralUnion) return 'struct';
+      const ifc = ctx.interfaces.get(ct);
+      if (ifc && ifc.length > 0 && ifc.every((m: { kind: string }) => m.kind === 'PropSig')) return 'struct';
+      return null;
+    };
+    // Composite statements emit into lines between the accumulated pieces:
+    // pieces printed so far must flush first to keep argument order.
+    const flushPieces = () => {
+      for (const p of pieces) {
+        lines.push(`${I}${'lit' in p ? `${pfx}str("${p.lit}")` : p.call};`);
+      }
+      pieces.length = 0;
+    };
+    // A pure read can be duplicated by the multi-statement expansion without
+    // duplicating side effects; anything else (calls, new, i++) hoists.
+    const _isPureRead = (n: Expression | null): boolean => {
+      if (!n) return false;
+      if (n.kind === 'Ident' || n.kind === 'Literal') return true;
+      if (n.kind === 'Member') return _isPureRead(n.object);
+      if (n.kind === 'Index') return _isPureRead(n.object) && n.index.kind === 'Literal';
+      return false;
+    };
+    const _emitQuotedString = (stmt: string, ip: string) => {
+      lines.push(`${ip}${pfx}ch('\\'');`);
+      lines.push(`${ip}${stmt};`);
+      lines.push(`${ip}${pfx}ch('\\'');`);
+    };
+    // Scalar-leaf formatter as a pure call string (same routing as the direct
+    // path: #380 widths, i64 gated by E201), or null when ct is not a scalar.
+    const _scalarLeafCall = (ct: string, cexpr: string): string | null => {
+      if (ct === 'bool') return `${pfx}bool(${cexpr})`;
+      if (ct === 'double' || ct === 'float') return `${pfx}f64((double)(${cexpr}))`;
+      if (ct === 'd8_t' || ct === 'd16_t') return `${pfx}dec((int64_t)(${cexpr}), 100, 2)`;
+      if (ct === 'd32_t') return `${pfx}dec((int64_t)(${cexpr}), 10000, 4)`;
+      if (ct === 'd64_t') return `${pfx}dec((int64_t)(${cexpr}), 100000000, 8)`;
+      if (ct === 'int64_t') {
+        if (ctx._strictRules?.has('no-i64-print') || ctx._cap('bits') < 32) throw ctx.errorCode('E201', null);
+        return `${pfx}i64(${cexpr})`;
+      }
+      if (ct === 'uint64_t') {
+        if (ctx._strictRules?.has('no-i64-print') || ctx._cap('bits') < 32) throw ctx.errorCode('E201', null);
+        return `${pfx}u64(${cexpr})`;
+      }
+      if (ct === 'uint8_t' || ct === 'uint16_t') return ctx._cap('bits') < 32 ? `${pfx}u16(${cexpr})` : `${pfx}u32((unsigned)(${cexpr}))`;
+      if (ct === 'uint32_t') return `${pfx}u32(${cexpr})`;
+      if (ct === 'int8_t' || ct === 'int16_t') return ctx._cap('bits') < 32 ? `${pfx}i16(${cexpr})` : `${pfx}i32((int32_t)(${cexpr}))`;
+      if (ct === 'int32_t') return `${pfx}i32(${cexpr})`;
+      if (ct === 'char') return `${pfx}ch(${cexpr})`;
+      if (ct === 'ptrdiff_t') return ctx._cap('bits') < 32 ? `${pfx}i32((int32_t)(${cexpr}))` : `${pfx}i64((int64_t)(${cexpr}))`;
+      if (ct === 'size_t') {
+        if (ctx._cap('usize') === 'u16') return `${pfx}u16(${cexpr})`;
+        return ctx._cap('bits') < 32 ? `${pfx}u32((uint32_t)(${cexpr}))` : `${pfx}u64((uint64_t)(${cexpr}))`;
+      }
+      return null;
+    };
+    // Print one interior value (field/element) as statements at nesting
+    // level: composites recurse through _emitComposite, scalars mirror the
+    // direct-argument routing, strings/enums quote like Node inspect.
+    const _emitValuePrint = (cexpr: string, ct: string | null, level: number, ip: string): void => {
+      if (ct === 'String') { _emitQuotedString(`${pfx}string(${cexpr})`, ip); return; }
+      if (ct === 'const char *' || ct === 'char *') { _emitQuotedString(`${pfx}str(${cexpr})`, ip); return; }
+      if (ct == null) {
+        throw ctx.errorCode('E416', null, { detail: `console.${method}() cannot print an untyped value inside a composite` });
+      }
+      const sv = _stringEnumValue(ct, cexpr);
+      if (sv) { _emitQuotedString(`${pfx}str(${sv})`, ip); return; }
+      const ed = ctx.classes.get(ct);
+      if (ed?.isStringLiteralUnion) { _emitQuotedString(`${pfx}str(${ct}_values[(int)${cexpr}])`, ip); return; }
+      if (ed?.isEnum) { lines.push(`${ip}${pfx}i32((int32_t)${cexpr});`); return; }
+      const sc = _scalarLeafCall(ct, cexpr);
+      if (sc) { lines.push(`${ip}${sc};`); return; }
+      if (ct === 'void *') { lines.push(`${ip}${pfx}i32((int32_t)(uintptr_t)${cexpr});`); return; }
+      if (ct.startsWith('opt_')) {
+        const innerIdent = ct.slice(4);
+        const innerCT = innerIdent.startsWith('ref_') ? `${innerIdent.slice(4)} *` : (ctx._arrIdentToCType(innerIdent) ?? innerIdent);
+        lines.push(`${ip}if (${cexpr}.has_value) {`);
+        _emitValuePrint(`${cexpr}.value`, innerCT, level, `${ip}${IND}`);
+        lines.push(`${ip}} else {`);
+        lines.push(`${ip}${IND}${pfx}str("null");`);
+        lines.push(`${ip}}`);
+        return;
+      }
+      if (ct.endsWith(' *') && !ct.startsWith('void') && !ct.startsWith('const char')) {
+        const base = ct.replace(/^(const )?/, '').replace(/ \*$/, '');
+        const kind = _printableComposite(base);
+        if (kind) {
+          lines.push(`${ip}if (${cexpr}) {`);
+          _emitComposite(cexpr, base, level, true, `${ip}${IND}`);
+          lines.push(`${ip}} else {`);
+          lines.push(`${ip}${IND}${pfx}str("null");`);
+          lines.push(`${ip}}`);
+          return;
+        }
+        const psv = _stringEnumValue(base, `*${cexpr}`);
+        if (psv) { _emitQuotedString(`${pfx}str(${psv})`, ip); return; }
+        if (base === 'String') { _emitQuotedString(`${pfx}str(${cexpr}->data)`, ip); return; }
+        const dsc = _scalarLeafCall(base, `*${cexpr}`);
+        if (dsc) {
+          lines.push(`${ip}if (${cexpr}) {`);
+          lines.push(`${ip}${IND}${dsc};`);
+          lines.push(`${ip}} else {`);
+          lines.push(`${ip}${IND}${pfx}str("null");`);
+          lines.push(`${ip}}`);
+          return;
+        }
+        throw ctx.errorCode('E416', null, { detail: `console.${method}() cannot print a value of type '${ctx.ctypeToTsName(base)}' inside a composite (deref of a pointer): print its fields or elements individually` });
+      }
+      const kind = _printableComposite(ct);
+      if (kind) { _emitComposite(cexpr, ct, level, false, ip); return; }
+      throw ctx.errorCode('E416', null, { detail: `console.${method}() cannot print a value of type '${ctx.ctypeToTsName(ct)}' inside a composite: print its fields or elements individually` });
+    };
+    // Expand one composite value: arrays loop over the runtime length,
+    // structs/classes/interfaces expand fields statically in declaration
+    // order. `ip` is the indent prefix statements are emitted with.
+    const _emitComposite = (cexpr: string, ct: string, level: number, viaPtr: boolean, ip: string): void => {
+      if (level > COMPOSITE_MAX_LEVEL) {
+        lines.push(`${ip}${pfx}str("${ct.startsWith('Array_') ? '[Array]' : '[Object]'}");`);
+        return;
+      }
+      const kind = _printableComposite(ct);
+      if (!kind) {
+        const tsName = ct.startsWith('Array_') ? `${ctx.ctypeToTsName(ctx._arrIdentToCType(ct.slice(6)) ?? ct.slice(6))}[]` : ctx.ctypeToTsName(ct);
+        throw ctx.errorCode('E416', null, { detail: `console.${method}() cannot print a composite value of type '${tsName}': print its fields or elements individually` });
+      }
+      const dot = viaPtr ? `${cexpr}->` : `${cexpr}.`;
+      if (kind === 'array') {
+        const elemIdent = ct.slice(6);
+        const elemCT = ctx._arrIdentToCType(elemIdent) ?? elemIdent;
+        lines.push(`${ip}${pfx}str(${dot}length > 0 ? "[ " : "[");`);
+        const iv = `_p_i${ctx.tempCount++}`;
+        lines.push(`${ip}for (size_t ${iv} = 0; ${iv} < ${dot}length; ${iv}++) {`);
+        const ip2 = `${ip}${IND}`;
+        lines.push(`${ip2}if (${iv} > 0) { ${pfx}str(", "); }`);
+        _emitValuePrint(`${dot}data[${iv}]`, elemCT, level + 1, ip2);
+        lines.push(`${ip}}`);
+        lines.push(`${ip}${pfx}str(${dot}length > 0 ? " ]" : "]");`);
+        return;
+      }
+      const def = ctx.classes.get(ct);
+      const fields: { name: string; ct: string; optional: boolean }[] = [];
+      if (def) {
+        for (const f of def.fields ?? []) {
+          fields.push({ name: f.name as string, ct: ctx._fieldTypeCType(f as { _fctype?: string; typeAnn?: TypeAnn | null }), optional: false });
+        }
+      } else {
+        for (const m of ctx.interfaces.get(ct) ?? []) {
+          if (m.kind !== 'PropSig') continue;
+          fields.push({ name: (m as { name: string }).name, ct: m.typeAnn ? ctx.resolveType(m.typeAnn as TypeAnn) : 'int32_t', optional: !!(m as { optional?: boolean }).optional });
+        }
+      }
+      const namePrefix = def?._userClass && !ct.startsWith('_anon_') ? `${ctx.ctypeToTsName(ct)} ` : '';
+      // Node brace spacing: "Point { x: 0 }" — space inside both braces when
+      // non-empty; the empty form closes inside the open literal ("{}" /
+      // "Empty {}") and gets no separate closing statement
+      const openLit = fields.length > 0 ? `"${namePrefix}{ "` : `"${namePrefix}{}"`;
+      lines.push(`${ip}${pfx}str(${openLit});`);
+      for (let fi = 0; fi < fields.length; fi++) {
+        const f = fields[fi]!;
+        lines.push(`${ip}${pfx}str("${fi > 0 ? ', ' : ''}${f.name}: ");`);
+        if (f.optional) {
+          // optional interface prop: Node prints undefined when absent
+          lines.push(`${ip}if (${dot}has_${f.name}) {`);
+          _emitValuePrint(`${dot}${f.name}`, f.ct, level + 1, `${ip}${IND}`);
+          lines.push(`${ip}} else {`);
+          lines.push(`${ip}${IND}${pfx}str("undefined");`);
+          lines.push(`${ip}}`);
+        } else {
+          _emitValuePrint(`${dot}${f.name}`, f.ct, level + 1, ip);
+        }
+      }
+      if (fields.length > 0) lines.push(`${ip}${pfx}str(" }");`);
+      return;
     };
 
     const processArg = (arg: Argument) => {
@@ -237,14 +427,31 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
         } else if (derefType === 'bool') {
           pushCall(`${pfx}bool(*${cexpr})`);
         } else {
-          // The deref target is a user-defined composite (a class or interface
-          // behind Arc/Weak/T*): tsc_out_i32(*p) on a struct is not valid C.
-          // Refuse with the same E416 the direct composite path uses (#378;
-          // JS-style composite printing is #335). Enums and scalar aliases
-          // stay numeric.
+          // The deref target is a user-defined composite (a class, interface
+          // or array behind Arc/Weak/T*): tsc_out_i32(*p) on a struct is not
+          // valid C. Printable shapes expand JS-style (#335); the rest keeps
+          // the E416 (#378). Enums and scalar aliases stay numeric.
           const dd = ctx.classes.get(derefType);
-          if ((dd && !dd.isEnum && !dd.isScalarAlias) || ctx.interfaces.has(derefType)) {
-            throw ctx.errorCode('E416', expr, { detail: `console.${method}() cannot print a composite value of type '${ctx.ctypeToTsName(derefType)}' (deref of a pointer): print its fields or elements individually` });
+          if ((dd && !dd.isEnum && !dd.isScalarAlias) || ctx.interfaces.has(derefType) || derefType.startsWith('Array_')) {
+            const kind = _printableComposite(derefType);
+            if (kind) {
+              consumeSpace();
+              flushPieces();
+              let pbase = cexpr;
+              if (!_isPureRead(expr)) {
+                const tmp = `_p_${ctx.tempCount++}`;
+                lines.push(`${I}${derefType} *${tmp} = ${cexpr};`);
+                pbase = tmp;
+              }
+              lines.push(`${I}if (${pbase}) {`);
+              _emitComposite(pbase, derefType, 0, true, `${I}${IND}`);
+              lines.push(`${I}} else {`);
+              lines.push(`${I}${IND}${pfx}str("null");`);
+              lines.push(`${I}}`);
+              return;
+            }
+            const tsName = derefType.startsWith('Array_') ? `${ctx.ctypeToTsName(ctx._arrIdentToCType(derefType.slice(6)) ?? derefType.slice(6))}[]` : ctx.ctypeToTsName(derefType);
+            throw ctx.errorCode('E416', expr, { detail: `console.${method}() cannot print a composite value of type '${tsName}' (deref of a pointer): print its fields or elements individually` });
           }
           // #461: a string enum behind a pointer (Arc/Weak/T*) prints its
           // member string; numeric enums fall through to the width-routed
@@ -499,17 +706,32 @@ export function consoleCall(ctx: CodeGenContext, method: string, args: Argument[
         pushCall(`${pfx}i32((int32_t)${cexpr})`);
         return;
       }
-      // Composite values (arrays, class instances, interfaces) have no
-      // printable form: the old fallback emitted tsc_out_i32((int32_t)(expr))
-      // on a struct, which is not valid C (#328). JS-style object printing is
-      // future work (PLAN-IO 8.5) — print fields or elements individually.
+      // Composite values (arrays, class instances, interfaces) print JS-style
+      // (#335): the compiler expands the inspection into tsc_out_* statement
+      // sequences (see _emitComposite). Non-printable shapes (methodful
+      // interfaces, discriminated unions, tuples, Map/Set) keep the E416
+      // from #328/#378.
       if (ctype && (ctype.startsWith('Array_') || ctx.classes.has(ctype) || ctx.interfaces.has(ctype))) {
-        const _arrTsName = (ct: string): string =>
-          ct.startsWith('Array_')
-            ? `${_arrTsName(ct.slice(6))}[]`
-            : ctx.ctypeToTsName(ctx._arrIdentToCType(ct) ?? ct);
-        const tsName = ctype.startsWith('Array_') ? _arrTsName(ctype) : ctx.ctypeToTsName(ctype);
-        throw ctx.errorCode('E416', expr, { detail: `console.${method}() cannot print a composite value of type '${tsName}': print its fields or elements individually` });
+        const kind = _printableComposite(ctype);
+        if (!kind) {
+          const tsName = ctype.startsWith('Array_') ? `${ctx.ctypeToTsName(ctx._arrIdentToCType(ctype.slice(6)) ?? ctype.slice(6))}[]` : ctx.ctypeToTsName(ctype);
+          throw ctx.errorCode('E416', expr, { detail: `console.${method}() cannot print a composite value of type '${tsName}': print its fields or elements individually` });
+        }
+        consumeSpace();
+        flushPieces();
+        let base = cexpr;
+        let freeIdent: string | null = null;
+        if (!_isPureRead(expr)) {
+          const tmp = `_p_${ctx.tempCount++}`;
+          lines.push(`${I}${ctype} ${tmp} = ${cexpr};`);
+          base = tmp;
+          // an owning rvalue array from a call would leak its data buffer —
+          // free the hoisted copy once printed (#394 move semantics)
+          if (ctype.startsWith('Array_') && expr.kind === 'Call') freeIdent = ctype.slice(6);
+        }
+        _emitComposite(base, ctype, 0, false, I);
+        if (freeIdent) lines.push(`${I}tsc_array_free_${freeIdent}(&${base});`);
+        return;
       }
       if (ctx._cap('bits') < 32) { pushCall(`${pfx}i32((int32_t)(${cexpr}))`); }
       else { pushCall(`${pfx}i32(${cexpr})`); }

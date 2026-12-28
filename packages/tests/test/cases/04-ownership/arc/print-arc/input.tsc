@@ -1,0 +1,5 @@
+class Data {
+    x: i32;
+}
+let d = new Arc<Data>();
+console.log(d);
