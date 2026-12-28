@@ -41,6 +41,13 @@ export class OutputBuffer {
     }
 
     if (line.startsWith('typedef ') || line.startsWith('typedef\t') || line.startsWith('struct ')) {
+      // #462: opt_T typedefs come from 9 emission sites with no shared gate;
+      // two declarations of the same optional type (`x?: T` plus `y: T | null`)
+      // pushed identical lines, and each anonymous struct declares a distinct
+      // type, so C11 rejects the redefinition (conflicting types). Identical
+      // has_value-box lines are safe to collapse; named-tag typedefs are left
+      // alone — their redefinition is legal C11.
+      if (line.startsWith('typedef struct { bool has_value;') && this.typedefs.includes(line)) return;
       this.typedefs.push(line);
       this._lastAddedToTypedefs = true;
       // A complete declaration (ends in ';') does not open a multi-line
