@@ -1,5 +1,6 @@
 import type { Call, Expression } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
+import { _subtreeHasClosure } from '../misc/emit-helpers.js';
 
 // #460: stringify a VALUE of enum type — any receiver form (variable, call
 // result, chain temp), not just the EnumMember form below. Same table/helper
@@ -97,13 +98,23 @@ export function _dispatchConversion(ctx: CodeGenContext, node: Call, lines: stri
           const envLocal = `_cb_env_${envIdx}`;
           const envGlobal = `_tsc_cb_env_${envIdx}`;
           ctx.addLambda(`static ${closure.envName} *${envGlobal};`);
-          lines.push(`${I}${closure.envName} *${envLocal} = ${ctx._envAlloc()}(sizeof(${closure.envName}));`);
-          lines.push(`${I}*${envLocal} = (${closure.envName})${closure.envInit};`);
-          lines.push(`${I}${envGlobal} = ${envLocal};`);
-          // #337: the sync-stub runtime fires the timer within this
-          // statement — release the staged env when the statement completes
-          // (post-stmt flush; indent baked for the raw-line join).
-          ctx._pushPostStmtCleanup(`${I}tsc_env_release(${envGlobal});`);
+          // #336: non-escaping fast path — the sync-stub runtime fires the
+          // timer within this statement (#337 contract) and the body holds
+          // no nested closures, so the staged env is a C-stack struct
+          // local; the post-stmt flush runs the destroy directly.
+          if (!_subtreeHasClosure(cbExpr)) {
+            lines.push(`${I}${closure.envName} ${envLocal} = (${closure.envName})${closure.envInit};`);
+            lines.push(`${I}${envGlobal} = &${envLocal};`);
+            ctx._pushPostStmtCleanup(`${I}${closure.destroyFnName}(&${envLocal});`);
+          } else {
+            lines.push(`${I}${closure.envName} *${envLocal} = ${ctx._envAlloc()}(sizeof(${closure.envName}));`);
+            lines.push(`${I}*${envLocal} = (${closure.envName})${closure.envInit};`);
+            lines.push(`${I}${envGlobal} = ${envLocal};`);
+            // #337: the sync-stub runtime fires the timer within this
+            // statement — release the staged env when the statement completes
+            // (post-stmt flush; indent baked for the raw-line join).
+            ctx._pushPostStmtCleanup(`${I}tsc_env_release(${envGlobal});`);
+          }
           const adapterName = `${closure.closureName}_adapter`;
           ctx.addLambda(`static void ${adapterName}(void) { ${closure.fnName}(${envGlobal}); }`);
           ctx.addLambda('');
@@ -145,12 +156,21 @@ export function _dispatchConversion(ctx: CodeGenContext, node: Call, lines: stri
           const envLocal = `_cb_env_${envIdx}`;
           const envGlobal = `_tsc_cb_env_${envIdx}`;
           ctx.addLambda(`static ${closure.envName} *${envGlobal};`);
-          lines.push(`${I}${closure.envName} *${envLocal} = ${ctx._envAlloc()}(sizeof(${closure.envName}));`);
-          lines.push(`${I}*${envLocal} = (${closure.envName})${closure.envInit};`);
-          lines.push(`${I}${envGlobal} = ${envLocal};`);
-          // #337: same release contract as setTimeout — the stub interval
-          // fires within the statement, the staged env dies with it.
-          ctx._pushPostStmtCleanup(`${I}tsc_env_release(${envGlobal});`);
+          // #336: non-escaping fast path — same stack shape as setTimeout:
+          // the stub interval fires within the statement (#337 contract)
+          // and no nested closures retain the env past it.
+          if (!_subtreeHasClosure(lambdaArg2)) {
+            lines.push(`${I}${closure.envName} ${envLocal} = (${closure.envName})${closure.envInit};`);
+            lines.push(`${I}${envGlobal} = &${envLocal};`);
+            ctx._pushPostStmtCleanup(`${I}${closure.destroyFnName}(&${envLocal});`);
+          } else {
+            lines.push(`${I}${closure.envName} *${envLocal} = ${ctx._envAlloc()}(sizeof(${closure.envName}));`);
+            lines.push(`${I}*${envLocal} = (${closure.envName})${closure.envInit};`);
+            lines.push(`${I}${envGlobal} = ${envLocal};`);
+            // #337: same release contract as setTimeout — the stub interval
+            // fires within the statement, the staged env dies with it.
+            ctx._pushPostStmtCleanup(`${I}tsc_env_release(${envGlobal});`);
+          }
           const adapterName = `${closure.closureName}_adapter`;
           ctx.addLambda(`static void ${adapterName}(void) { ${closure.fnName}(${envGlobal}); }`);
           ctx.addLambda('');

@@ -31,12 +31,11 @@ void probe(void) {
     (void)printf("before=%u\n", (unsigned)tsc_debug_live_heap());
     const Promise_i32 p = { ._done = true, ._result = 42, ._ok = true };
     tsc_env_retain(env);
-    _closure_1_env *_cb_env_1 = tsc_malloc(sizeof(_closure_1_env));
-    *_cb_env_1 = (_closure_1_env){._hdr = {._refcount = 1, ._destroy = _closure_1_destroy}, ._outer = env};
-    _tsc_cb_env_1 = _cb_env_1;
+    _closure_1_env _cb_env_1 = (_closure_1_env){._hdr = {._refcount = 1, ._destroy = _closure_1_destroy}, ._outer = env};
+    _tsc_cb_env_1 = &_cb_env_1;
     int32_t _catch_0 = p._ok ? p._result : _closure_1_adapter(p._error);
     const Promise_i32 p2 = (Promise_i32){._done = true, ._result = _catch_0, ._ok = true};
-    tsc_env_release(_tsc_cb_env_1);
+    _closure_1_destroy(&_cb_env_1);
     (void)printf("after=%u\n", (unsigned)tsc_debug_live_heap());
     tsc_out_i32(p2._result);
     tsc_out_ch('\n');

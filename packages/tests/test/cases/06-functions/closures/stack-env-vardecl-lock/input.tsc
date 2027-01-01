@@ -1,0 +1,12 @@
+// [R] #336: a closure stored in a variable may escape anywhere — the
+// vardecl path keeps the heap env, and the alloc witness counts it (a1 >
+// a0). Locks the boundary of the fast path: only staged runtime-callback
+// sites are stack-eligible.
+function probe(): void {
+    let k: i32 = 10;
+    native "(void)printf(\"a0=%u\\n\", (unsigned)tsc_debug_total_allocs());";
+    const f = (x: i32): i32 => x + k;
+    native "(void)printf(\"a1=%u\\n\", (unsigned)tsc_debug_total_allocs());";
+    console.log(f(5));
+}
+probe();

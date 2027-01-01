@@ -5,7 +5,7 @@ import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { escapeCString } from '../expr/literals.js';
 import { _moveZeroableC } from '../stmt/vardecl.js';
 import { _checkArcParamArg } from './method-dispatch.js';
-import { _promiseCtorInfo } from '../misc/emit-helpers.js';
+import { _promiseCtorInfo, _subtreeHasClosure } from '../misc/emit-helpers.js';
 import { heapArrayLitStore } from '../misc/arrays.js';
 
 // True when the expression contains a Call anywhere — such a callee has side
@@ -231,19 +231,38 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
       }
       const closure = ctx.hoistClosure(callee, `_iife_${ctx.closureCount ?? 0}`);
       if (closure) {
-        for (const pl of closure.preLines ?? []) lines.push(`${' '.repeat(ctx.indent * depth)}${pl}`);
+        const I = ' '.repeat(ctx.indent * depth);
+        for (const pl of closure.preLines ?? []) lines.push(`${I}${pl}`);
+        // #467: retainLines were never emitted at this site — the destroy's
+        // outer/String release was unbalanced, so the captured block env was
+        // freed INSIDE the statement (the trailing scope cleanup then read
+        // freed memory). Emit them like every other staged site; they are a
+        // no-op when the closure captures nothing.
+        if (closure.retainLines?.length) {
+          for (const rl of closure.retainLines) lines.push(`${I}${rl}`);
+        }
         const argsC = ctx.argsToC(args, lines, depth);
-      const paramTypes = args.map((a: { expr: Expression }) => ctx.inferType(a.expr) ?? 'void *');
+        const paramTypes = args.map((a: { expr: Expression }) => ctx.inferType(a.expr) ?? 'void *');
         const sigArgs = ['void *', ...paramTypes].join(', ');
         const envName = `_iife_env_${ctx.closureCount - 1}`;
-        lines.push(`${' '.repeat(ctx.indent * depth)}${closure.envName} *${envName} = ${ctx._envAlloc()}(sizeof(${closure.envName}));`);
-        lines.push(`${' '.repeat(ctx.indent * depth)}*${envName} = (${closure.envName})${closure.envInit};`);
+        // #336: non-escaping fast path — the IIFE runs inside this
+        // statement, and a body without nested closures cannot retain the
+        // env past it: the env is a C-stack struct local, the call takes
+        // its address, and the post-stmt flush runs the destroy directly.
+        // Guarded bodies keep the heap shape below.
+        if (!_subtreeHasClosure(callee)) {
+          lines.push(`${I}${closure.envName} ${envName} = (${closure.envName})${closure.envInit};`);
+          ctx._pushPostStmtCleanup(`${I}${closure.destroyFnName}(&${envName});`);
+          return `((${closure.ret} (*)(${sigArgs}))${closure.fnName})(&${envName}${argsC ? ', ' + argsC : ''})`;
+        }
+        lines.push(`${I}${closure.envName} *${envName} = ${ctx._envAlloc()}(sizeof(${closure.envName}));`);
+        lines.push(`${I}*${envName} = (${closure.envName})${closure.envInit};`);
         // ARC env: the IIFE consumes its closure within this statement —
         // release the env when the statement completes. #337: WITH the
         // semicolon and baked indent (the bare form produced uncompilable
         // C: the flush pushes raw lines and the fn-body join adds only its
         // base indent) — same shape as the spawn release below.
-        ctx._pushPostStmtCleanup(`${' '.repeat(ctx.indent * depth)}tsc_env_release(${envName});`);
+        ctx._pushPostStmtCleanup(`${I}tsc_env_release(${envName});`);
         return `((${closure.ret} (*)(${sigArgs}))${closure.fnName})(${envName}${argsC ? ', ' + argsC : ''})`;
       }
       const fnName = ctx.hoistArrow(callee, 'void', '_iife');

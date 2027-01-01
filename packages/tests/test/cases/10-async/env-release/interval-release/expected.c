@@ -26,11 +26,10 @@ void probe(void) {
     env->hits = 0;
     (void)printf("before=%u\n", (unsigned)tsc_debug_live_heap());
     tsc_env_retain(env);
-    _closure_1_env *_cb_env_1 = tsc_malloc(sizeof(_closure_1_env));
-    *_cb_env_1 = (_closure_1_env){._hdr = {._refcount = 1, ._destroy = _closure_1_destroy}, ._outer = env};
-    _tsc_cb_env_1 = _cb_env_1;
+    _closure_1_env _cb_env_1 = (_closure_1_env){._hdr = {._refcount = 1, ._destroy = _closure_1_destroy}, ._outer = env};
+    _tsc_cb_env_1 = &_cb_env_1;
     tsc_set_interval(_closure_1_adapter, 50);
-    tsc_env_release(_tsc_cb_env_1);
+    _closure_1_destroy(&_cb_env_1);
     (void)printf("after=%u\n", (unsigned)tsc_debug_live_heap());
     tsc_out_i32(env->hits);
     tsc_out_ch('\n');

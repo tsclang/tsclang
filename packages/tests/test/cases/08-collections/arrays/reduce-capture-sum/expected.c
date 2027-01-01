@@ -29,11 +29,10 @@ int32_t sumScaled_Array_i32_i32(Array_i32 items, int32_t factor) {
     *env = (_nested_0_env){._hdr = {._refcount = 1, ._destroy = _nested_0_env_destroy}};
     env->factor = factor;
     tsc_env_retain(env);
-    _closure_1_env *_cb_env_1 = tsc_malloc(sizeof(_closure_1_env));
-    *_cb_env_1 = (_closure_1_env){._hdr = {._refcount = 1, ._destroy = _closure_1_destroy}, ._outer = env};
-    _tsc_cb_env_1 = _cb_env_1;
+    _closure_1_env _cb_env_1 = (_closure_1_env){._hdr = {._refcount = 1, ._destroy = _closure_1_destroy}, ._outer = env};
+    _tsc_cb_env_1 = &_cb_env_1;
     double _ret_0 = tsc_array_reduce_i32_f64(items, _closure_1_adapter, 0);
-    tsc_env_release(_tsc_cb_env_1);
+    _closure_1_destroy(&_cb_env_1);
     tsc_env_release(env);
     tsc_array_free_i32(&items);
     return _ret_0;

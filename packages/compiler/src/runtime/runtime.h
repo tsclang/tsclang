@@ -261,9 +261,17 @@ static inline void *_tsc_xrealloc(void *ptr, size_t sz) {
 #ifndef TSC_EMBEDDED
 static uint32_t _tsc_live_heap = 0;
 static inline uint32_t tsc_debug_live_heap(void) { return _tsc_live_heap; }
+/* #336: lifetime total of tsc_malloc calls — the stack fast-path tests
+ * assert that a non-escaping staged callback env allocates NOTHING across
+ * its statement. live_heap cannot discriminate: the heap env is released
+ * before the after-probe either way, so the balance reads the same with
+ * and without the fast path. Mirrors the live-block counter's shape. */
+static uint32_t _tsc_total_allocs = 0;
+static inline uint32_t tsc_debug_total_allocs(void) { return _tsc_total_allocs; }
 static inline void *tsc_malloc(size_t sz) {
     void *p = _tsc_xmalloc(sz);
     _tsc_live_heap++;
+    _tsc_total_allocs++;
     return p;
 }
 static inline void tsc_free(void *ptr) {

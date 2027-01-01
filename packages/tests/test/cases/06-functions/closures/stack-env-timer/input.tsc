@@ -1,0 +1,11 @@
+// [R] #336: a staged setTimeout env is stack-allocated — the sync-stub
+// runtime fires the adapter inside the call, zero allocations across the
+// statement.
+function probe(): void {
+    let hits: i32 = 0;
+    native "(void)printf(\"a0=%u\\n\", (unsigned)tsc_debug_total_allocs());";
+    setTimeout(() => { hits += 1; }, 5);
+    native "(void)printf(\"a1=%u\\n\", (unsigned)tsc_debug_total_allocs());";
+    console.log(hits);
+}
+probe();

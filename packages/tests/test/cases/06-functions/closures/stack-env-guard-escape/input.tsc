@@ -1,0 +1,21 @@
+// [R] #336: a callback whose body CREATES a nested closure is NOT
+// stack-eligible — the inner closure's env retains the staged env past the
+// statement (here it escapes into an array), so the staged env must stay
+// on the heap; calling the pushed closures after the statement proves the
+// chain is alive. The a1 probe counts the staged env plus the two inner
+// envs — the heap path here is by design, the guard is load-bearing.
+// The array is a top-level promoted global (read directly, no env
+// indirection). `let`, not `const`: a const closure-typed array promotes
+// as `static const` (.rodata) and the push segfaults (#466); the
+// captured-array push receiver is #465, out of scope.
+let fns: (() => i32)[] = [];
+function probe(): void {
+    let hits: i32 = 0;
+    const xs: Array<i32> = [1, 2];
+    native "(void)printf(\"a0=%u\\n\", (unsigned)tsc_debug_total_allocs());";
+    xs.forEach(x => { hits += x; fns.push((): i32 => hits); });
+    native "(void)printf(\"a1=%u\\n\", (unsigned)tsc_debug_total_allocs());";
+    console.log(fns[0]());
+    console.log(fns[1]());
+}
+probe();

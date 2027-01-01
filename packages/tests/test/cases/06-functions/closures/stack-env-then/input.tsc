@@ -1,0 +1,12 @@
+// [R] #336: a staged .then env is stack-allocated — the eager resolve
+// finishes the callback inside the statement, and the alloc witness shows
+// no new allocation across it.
+function probe(): void {
+    let base: i32 = 10;
+    native "(void)printf(\"a0=%u\\n\", (unsigned)tsc_debug_total_allocs());";
+    const p = Promise.resolve(7 as i32);
+    const p2 = p.then((v: i32): i32 => v + base);
+    native "(void)printf(\"a1=%u\\n\", (unsigned)tsc_debug_total_allocs());";
+    console.log(p2._result);
+}
+probe();

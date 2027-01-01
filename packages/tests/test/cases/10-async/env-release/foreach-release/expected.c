@@ -35,11 +35,10 @@ void probe(void) {
         memcpy(_d_1, _lit_0, 3 * sizeof(int32_t));
         Array_i32 xs = {.data = _d_1, .length = 3, .capacity = 3};
         tsc_env_retain(env);
-        _closure_2_env *_cb_env_2 = tsc_malloc(sizeof(_closure_2_env));
-        *_cb_env_2 = (_closure_2_env){._hdr = {._refcount = 1, ._destroy = _closure_2_destroy}, ._outer = env};
-        _tsc_cb_env_2 = _cb_env_2;
+        _closure_2_env _cb_env_2 = (_closure_2_env){._hdr = {._refcount = 1, ._destroy = _closure_2_destroy}, ._outer = env};
+        _tsc_cb_env_2 = &_cb_env_2;
         tsc_array_foreach_i32(xs, _closure_2_adapter);
-        tsc_env_release(_tsc_cb_env_2);
+        _closure_2_destroy(&_cb_env_2);
         tsc_array_free_i32(&xs);
     }
     (void)printf("after=%u\n", (unsigned)tsc_debug_live_heap());

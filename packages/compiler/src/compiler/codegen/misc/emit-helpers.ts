@@ -17,6 +17,35 @@ export function _isInteriorMutableCollection(ctype: string): boolean {
         ctype.startsWith('TscMap_') || ctype.startsWith('TscSet_') || ctype.startsWith('Set_');
 }
 
+// #336: eligibility guard for the staged-env stack fast path. Any nested
+// function-like node (Arrow/FuncExpr/FuncDecl) inside a staged callback's
+// own subtree hoists an env whose _outer chains through the staged env —
+// a nested env retains the staged env past the statement, so a stack
+// local would dangle. Conservative by design: a capture-less nested
+// arrow would hoist plain (no env) and be harmless, but the walk can't
+// see the hoisting decision yet — a false positive only costs the heap
+// path, a false negative costs memory safety. The ROOT node itself is
+// the staged closure and is never reported (children are).
+export function _subtreeHasClosure(root: object): boolean {
+    const stack: object[] = [root];
+    while (stack.length) {
+        const nd = stack.pop() as Record<string, unknown>;
+        for (const key of Object.keys(nd)) {
+            if (key === 'kind') continue;
+            const child = nd[key];
+            if (!child || typeof child !== 'object') continue;
+            if (Array.isArray(child)) {
+                for (const x of child) if (x && typeof x === 'object') stack.push(x as object);
+                continue;
+            }
+            const k = (child as { kind?: string }).kind;
+            if (k === 'Arrow' || k === 'FuncExpr' || k === 'FuncDecl') return true;
+            stack.push(child);
+        }
+    }
+    return false;
+}
+
 // emit-helpers.ts
 export function _emitIterableImpl(ctx: CodeGenContext, className: string, iterMethod: IterMethod, elemCType: string) {
     const stmts: Stmt[] = iterMethod.body?.body ?? iterMethod.body?.stmts ?? [];

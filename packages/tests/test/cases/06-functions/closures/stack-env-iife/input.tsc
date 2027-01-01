@@ -1,0 +1,14 @@
+// [R] #336: an IIFE's callee env is stack-allocated — the callee runs
+// inside the statement and nothing can retain the env beyond it (no
+// nested closures in the body), zero allocations across the call. The
+// argument is a typed i32 local so the fn-pointer cast is clean (the
+// literal-arg inference bug is #464, out of scope here).
+function probe(): void {
+    let k: i32 = 10;
+    const five: i32 = 5;
+    native "(void)printf(\"a0=%u\\n\", (unsigned)tsc_debug_total_allocs());";
+    const r = ((v: i32): i32 => v + k)(five);
+    native "(void)printf(\"a1=%u\\n\", (unsigned)tsc_debug_total_allocs());";
+    console.log(r);
+}
+probe();

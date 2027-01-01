@@ -1,0 +1,14 @@
+// [R] #336: a non-escaping staged callback env lives on the C stack — the
+// array-iteration consumer finishes the callback inside the statement, and
+// the total-alloc witness shows ZERO new allocations across the forEach
+// call (the heap path would count the staged env). The sum proves the
+// by-ref capture still works through the stack env.
+function probe(): void {
+    const xs: Array<i32> = [1, 2, 3];
+    let sum: i32 = 0;
+    native "(void)printf(\"a0=%u\\n\", (unsigned)tsc_debug_total_allocs());";
+    xs.forEach(x => { sum += x; });
+    native "(void)printf(\"a1=%u\\n\", (unsigned)tsc_debug_total_allocs());";
+    console.log(sum);
+}
+probe();

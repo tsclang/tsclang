@@ -639,7 +639,7 @@ console.log(fn());   // 2 — безопасно, env жив
 
 **Остаточные keep-alive утечки (осознанное ограничение):** env не освобождается (но и не dangling — leaks only, не UB) для: временных замыканий в argument position и отброшенных результатов фабричных вызовов. Причина: у этих env нет точки, в которой компилятор может доказать смерть — нет binding'а, нет scope-exit.
 
-**Staged env callback-adapter'ов — освобождается (#337, реализовано):** staged env компиляторных trampoline-adapter'ов (`_tsc_cb_env_N` в promise.then/catch/finally, таймерах setTimeout/setInterval, array/map-макросах, groupBy) release'ится **в конце statement**, в котором создан (post-stmt flush, та же очередь, что у IIFE/spawn). Обоснование: все текущие потребители завершают колбэк внутри statement — промисы eager-inline (`_then_0 = adapter(p._result)`), коллекционные макросы синхронны, таймеры на desktop — sync-stub (файрятся внутри вызова). Keep-alive-до-конца-программы был утечкой на каждый staged-стейтмент (контракт и тесты — раздел 11). Попутно исправлен accounting-баг desktop: `tsc_env_dealloc` теперь освобождает через `tsc_free` (раньше — сырой `free()` при рождении через считающий `tsc_malloc` → каждый освобождённый env читался фантомной утечкой в `tsc_debug_live_heap()`). Tech-debt: когда таймеры станут реально асинхронными (libuv loop после выхода из statement), контракт должен смениться с post-stmt release на ownership transfer рантайму.
+**Staged env callback-adapter'ов — освобождается (#337, реализовано):** staged env компиляторных trampoline-adapter'ов (`_tsc_cb_env_N` в promise.then/catch/finally, таймерах setTimeout/setInterval, array/map-макросах, groupBy) release'ится **в конце statement**, в котором создан (post-stmt flush, та же очередь, что у IIFE/spawn). Обоснование: все текущие потребители завершают колбэк внутри statement — промисы eager-inline (`_then_0 = adapter(p._result)`), коллекционные макросы синхронны, таймеры на desktop — sync-stub (файрятся внутри вызова). Keep-alive-до-конца-программы был утечкой на каждый staged-стейтмент (контракт и тесты — раздел 11). Non-escaping тела (без вложенных замыканий в поддереве колбэка) с #336 идут **стек-фаст-патём** — malloc+release заменены на struct local + destroy в том же post-stmt flush (§11); «завершение колбэка внутри statement» — предусловие фаст-пата. Попутно исправлен accounting-баг desktop: `tsc_env_dealloc` теперь освобождает через `tsc_free` (раньше — сырой `free()` при рождении через считающий `tsc_malloc` → каждый освобождённый env читался фантомной утечкой в `tsc_debug_live_heap()`). Tech-debt: когда таймеры станут реально асинхронными (libuv loop после выхода из statement), контракт должен смениться с post-stmt release на ownership transfer рантайму — и **таймер-сайты обязаны покинуть критерий фаст-пата** (guard #336 AST-ный, контракт он не видит).
 
 **Compile error для ref/mut capture в escaping closure:** явный `[x: Ref<T>]`/`[x: Mut<T>]`-захват **сложного** типа в замыкании, которое возвращается из функции, блокируется компилятором — заём стекового значения не может пережить кадр:
 
@@ -819,6 +819,13 @@ TSClang: env = ARC-значение на heap (`tsc_malloc`) — замыкан�
 | `err-escaping-{mut,ref}` | Заём примитива в explicit capture (`[x: Mut<i32>]`, `[count: Ref<i32>]`) — `error[E128]` из semantics (#292; до s6 — кодgen-E020 на escaping) |
 | `nested-fn/*` (13 кейсов) | Именованные вложенные функции — раздел 10: shared-cell capture, рекурсия, мутуальная рекурсия, фабрика, границы E020 |
 | `env-release/*` (8 кейсов, 10-async) | #337: staged env освобождается в конце statement — свидетель `tsc_debug_live_heap()` (`native`-принты before/after/end: баланс 1/1/0; утечка давала бы after=2/end=1): then/catch/finally (resolved, cb может не вызываться — release всё равно), setTimeout/setInterval (sync-stub, by-ref мутация fn-локала через env-цепочку), chain (два staged env в двух statement'ах), forEach (в standalone-блоке), for-loop (per-iteration release — утечка стекалась бы до after=4) |
+| `stack-env-array-callback` | #336: `xs.forEach` non-escaping — стек-форма (`_cb_env_1` struct local, destroy в post-stmt), инвариант `tsc_debug_total_allocs() a1==a0` |
+| `stack-env-then` | #336: `promise.then` non-escaping — стек-форма + инвариант аллокаций |
+| `stack-env-timer` | #336: `setTimeout` sync-stub non-escaping — стек-форма + инвариант аллокаций |
+| `stack-env-iife` | #336: IIFE-вызов non-escaping — стек-env как аргумент `(&_iife_env_1, five)` + инвариант |
+| `stack-env-iife-guard` | #336: IIFE с вложенной стрелкой в теле — guard отправляет на heap; регресс #467: `tsc_env_retain(env)` на сайте, live-баланс через `tsc_debug_live_heap()` |
+| `stack-env-guard-escape` | #336: замок — `forEach` с `fns.push(() => …)` внутри тела остаётся heap (вложенное замыкание + escape) |
+| `stack-env-vardecl-lock` | #336: замок — vardecl-путь (`const f = …`) не тронут фаст-патём (binding переживает statement) |
 
 ---
 
@@ -936,8 +943,43 @@ Array_String result = tsc_array_map_String(arr, _closure_0_adapter);
 - File-scope static pointer — **не реентрантно**. Вложенные capturing callbacks не поддерживаются.
 - Приемлемо для TSClang: JS однопоточный, macros синхронные, вложенные capturing callbacks — редкий паттерн.
 - Если captures = 0 (bare lambda), adapter вызывает лямбду с `NULL` env; передаётся adapter всегда (конвенция env-forwarding).
-- Staged env (`_tsc_cb_env_0`) **release'ится в конце statement, в котором создан** (#337, см. 6.1): каждый текущий потребитель (eager promise, синхронный макрос, sync-stub таймер) завершает колбэк внутри statement, поэтому keep-alive-до-конца-программы был чистой утечкой. Release-строка добавляется в post-stmt flush (та же очередь, что у IIFE/spawn), с точкой с запятой и отступом, запечённым на пуше (флеш пушит raw-строки, а сборка тела функции добавляет свой базовый отступ).
+- Staged env (`_tsc_cb_env_0`) **release'ится в конце statement, в котором создан** (#337, см. 6.1): каждый текущий потребитель (eager promise, синхронный макрос, sync-stub таймер) завершает колбэк внутри statement, поэтому keep-alive-до-конца-программы был чистой утечкой. Release-строка добавляется в post-stmt flush (та же очередь, что у IIFE/spawn), с точкой с запятой и отступом, запечённым на пуше (флеш пушит raw-строки, а сборка тела функции добавляет свой базовый отступ). Non-escaping тела (без вложенных замыканий) идут стек-фаст-патём — malloc/release заменены на struct local + destroy, см. ниже.
 - Adapter для zero-param колбэка (promise `finally`) — zero-аргументный: `static void _closure_N_adapter(void) { _closure_N_fn(_tsc_cb_env_N); }`; арность выводится из arrow, когда param hint не задан (#337).
+
+### Стек-фаст-пат non-escaping staged env (#336)
+
+Malloc-трио (alloc + init + глобальный указатель) нужно только если env переживает statement. Если тело колбэка **не содержит вложенных замыканий**, компилятор размещает staged env на стеке — как обычную struct local:
+
+```c
+// было (heap, #337): _closure_0_env *_cb_env_0 = tsc_malloc(...); *_cb_env_0 = ...; _tsc_cb_env_0 = _cb_env_0; + release в post-stmt
+// стало (стек):
+tsc_env_retain(env);                                        // retain-строки НЕ убираются
+_closure_0_env _cb_env_0 = (_closure_0_env){._hdr = {._refcount = 1, ._destroy = _closure_0_destroy}, ._outer = env};
+_tsc_cb_env_0 = &_cb_env_0;                                 // канал адаптера — тот же указатель
+tsc_array_foreach_i32(xs, _closure_0_adapter);
+// post-stmt flush (та же очередь, что у release #337):
+_closure_0_destroy(&_cb_env_0);                             // без refcount и dealloc — env на стеке
+```
+
+**Критерий** — оба условия одновременно:
+
+1. Сайт — staged-потребитель, завершающий колбэк внутри statement (контракт #337): array-методы (`map`/`filter`/`forEach`/…), promise `then`/`catch`/`finally`, `Map.forEach`, `groupBy`, `setTimeout`/`setInterval` (sync-stub), IIFE-вызов.
+2. Тело колбэка не содержит вложенных замыканий — AST-guard `_subtreeHasClosure`: любой вложенный `Arrow`/`FuncExpr`/`FuncDecl` в поддереве disqualified (корень — сам staged closure — не считается). Вложенное замыкание хойстит собственный env, чей `_outer` цепляется через staged env — тот обязан жить на heap дольше statement. Guard консервативен по построению: false positive = лишний heap-путь (безопасно), false negative = UAF (запрещено).
+
+**Инвариант:** non-escaping staged callback не делает **ни одной** heap-аллокации. Свидетель — `tsc_debug_total_allocs()` (runtime.h, lifetime-счётчик всех `tsc_malloc`): `a0` до statement, `a1` после — фаст-пат даёт `a1 == a0` (a0 ≥ 1 из main-env). Heap-путь даёт `a1 == a0 + 1`.
+
+**Что НЕ меняется:**
+
+- Env struct, adapter, env-forwarding, `_hdr` (refcount + destroy) — без изменений: staged env остаётся ARC-структурой, просто живущей на стеке; destroy снимает String-поля и `_outer`-цепочку, но не делает refcount-decrement и dealloc.
+- Retain-строки на сайте остаются (балансируют destroy) — включая IIFE-сайт, где их отсутствие было багом #467: захват по `_outer` не удерживал внешний env, destroy снимал несбалансированно → блок-env умирал внутри statement. Фикс #467 вошёл в #336: retainLines эммитятся на сайте безусловно (без захватов — no-op).
+
+**Исключения (всегда heap, критерий не применим):**
+
+- vardecl-колбэки (`const f = …`): binding переживает statement.
+- `tsc_closure`-параметры юзер-функций: время жизни определяет caller.
+- generic expr-ламбды и guarded-тела — не staged-сайты (guard просто не доходит до них).
+
+Тесты: `stack-env-*` (7 кейсов) — §9.
 
 ### Тип замыкания с Mut-захватом
 

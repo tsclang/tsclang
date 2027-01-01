@@ -4017,3 +4017,49 @@ scope-local env рождаются через tsc_malloc без инкремен
 Спека: 06-functions/06-closures.md (§6.1, §11, §9), INDEX счётчик.
 Tech-debt: реальные асинхронные таймеры (libuv loop) сменят контракт на
 ownership transfer рантайму.
+
+## §121 — #336: стек-фаст-пат non-escaping staged env (env без malloc)
+
+Продолжение #337: если тело staged-колбэка **не содержит вложенных замыканий**,
+env не обязан жить на heap — malloc-трио (alloc + init + глобал) заменяется на
+struct local: `_closure_1_env _cb_env_1 = (_closure_1_env){envInit};` + канал
+`_tsc_cb_env_1 = &_cb_env_1;` + post-stmt `_closure_1_destroy(&_cb_env_1);`
+(destroy снимает String-поля/`_outer`-цепочку, БЕЗ refcount-decrement и
+dealloc). Retain-строки на сайте остаются — destroy их балансирует.
+
+Критерий — AST-guard `_subtreeHasClosure` (emit-helpers, generic-walk без
+kind-полей): любой вложенный Arrow/FuncExpr/FuncDecl в поддереве колбэка
+disqualified — вложенное замыкание хойстит свой env, чей `_outer` цепляется
+через staged env → тот обязан пережить statement. Guard консервативен по
+построению: false positive = лишь heap-путь, false negative = UAF. Сайты: 4
+(все staged): method-dispatch `_extractCallbackFn`, conversion
+setTimeout/setInterval, call-dispatch IIFE. НЕ тронуты: vardecl-колбэки
+(binding переживает statement), `tsc_closure`-параметры, generic expr-ламбды,
+guarded-тела.
+
+Свидетель: `tsc_debug_total_allocs()` — lifetime-счётчик всех tsc_malloc
+(runtime.h; новый debug-API, рядом с live_heap). Инвариант фаст-пата:
+a1 == a0 (ноль аллокаций через statement); heap-путь даёт +1.
+
+**#467 (починен здесь, не отдельным коммитом):** IIFE-сайт эммитил preLines,
+но НЕ retainLines → destroy делал несбалансированный `tsc_env_release(_outer)`
+→ блок-env умирал внутри statement (UAF доказан live-свидетелем: a1=0 вместо
+a0). Фикс: retainLines на сайте безусловно (без захватов — no-op). Пин
+stack-env-iife-guard дважды замковый: guard → heap И retain-строка в C.
+
+Готчи разведки: **#466** — top-level `const fns: (() => i32)[] = []` промоутится
+в `static const Array_tsc_closure` (.rodata) → push segfault;
+`_isInteriorMutableCollection` не ловит closure-типизированный массив (обычный
+`const Array<i32>` подавляется) — обход в тестах `let`, баг открыт. **#464** —
+IIFE с литеральным аргументом: двойной инференс (`(int32_t (*)(void *, double))`
+для i32-литерала) → мусорный аргумент; обход — типизированная локаль
+`const five: i32 = 5`. Готч пинов: длинные макро-строки переносить только
+механически (`cp` свежесгенерированного C) — ручная транскрипция дала опечатку
+`_i_]` → c-compare падал на «идентичной» строке.
+
+Кейсы: 7 stack-env-* (06-functions 140→147: 5 целевых + iife-guard +
+guard-escape/vardecl-lock замки). Реген-волна: 19 staged-пинов найдено,
+перевернулись ровно 13 (5 массивных + 8 env-release), дельты аудированы.
+Спека: 06-closures §6.1/§11 (подраздел «Стек-фаст-пат»)/§9, INDEX 2747→2754.
+Tech-debt: при реальной асинхронности таймеров таймер-сайты ОБЯЗАНЫ покинуть
+критерий фаст-пата (guard AST-ный, контракт #337 он не видит).

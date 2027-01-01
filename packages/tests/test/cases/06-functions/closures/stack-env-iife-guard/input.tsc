@@ -1,0 +1,19 @@
+// [R] #336/#467: an IIFE whose body creates a nested closure is NOT
+// stack-eligible (guard — the nested env chains through the callee env),
+// so the callee env stays on the heap; and the site must emit the outer
+// retain so the captured block env survives the statement: the live-heap
+// witness holds a1 == a0. Before #467 the site skipped retainLines, the
+// destroy released the block env inside the statement (a1 would drop)
+// and the trailing reads were use-after-free. The argument is a typed
+// i32 local so the fn-pointer cast is clean (the literal-arg inference
+// bug is #464, out of scope here).
+function probe(): void {
+    let k: i32 = 10;
+    const five: i32 = 5;
+    native "(void)printf(\"a0=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    const r = ((v: i32): i32 => { const f = (): i32 => k + v; return f(); })(five);
+    native "(void)printf(\"a1=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    console.log(r);
+    console.log(k);
+}
+probe();

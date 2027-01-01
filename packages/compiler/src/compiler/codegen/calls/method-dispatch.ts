@@ -9,6 +9,7 @@ import { _ensureStaticMapFn } from './embedded-collections.js';
 import { _isArcPtrType } from '../types/helpers.js';
 import { _rejectBorrowedGrowth } from '../misc/array-growth-guard.js';
 import { _enumToStringExpr } from './conversion.js';
+import { _subtreeHasClosure } from '../misc/emit-helpers.js';
 
 // #385: the receiver of a move method is an owned value passed by value —
 // mark it moved (E002 on reuse) and zero the C slot so the caller's own
@@ -1652,26 +1653,39 @@ export function _extractCallbackFn(ctx: CodeGenContext, arg: Argument, lines: st
       }
       const closure = ctx.hoistClosure(expr, `_cb_${ctx.closureCount ?? 0}`);
       if (closure) {
-        for (const pl of closure.preLines ?? []) lines.push(`${' '.repeat(ctx.indent * depth)}${pl}`);
+        const I = ' '.repeat(ctx.indent * depth);
+        for (const pl of closure.preLines ?? []) lines.push(`${I}${pl}`);
         if (closure.retainLines?.length) {
-          const I = ' '.repeat(ctx.indent * depth);
           for (const rl of closure.retainLines) lines.push(`${I}${rl}`);
         }
         const envIdx = ctx.closureCount - 1;
         const envLocal = `_cb_env_${envIdx}`;
         const envGlobal = `_tsc_cb_env_${envIdx}`;
         ctx.addLambda(`static ${closure.envName} *${envGlobal};`);
-        lines.push(`${' '.repeat(ctx.indent * depth)}${closure.envName} *${envLocal} = ${ctx._envAlloc()}(sizeof(${closure.envName}));`);
-        lines.push(`${' '.repeat(ctx.indent * depth)}*${envLocal} = (${closure.envName})${closure.envInit};`);
-        lines.push(`${' '.repeat(ctx.indent * depth)}${envGlobal} = ${envLocal};`);
-        // #337: every consumer of this staged callback (eager promise
-        // resolve, array/map iteration, sync-stub timer fire) finishes the
-        // callback WITHIN the current statement — the staged env is dead
-        // once the statement completes. Queue its release on the post-stmt
-        // flush; indent is baked here because the flush pushes raw lines
-        // and the fn-body join adds its own base indent (same shape as
-        // the spawn release in call-dispatch).
-        ctx._pushPostStmtCleanup(`${' '.repeat(ctx.indent * depth)}tsc_env_release(${envGlobal});`);
+        // #336: non-escaping fast path — the runtime consumer finishes the
+        // callback inside this statement (#337 contract) and the body holds
+        // no nested closures (their envs would retain this one past the
+        // statement), so the staged env lives on the C stack: a struct
+        // local instead of a malloc, and the post-stmt flush runs the
+        // destroy directly (unchain outer/String captures — no refcount,
+        // no dealloc). Guarded bodies keep the heap shape below.
+        if (!_subtreeHasClosure(expr)) {
+            lines.push(`${I}${closure.envName} ${envLocal} = (${closure.envName})${closure.envInit};`);
+            lines.push(`${I}${envGlobal} = &${envLocal};`);
+            ctx._pushPostStmtCleanup(`${I}${closure.destroyFnName}(&${envLocal});`);
+        } else {
+            lines.push(`${I}${closure.envName} *${envLocal} = ${ctx._envAlloc()}(sizeof(${closure.envName}));`);
+            lines.push(`${I}*${envLocal} = (${closure.envName})${closure.envInit};`);
+            lines.push(`${I}${envGlobal} = ${envLocal};`);
+            // #337: every consumer of this staged callback (eager promise
+            // resolve, array/map iteration, sync-stub timer fire) finishes the
+            // callback WITHIN the current statement — the staged env is dead
+            // once the statement completes. Queue its release on the post-stmt
+            // flush; indent is baked here because the flush pushes raw lines
+            // and the fn-body join adds its own base indent (same shape as
+            // the spawn release in call-dispatch).
+            ctx._pushPostStmtCleanup(`${I}tsc_env_release(${envGlobal});`);
+        }
         const hint = ctx._lambdaParamHint ?? [];
         // #337: a hint-less zero-param callback (promise finally) must get a
         // zero-arg adapter — the old fallback blindly used the forEach
