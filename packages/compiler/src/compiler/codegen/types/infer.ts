@@ -2,6 +2,7 @@ import type { CodeGenContext } from '../../codegen.js';
 import type { Expression, Call, TypeAnn, Arrow, Member, TypeRef, Ident, MethodSig, Param, Argument, New } from '@tsclang/ast';
 import { inferLiteralCType, PRIMITIVE_MAP } from '../../types.js';
 import { _guardResultValue, RUNTIME_CHANNEL_IDENTS, _isHeapClassName } from './helpers.js';
+import { _promiseCtorInfo } from '../misc/emit-helpers.js';
 
 interface RtField { name?: string; label?: string; typeAnn?: TypeAnn; ctype?: string; _ctype?: string; }
 interface RtMethod { name: string; returnType?: TypeAnn | null; }
@@ -725,6 +726,16 @@ export function _inferMemberCall(ctx: CodeGenContext, node: Call): string | null
         if (srcType?.startsWith('Array_')) return srcType;
       }
       return 'Array_i32';
+    }
+    // #463: `Promise.resolve(v)` / `Promise.reject<T>(e)` are static ctors —
+    // same target rule as the call-dispatch ctor branch (#398 Ф3): an
+    // annotated assignment target (ctx._expectedType) wins, otherwise the
+    // ctor's own type (resolve: value inference, default int32_t; reject: T
+    // with the arg as the error arm). Without this a chained .then
+    // inferred as int32_t and the chain emitted garbage C.
+    if (obj.kind === 'Ident' && obj.name === 'Promise' && (prop === 'resolve' || prop === 'reject')) {
+      if (ctx._expectedType?.startsWith('Promise_')) return ctx._expectedType;
+      return _promiseCtorInfo(ctx, node).promiseType;
     }
     if (obj.kind === 'Ident' && prop === 'alloc' && ctx.classes.get(obj.name)?._isPool) {
       throw ctx.errorCode('E416', node, { detail: `PoolClass.alloc() is removed; use "new ${obj.name}()" instead` });

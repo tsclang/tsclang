@@ -9,7 +9,7 @@ import { _ensureStaticMapFn } from './embedded-collections.js';
 import { _isArcPtrType } from '../types/helpers.js';
 import { _rejectBorrowedGrowth } from '../misc/array-growth-guard.js';
 import { _enumToStringExpr } from './conversion.js';
-import { _subtreeHasClosure } from '../misc/emit-helpers.js';
+import { _subtreeHasClosure, _promiseCtorInfo } from '../misc/emit-helpers.js';
 
 // #385: the receiver of a move method is an owned value passed by value —
 // mark it moved (E002 on reuse) and zero the C slot so the caller's own
@@ -47,6 +47,29 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
       for (let i = chainLinks.length - 1; i >= 0; i--) {
         const link = chainLinks[i];
         if (link.kind !== 'Call' || link.callee?.kind !== 'Member') continue;
+        // #463: `Promise.resolve(v)` / `Promise.reject<T>(e)` at the head of
+        // a method chain are static ctors, not methods — dispatching the link
+        // through methodCall hit the blind dot fallback (raw
+        // `Promise.resolve(5)` text) and, hasNextMethod being false for
+        // promise results, the link was emitted as a discarded statement
+        // while the outer call dispatched on the ROOT Ident 'Promise'
+        // (`Promise.then(cb)` — invalid C). Evaluate through callToC (the
+        // #398 Ф3 ctor branch returns the struct literal and emits the
+        // typedef) and chain on a typed temp; the target rule mirrors
+        // call-dispatch so the temp's typedef matches the emitted literal.
+        const _linkCallee = link.callee as Member;
+        if (_linkCallee.object?.kind === 'Ident' && (_linkCallee.object as { name?: string }).name === 'Promise'
+            && (_linkCallee.prop === 'resolve' || _linkCallee.prop === 'reject')) {
+          const _ctorInfo = _promiseCtorInfo(ctx, link);
+          const _ctorTarget = ctx._expectedType?.startsWith('Promise_') && ctx._expectedType !== _ctorInfo.promiseType
+            ? ctx._expectedType : _ctorInfo.promiseType;
+          const ctorC = ctx.callToC(link, lines, depth);
+          const ctorTmp = `_chain_${ctx.tempCount++}`;
+          lines.push(`${I}${_ctorTarget} ${ctorTmp} = ${ctorC};`);
+          ctx.define(ctorTmp, { ctype: _ctorTarget, varKind: 'const' });
+          baseObject = { kind: 'Ident', name: ctorTmp };
+          continue;
+        }
         const flatCallee = { ...link.callee, object: baseObject };
         const innerC = ctx.methodCall(flatCallee, link.args, lines, depth);
         const resultType = ctx.inferType(link);
@@ -78,7 +101,12 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           || (resultType.startsWith('Array_') && ['map','filter','slice','join','every','some','find','findIndex','forEach','sort','reduce','reduceRight','findLast','findLastIndex','flatMap','keys','values','entries','flat','concat','includes','indexOf','lastIndexOf','at','with','toReversed','toSorted','toSpliced','clone','pop','shift','unshift','splice','reverse','push','resize','reallocate','fill','set','view','viewMut','length','capacity'].includes(nextProp))
           || (resultType === 'String' && ['slice','indexOf','lastIndexOf','at','includes','startsWith','endsWith','split','trim','toUpperCase','toLowerCase','replace','padStart','padEnd','repeat','charAt','charCodeAt','concat','codePoints','graphemes','replaceAll','substring','trimStart','trimEnd','search','match','matchAll','length','toString'].includes(nextProp))
           || _scalarHasBuiltin
-          || _enumResultHasBuiltin;
+          || _enumResultHasBuiltin
+          // #463: a promise-typed link feeding another combinable chains on
+          // a typed temp — without this a mid-chain .then was dropped as a
+          // discarded statement and the outer .then read the ROOT promise,
+          // silently skipping the link's result.
+          || (resultType.startsWith('Promise_') && ['then','catch','finally'].includes(nextProp));
         if (hasNextMethod) {
           const tmpName = `_chain_${ctx.tempCount++}`;
           lines.push(`${I}${resultType} ${tmpName} = ${innerC};`);

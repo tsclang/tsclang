@@ -1,0 +1,19 @@
+// [R] #463: a method chain on a NON-Ident receiver — every link's result
+// must feed the next call, not the root. `Promise.resolve(v).then(cb1)
+// .then(cb2)` used to drop the ctor link as a raw `Promise.resolve(v);`
+// statement (blind dot fallback: static ctors live in callToC, not
+// methodCall) and dispatch BOTH .then calls on the root Ident 'Promise'
+// (`Promise.then(cb)` — invalid C). The fix chains each link through a
+// typed `_chain_N` temp: the probe asserts the values flow (5+1=6,
+// 6+2=8) and both staged envs release at their statement end (before/
+// after=1 is probe's own env; end=0 asserts whole-program balance).
+function probe(): void {
+    let a: i32 = 1;
+    let b: i32 = 2;
+    native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    const p = Promise.resolve(5 as i32).then((v: i32): i32 => v + a).then((v: i32): i32 => v + b);
+    native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    console.log(p._result);
+}
+probe();
+native "(void)printf(\"end=%u\\n\", (unsigned)tsc_debug_live_heap());";
