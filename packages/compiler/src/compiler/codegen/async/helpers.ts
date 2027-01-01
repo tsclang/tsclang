@@ -299,8 +299,19 @@ export function _awaitInfoOf(ctx: CodeGenContext, awaitNode: Await): AwaitInfo |
       // TscSocket methods: sock.readLine(), sock.write(s)
       if (expr.callee?.kind === 'Member' && expr.callee.object?.kind === 'Ident') {
         const _sockSym = ctx.lookup(expr.callee.object.name);
-        const _sockCtype = _sockSym?.ctype ?? ctx._preScanTypes?.get(expr.callee.object.name);
+        // #338: inside an async fn's poll body params live in the frame, not
+        // in the scope — and _preScanTypes is already null at emit time (see
+        // async-emit.ts). Resolve the receiver ctype through promotedTypes,
+        // same as inferType does for plain Idents.
+        const _sockCtype = _sockSym?.ctype ?? ctx._preScanTypes?.get(expr.callee.object.name)
+          ?? ctx._selfCtx?.promotedTypes?.get(expr.callee.object.name);
         const _sockName = expr.callee.object.name;
+        // #338: srv.accept() on a TscTcpServer (net.listen(port) 1-arg form)
+        if (_sockCtype === 'TscTcpServer' && expr.callee.prop === 'accept') {
+          return { kind: 'net-server-accept', stateType: 'TscServerAcceptAwaitable',
+                   pollFn: 'tsc_server_accept_poll', initFn: 'tsc_server_accept_async',
+                   resultCType: 'TscSocket', rawArgs: [`&self->${_sockName}`], args: [] };
+        }
         if (_sockCtype === 'TscSocket') {
           const _sp = expr.callee.prop;
           if (_sp === 'readLine') {

@@ -80,6 +80,7 @@ export interface SymbolInfo {
   _isVtable?: boolean;
   _isFsNamespace?: boolean;
   _isKeysNamespace?: boolean;
+  _isNetNamespace?: boolean;
 
   // Codegen adds many dynamic properties (throws, channels, async, etc.)
   [key: string]: any;

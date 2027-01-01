@@ -1,0 +1,50 @@
+// #338: non-blocking multiplexing — an echo server handles two clients
+// concurrently. The accept loop spawns one handler per connection; every
+// handler stays alive until its client disconnects (EOF on the trailing
+// readLine). With blocking polls the driver would deadlock: the first
+// handler's trailing readLine blocks the whole driver, the clients never
+// see their echo, nobody disconnects, the program never completes. With
+// the not-ready wait-set contract every state machine progresses.
+// Protocol framing: readLine needs a newline, so the client sends
+// name + "\n" and the server answers "ok\n" — without framing both sides
+// park forever and the program deadlocks.
+// stdout is flake-free by construction: the "-start" lines are printed in
+// spawn-slot order during the very first poll pass; the echo phase prints
+// the same "ok-done" text for both clients, so the pin does not depend on
+// which connection's TCP handshake completes first.
+import { net } from "std/net";
+
+async function handle(sock: TscSocket): Promise<void> {
+    await sock.readLine();
+    await sock.write("ok\n");
+    await sock.readLine();
+}
+
+async function client(name: string): Promise<void> {
+    console.log(name + "-start");
+    const sock = await net.connect("127.0.0.1", 9090);
+    await sock.write(name + "\n");
+    const echoed = await sock.readLine();
+    if (echoed != null) console.log("ok-done");
+    sock.close();
+}
+
+async function server(): Promise<void> {
+    const srv = net.listen(9090);
+    let served: i32 = 0;
+    while (served < 2) {
+        const sock = await srv.accept();
+        // #403 single-slot spawn sites: two parallel handlers need two
+        // syntactic sites — the if arm serves the first connection, the
+        // else arm the second.
+        if (served == 0) { spawn(handle(sock)); } else { spawn(handle(sock)); }
+        served = served + 1;
+    }
+    srv.close();
+}
+
+async function main(): Promise<void> {
+    spawn(server());
+    spawn(client("B"));
+    spawn(client("A"));
+}

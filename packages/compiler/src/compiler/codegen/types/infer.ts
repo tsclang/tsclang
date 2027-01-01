@@ -978,6 +978,11 @@ export function _inferMemberCall(ctx: CodeGenContext, node: Call): string | null
       if (_hc === 'UART' && _hp === 'available') return 'bool';
       if (_hc === 'DMA' && _hp === 'busy') return 'bool';
     }
+    // #338: net.listen(port) 1-arg → TscTcpServer (the accept API); the 2-arg
+    // callback form returns void — the handler runs from tsc_net_wait.
+    if (ctx._stdNetImported && obj.kind === 'Ident' && ctx.lookup(obj.name)?._isNetNamespace) {
+      if (prop === 'listen' && (node.args ?? []).length === 1) return 'TscTcpServer';
+    }
     const objSymBlob = obj.kind === 'Ident' ? ctx.lookup(obj.name) : null;
     if (objSymBlob?._isBlob) {
       if (prop === 'slice') return 'Blob';

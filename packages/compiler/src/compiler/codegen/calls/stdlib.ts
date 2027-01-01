@@ -528,6 +528,10 @@ export function _dispatchStdNet(ctx: CodeGenContext, node: Call, lines: string[]
       const _netProp = callee.prop;
       if (_netProp === 'listen') {
         const portC = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : '0';
+        // #338: 1-arg form → a TscTcpServer value for the accept API
+        // (await srv.accept() / srv.close()); the 2-arg callback form keeps
+        // the tsc_net_listen pump below.
+        if (!args[1]) return `tsc_net_server_open(${portC})`;
         const cbArg = args[1]?.expr;
         const n = ctx._handlerCount ?? 0;
         ctx._handlerCount = n + 1;
@@ -612,6 +616,16 @@ export function _dispatchStdNet(ctx: CodeGenContext, node: Call, lines: string[]
           const sockC = ctx.exprToC(callee.object, lines, depth);
           const sockRef = _serverSym.ctype.endsWith('*') ? sockC : `&${sockC}`;
           return `tsc_socket_close(${sockRef})`;
+        }
+      }
+      // #338: TscTcpServer methods: srv.close() (net.listen 1-arg form).
+      // accept() is await-only — it resolves through _awaitInfoOf instead.
+      // exprToC renders the promoted receiver as self->srv (the raw-name
+      // form would emit an undeclared local inside a poll body).
+      if (_serverSym?.ctype === 'TscTcpServer') {
+        if (callee.prop === 'close') {
+          const srvC = ctx.exprToC(callee.object, lines, depth);
+          return `tsc_server_close(&${srvC})`;
         }
       }
     }

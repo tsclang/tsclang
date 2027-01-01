@@ -385,7 +385,14 @@ export const STDLIB_HANDLERS: Record<string, (ctx: CodeGenContext, node: Import)
     ctx._capturedSignalMap = new Map();
   },
 
-  _handleStdNet(ctx, _node) {
+  _handleStdNet(ctx, node) {
+    // #338: `net` is a first-class namespace symbol (fs pattern) so that
+    // inferType can resolve net.listen(port) → TscTcpServer instead of the
+    // int32_t fallback. Dispatch in _dispatchStdNet stays name-based.
+    for (const n of (node.names ?? [])) {
+      const nm = typeof n === 'object' ? n.name : n;
+      if (nm === 'net') ctx.define('net', { ctype: '__net_namespace__', _isNetNamespace: true, varKind: 'const' });
+    }
     ctx.classes.set('TscResponse', {
       isStruct: true,
       fields: [{ name: 'ok', ctype: 'bool' }, { name: 'status', ctype: 'int32_t' }],

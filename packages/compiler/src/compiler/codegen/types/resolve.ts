@@ -120,6 +120,10 @@ export function resolveType(ctx: CodeGenContext, typeNode: TypeAnn | string | nu
       if (name === 'AbortController') return 'TscAbortController';
       if (name === 'AbortSignal')     return 'TscAbortSignal *';
       if (name === 'AsyncMutex')      return 'TscAsyncMutex';
+      // #338: net runtime structs are first-class annotatable types
+      // (spawn per-connection handlers need `sock: TscSocket` params).
+      if (name === 'TscSocket')       return 'TscSocket';
+      if (name === 'TscTcpServer')    return 'TscTcpServer';
       if (name === 'Generator')  return `${typeArgs[0] ? ctx.cTypeToIdent(ctx.resolveType(typeArgs[0])) : 'void'}_state`;
       if (name === 'Readonly' && typeArgs?.[0]) return ctx.resolveType(typeArgs[0]);
       if (name === 'Atomic')     return ensureAtomicCType(ctx, typeArgs[0] ? ctx.resolveType(typeArgs[0]) : 'int32_t');

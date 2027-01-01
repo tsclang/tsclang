@@ -4111,3 +4111,67 @@ avr — ISR→Channel паттерн; err-dma-desktop [E] E300). Спека:
 14-stdlib-hal.md (таблица функций +3, DMA-блок, AVR-mapping namespace,
 тесты +3), 10-async.md Паттерн 3 переписан на реальный API (снято «не
 реализовано»), INDEX 2754→2783 (14-stdlib 393→422 с догоном +26).
+
+## §123 — #338: неблокирующее мультиплексирование std/net (select wait-set, accept-форма, драйверный хук)
+
+**Контракт эмиссии await (эмпирически, grep сгенерированного C + git show):**
+кодоген эмиссирует `initFn(rawArgs..., args...)`, но poll ВСЕГДА
+**1-аргументный** `pollFn(&await)` — awaitable обязан быть самодостаточным
+(сокет/данные/буфер/listening fd в структуре). Старые poll'ы делали
+блокирующую работу в init и только ставили `_done=true` в poll.
+
+**net.h (полностью переписан, ~600 строк):** сокеты создаются
+неблокирующими (POSIX `fcntl(O_NONBLOCK)`, Win32 `FIONBIO`; `WSAStartup`
+лениво при первом net-вызове; `_tsc_sock_in_progress` = WSAEWOULDBLOCK /
+EINPROGRESS). Poll честно пробует продвинуть операцию; EWOULDBLOCK →
+fd в **wait-set** (`_tsc_net_wait_add(fd, want_write)`, max 64) + `_done=false`.
+Между проходами драйвер зовёт `tsc_net_wait()`: `select` по wait-set ∪
+cb-серверам, **таймаут 10 мс** (не бесконечный — таймеры/SM не голодают);
+cb-форма `net.listen(port, h)` — accept-pump прямо в select-цикле (accept →
+nonblock → `handler(&sock)` синхронно, реестр max 4). Завершение poll'а →
+`_tsc_net_wait_remove(fd)`. **Degraded-контракт:** жёсткий провал connect →
+done сразу с `_fd=-1`; операции на fd<0 → немедленный done (EOF/failed);
+bind-провал → `srv._fd=-1`. readLine — тот же контракт io.h (EOF до байта →
+null, `opt_String` гвард `TSC_OPT_STRING_DEFINED` в обоих заголовках).
+
+**Драйверный хук (codegen.ts assemble):** хелпер `netWaitPolls(ind)`
+возвращает `if (tsc_net_wait_pending()) tsc_net_wait();` ТОЛЬКО при
+`this._stdNetImported` → не-net программы байтово идентичны (пины 10-async
+не перевернулись, 267✓). Вставлен во все формы: static single/multi,
+libuv+bg (idle-cb в lateLines), cooperative+bg, no-bg plain while.
+**Готчи:** (а) `TSC_RUN_ASYNC` — файловый макрос runtime.h, трогать нельзя
+(сломал бы не-net компиляцию) → для net+libuv+no-bg условие idle-cb
+обобщено `(this._bgTasks?.length || this._stdNetImported)` с
+`const bgT = this._bgTasks ?? []` (undefined .map — краш-риск); (б)
+новая accept-форма `net.listen(port)` → `tsc_net_server_open(port)` →
+`TscTcpServer`, `srv.accept()` / `srv.close()` — promoted-члены через
+`ctx.exprToC` (`&self->srv`), не голой строкой.
+
+**Кейс echo-server [R] — готчи дизайна:** (1) фрейминг — readLine ждёт '\n',
+клиент шлёт `name + "\n"`, сервер `"ok\n"`, иначе взаимный дедлок навсегда;
+эскейпы сквозные (lexer `decodeEscape` JS-семантика → `escapeCString`
+обратно в C-`\n`); (2) детерминизм пина — «-start»-маркеры печатаются в
+порядке spawn-слотов в первом проходе драйвера (B-start до A-start
+зафиксирован), эхо-фаза печатает одинаковый «ok-done»×2 → пин не зависит
+от interleaving TCP-хендшейков; (3) детект мультиплексирования = завершение
+программы (trailing readLine первого хендлера блокирует весь драйвер на
+старых poll'ах — дедлок); (4) два spawn-сайта для двух хендлеров
+(односайтовый spawn #403), await внутри if — E415 (slicing не реализован),
+все await в кейсе вне веток.
+
+**Инфраструктура:** Win32-линковка [R] уже готова — runner сам вешает
+`WIN32_LINK_FLAGS = ['-lws2_32']` (shared/toolchain.ts); MSYS2-gcc:
+`/c/msys64/usr/bin/bash.exe --login -c 'export PATH="/mingw64/bin:$PATH"
+&& cd /c/dev/fwmakc/tsclang/.tsclang-tmp && …'` (login-shell стартует в
+msys-home, cd относительным путём падает — нужен msys-путь, как у раннера
+toMsysPath).
+
+**Прогон:** 14-stdlib 422 passed + 3 skipped (ndk-clang env + 2 скелета
+string/{fromCharCode,search} без expected — НЕ регресс, те же до #338);
+10-async 267 passed — драйверные формы не сломаны. Спека 14-stdlib-net.md
+переписана честно (BSD sockets + select, НЕ libuv; контракт #338; degraded;
+ограничения: sync DNS, IPv4, блокирующие readAll/udp-receive,
+fetch/HttpServer/WS стабы, FD_SETSIZE=64 Win32), 14-stdlib-io.md —
+ограничение мультиплексирования снято для net, INDEX — дельта-заметка
+(счётчики не двигались: строки = passed-факт; арифметика #340 была на 1
+выше факта, +1 echo-server закрыл разницу).

@@ -47,6 +47,9 @@ const BUILTIN_TYPE_NAMES = new Set([
   'MethodDesc', 'FunctionDesc', 'PropertyDescriptor',
   // Concurrency: AtomicArray type + memory-ordering enums.
   'AtomicArray',
+  // #338: net runtime structs are annotatable (per-connection handler
+  // params `sock: TscSocket`); resolve.ts maps them 1:1 to the C names.
+  'TscSocket', 'TscTcpServer',
 ]);
 
 const INT_TYPES = new Set(['i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64', 'usize', 'isize']);

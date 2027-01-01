@@ -2505,16 +2505,25 @@ class Context {
     // async main machine and every task slot, stopping when all are done.
     // Lives in lateLines (before main) because _main_sm must be a static
     // global for the callback to see it.
-    if (this._bgTasks?.length && this._asyncMainPollFn && this._asyncName === 'libuv') {
-      const allDone = this._bgTasks.map((t: BgTaskInfo) => `(!${t.slot}_started || ${t.slot}._done)`).join(' && ');
+    // #338: the same callback form drives a std/net-importing libuv program
+    // without background tasks too — it needs the net wait hook between
+    // polls, which the shared TSC_RUN_ASYNC macro cannot carry (its symbols
+    // only exist when std/net.h is included).
+    if ((this._bgTasks?.length || this._stdNetImported) && this._asyncMainPollFn && this._asyncName === 'libuv') {
+      const bgT = this._bgTasks ?? [];
+      const allDone = bgT.map((t: BgTaskInfo) => `(!${t.slot}_started || ${t.slot}._done)`).join(' && ');
       this._output.lateLines.push('');
       this._output.lateLines.push(`/* #403: cooperative background tasks (libuv driver) */`);
       this._output.lateLines.push(`static ${this._asyncMainStateType} _main_sm;`);
       this._output.lateLines.push(`static void _tsc_bg_uv_idle_cb(uv_idle_t *h) {`);
       this._output.lateLines.push(`    (void)h;`);
       this._output.lateLines.push(`    if (!_main_sm._done) ${this._asyncMainPollFn}(&_main_sm);`);
-      for (const t of this._bgTasks) {
+      for (const t of bgT) {
         this._output.lateLines.push(`    if (${t.slot}_started && !${t.slot}._done) ${t.pollFn}(&${t.slot});`);
+      }
+      // #338: park until a watched socket fd is ready (select, 10 ms cap).
+      if (this._stdNetImported) {
+        this._output.lateLines.push(`    if (tsc_net_wait_pending()) tsc_net_wait();`);
       }
       this._output.lateLines.push(`    if (_main_sm._done${allDone ? ` && ${allDone}` : ''}) { uv_idle_stop(h); uv_stop(h->loop); }`);
       this._output.lateLines.push(`}`);
@@ -2539,6 +2548,11 @@ class Context {
       const bgAlive = bg.map((t: BgTaskInfo) => `(${t.slot}_started && !${t.slot}._done)`).join(' || ');
       const bgPolls = (ind: string): string[] =>
         bg.map((t: BgTaskInfo) => `${ind}if (${t.slot}_started && !${t.slot}._done) ${t.pollFn}(&${t.slot});`);
+      // #338: net driver hook — park in select() while any socket fd sits in
+      // the wait-set. Emitted only when std/net is imported: non-net programs
+      // keep byte-identical output (the symbols live in std/net.h).
+      const netWaitPolls = (ind: string): string[] =>
+        this._stdNetImported ? [`${ind}if (tsc_net_wait_pending()) tsc_net_wait();`] : [];
       // Cooperative scheduler loop for @static tasks
       if (this._staticTasks?.length) {
         const I = this.ind();
@@ -2547,6 +2561,7 @@ class Context {
           parts.push(`${I}while (!_${t.name}_instance._done${bg.length ? ` || ${bgAlive}` : ''}) {`);
           parts.push(`${I}    ${t.pollFn}(&_${t.name}_instance);`);
           for (const l of bgPolls(`${I}    `)) parts.push(l);
+          for (const l of netWaitPolls(`${I}    `)) parts.push(l);
           parts.push(`${I}}`);
         } else {
           const cond = this._staticTasks.map((t: StaticTask) => `!_${t.name}_instance._done`).join(' || ');
@@ -2555,16 +2570,19 @@ class Context {
             parts.push(`${I}    if (!_${t.name}_instance._done) ${t.pollFn}(&_${t.name}_instance);`);
           }
           for (const l of bgPolls(`${I}    `)) parts.push(l);
+          for (const l of netWaitPolls(`${I}    `)) parts.push(l);
           parts.push(`${I}}`);
         }
       }
       // Async main bootstrap
       if (this._asyncMainPollFn) {
         const I = this.ind();
-        if (this._asyncName === 'libuv' && bg.length) {
+        if (this._asyncName === 'libuv' && (bg.length || this._stdNetImported)) {
           // #403 libuv driver: the callback (in lateLines above) polls the
           // main machine and every task slot; _main_sm is a static global
-          // so the callback can see it.
+          // so the callback can see it. #338: also used for std/net programs
+          // without background tasks — TSC_RUN_ASYNC cannot carry the net
+          // wait hook (see the lateLines comment above).
           parts.push(`${I}uv_loop_t *_loop = uv_default_loop();`);
           parts.push(`${I}uv_idle_t _idle_h;`);
           parts.push(`${I}uv_idle_init(_loop, &_idle_h);`);
@@ -2576,6 +2594,7 @@ class Context {
           parts.push(`${I}while (!_main_sm._done || ${bgAlive}) {`);
           parts.push(`${I}    if (!_main_sm._done) ${this._asyncMainPollFn}(&_main_sm);`);
           for (const l of bgPolls(`${I}    `)) parts.push(l);
+          for (const l of netWaitPolls(`${I}    `)) parts.push(l);
           parts.push(`${I}}`);
         } else {
           parts.push(`${I}${this._asyncMainStateType} _main_sm = {0};`);
@@ -2584,6 +2603,7 @@ class Context {
           } else {
             parts.push(`${I}while (!_main_sm._done) {`);
             parts.push(`${I}    ${this._asyncMainPollFn}(&_main_sm);`);
+            for (const l of netWaitPolls(`${I}    `)) parts.push(l);
             parts.push(`${I}}`);
           }
         }
