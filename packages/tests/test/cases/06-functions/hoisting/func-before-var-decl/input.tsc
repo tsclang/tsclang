@@ -1,0 +1,3 @@
+function probe(): number { return x + 1; }
+var x = 41;
+function main(): void { console.log(`${probe()}`); }

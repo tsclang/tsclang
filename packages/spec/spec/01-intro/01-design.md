@@ -46,7 +46,7 @@
 |---------|---------|---------|
 | `any` | Ограничен (strict rule `no-any`) | Нарушает типизацию |
 | `undefined` | Синоним `null` | Упрощение модели |
-| `var` | Синоним `let` | Нет hoisting/TDZ |
+| `var` | Синоним `let`, включая TDZ: прямое раннее чтение — `error[E122]` (#333); исключение — top-level `var`-циклы: единый биндинг, как в TS | Кодоген эмитит в порядке исходника — hoisting объявлений не доставляется ([06-closures.md](../06-functions/06-closures.md)) |
 | `typeof` | Только compile-time | Нет runtime reflection |
 | `delete` | Нет оператора | Ownership не позволяет |
 | Runtime union `A \| B` (разные носители) | Только discriminanted union, literal union, `T \| null` | Нет boxed-динамики: у значения один C-тип |

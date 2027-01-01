@@ -10,10 +10,12 @@
 // Model: two namespaces.
 //   Type space (a file-level Set of names) is position-insensitive — types are
 //   hoisted, forward and mutual references are legal (cf. recursive type
-//   aliases). Value space is a scope chain with positions: let/const obey the
-//   temporal dead zone within one execution context, while uses inside a
-//   nested function body are deferred and never position-checked (TS
-//   semantics — the function may run after the declaration).
+//   aliases). Value space is a scope chain with positions: let/const/var obey
+//   the temporal dead zone within one execution context (#333 — var follows
+//   let; codegen emits in source order and cannot deliver TS var-hoisting),
+//   while uses inside a nested function body are deferred and never
+//   position-checked (TS semantics — the function may run after the
+//   declaration).
 //
 // The pass is deliberately conservative: constructs it cannot model precisely
 // (Match patterns, `declare module` bodies, raw C) are skipped rather than
@@ -26,6 +28,8 @@ import { TscError } from './error.js';
 import { DIAGNOSTICS, substituteParams } from './diagnostics.js';
 import { isPrimitive } from './types.js';
 import { LANGUAGE_BUILTINS } from './stdlib-registry.js';
+import { lex as _lexSnippet } from './lexer.js';
+import { parse as _parseSnippet } from './parser.js';
 
 const MAX_ERRORS = 10;
 
@@ -86,7 +90,7 @@ interface DeclEntry {
   kind: string;       // VarDecl varKind | 'FuncDecl' | 'FuncOverload' | 'ClassDecl' | …
   line: number;
   col: number;
-  hoisted: boolean;   // functions, `var`, imports — usable before their position
+  hoisted: boolean;   // functions, imports — usable before their position
   pre?: boolean;      // pre-scan entry: silently re-declared when the walk reaches the statement
 }
 
@@ -291,8 +295,12 @@ class SemanticChecker {
    * Hoisting pre-scan (#295 v2a): declare direct-child bindings of a statement
    * list before the walk enters it, mirroring TS hoisting —
    * - functions/classes/enums/imports: hoisted (usable before their position)
-   * - let/const: NOT hoisted (TDZ still applies via the position check in
-   *   resolveIdent), but visible to nested function bodies (deferred execution)
+   * - let/const/var: NOT hoisted (TDZ still applies via the position check in
+   *   resolveIdent), but visible to nested function bodies (deferred execution).
+   *   `var` still pre-binds to the nearest function/module scope (hoistFnScope)
+   *   so nested blocks redeclare cleanly, but codegen emits in source order and
+   *   cannot honor TS var-hoisting — a direct early read would produce invalid
+   *   C, so it is rejected as E122 up front (#333).
    * Straight-line code keeps declare-before-use; only forward references from
    * deferred contexts (function bodies) and hoisted kinds become legal.
    */
@@ -322,12 +330,16 @@ class SemanticChecker {
           for (const n of s.names ?? []) this.declare(importLocalName(n), 'import', s, true, false, true);
           continue;
         case 'VarDecl':
-          this.declare(s.name, s.varKind, s, s.varKind === 'var', s.varKind === 'var', true);
+          // #333: `var` pre-binds to the function/module scope (hoistFnScope),
+          // but visibility follows `let` (TDZ) — codegen emits in source order
+          // and cannot deliver TS var-hoisting; early reads must fail as E122,
+          // not leak invalid C to gcc.
+          this.declare(s.name, s.varKind, s, false, s.varKind === 'var', true);
           continue;
         case 'VarDecls':
           for (const d of s.decls ?? []) {
             if (d.kind !== 'VarDecl') continue;
-            this.declare(d.name, d.varKind, d, d.varKind === 'var', d.varKind === 'var', true);
+            this.declare(d.name, d.varKind, d, false, d.varKind === 'var', true);
           }
           continue;
         default:
@@ -781,16 +793,57 @@ class SemanticChecker {
     }
   }
 
+  /**
+   * #470: re-parse a template interpolation's raw source and walk it as a
+   * value expression. The snippet lexes with positions relative to itself
+   * (starting at 1:1); rebase every node onto the part's absolute start so
+   * resolveIdent's TDZ ordering and error carets point into the real file.
+   * Malformed snippets are skipped — codegen re-parses the same src and
+   * reports there, exactly as before.
+   */
+  private walkTemplateExpr(src: string, baseLine: number, baseCol: number): void {
+    let expr: Expression | null = null;
+    try {
+      const toks = _lexSnippet(src, this.filename);
+      const { ast, errors } = _parseSnippet(toks);
+      if (errors.length > 0) return;
+      expr = (((ast.body[0] as unknown as { expr?: Expression })?.expr)
+        ?? (ast.body[0] as unknown as Expression)) ?? null;
+    } catch { return; }
+    if (!expr || typeof expr !== 'object') return;
+    const rebase = (n: unknown): void => {
+      if (!n || typeof n !== 'object') return;
+      const node = n as { kind?: unknown; line?: number; col?: number };
+      if (typeof node.kind === 'string') {
+        if (typeof node.line === 'number' && node.line > 1) {
+          node.line = baseLine + node.line - 1;
+        } else {
+          node.line = baseLine;
+          node.col = baseCol + ((typeof node.col === 'number' ? node.col : 1) - 1);
+        }
+      }
+      for (const v of Object.values(n as Record<string, unknown>)) {
+        if (Array.isArray(v)) { for (const it of v) rebase(it); }
+        else if (v && typeof v === 'object') rebase(v);
+      }
+    };
+    rebase(expr);
+    this.expr(expr);
+  }
+
   private expr(e: Expression | null | undefined): void {
     if (!e || typeof e !== 'object') return;
     switch (e.kind) {
       case 'Literal':
         return;
       case 'TemplateLit':
-        // Parts are strings and expressions; unknown shapes are ignored.
+        // #470: interpolation parts arrive as raw source ({kind:'expr', src});
+        // re-parse and walk them so identifiers inside ${…} get the same
+        // E122/TDZ treatment as outside a template. String parts are inert.
         for (const p of e.parts ?? []) {
-          if (p && typeof p === 'object' && typeof (p as { kind?: string }).kind === 'string') {
-            this.expr(p as unknown as Expression);
+          const part = p as { kind?: string; src?: string; line?: number; col?: number };
+          if (part && part.kind === 'expr' && part.src) {
+            this.walkTemplateExpr(part.src, part.line ?? e.line ?? 1, part.col ?? e.col ?? 1);
           }
         }
         return;

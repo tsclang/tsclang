@@ -4175,3 +4175,52 @@ fetch/HttpServer/WS стабы, FD_SETSIZE=64 Win32), 14-stdlib-io.md —
 ограничение мультиплексирования снято для net, INDEX — дельта-заметка
 (счётчики не двигались: строки = passed-факт; арифметика #340 была на 1
 выше факта, +1 echo-server закрыл разницу).
+
+## §124 — #333: канон var≡let (TDZ, E122 вместо BAD-C) + #470: TDZ в template-интерполяциях
+
+**Канон var (выбор C, три части, эмпирически):** (1) объявления var ≡ let,
+включая TDZ — прямое раннее чтение до строки объявления в том же контексте
+→ `error[E122]`; имя при этом привязывается к ближайшему function/module
+скоупу (hoistFnScope — переобъявления во вложенных блоках легальны);
+отложенные чтения из вложенных функций легальны (crossedFn → ok, доставка
+продвижением в static global; вызов до строки объявления видит zero-value).
+(2) var-циклы внутри функций ≡ let (per-iteration cells, замыкания видят
+`0 1 2`). (3) top-level var-циклы — единый биндинг (#298 s3, static global).
+Полный TS var-hoisting объявлений — future work (#471).
+
+**Корень раны зоны 3:** `preDeclareStmts` (semantics.ts) передавал
+`hoisted=(varKind==='var')` → `resolveIdent` отдавал 'ok' на раннее чтение,
+а кодоген эмитит в порядке исходника → тихий BAD-C у gcc. Обычный walk уже
+передавал hoisted=false — внутренняя несогласованность. Фикс = 2 строки:
+`declare(name, kind, node, /*hoisted*/ false, /*hoistFnScope*/ varKind==='var', true)`
+в обоих кейсах (VarDecl/VarDecls) — флаг hoisted читается только в
+resolveIdent, кодоген его не видит.
+
+**#470 (bug, вскрыт при пробах #333):** template-интерполяции приходят в
+AST как сырой исходник (`{kind:'expr', src}` — lexer строит части, парсер
+вложения не парсит); старый `case 'TemplateLit'` обходил parts через
+`this.expr(p)`, но у expr() нет кейсов 'str'/'expr' → идентификаторы `${…}`
+НЕ резолвились вообще → E122/TDZ bypass → тихий BAD-C (кодоген ре-парсит
+src сам: codegen/misc/closures.ts `_lex/_parse` — не тронут). Фикс: lexer
+захватывает абсолютные line/col части (позиция после `${`, advance() уже
+трекает); ast NativeTemplatePart + line/col; semantics `walkTemplateExpr`
+— ре-парс сниппета, ребейз позиций (line 1 → baseLine, col = baseCol +
+col − 1; line>1 → baseLine+line−1), обход `this.expr()`. Ошибки парсинга
+сниппета → молча skip (кодоген репортит тем же ре-парсом, как раньше).
+Native-блоки изолированы (kind:'Native', templateParts — semantics opaque,
+не тронуты).
+
+**Тесты (+7, 06:147→154):** hoisting/{var-tdz-error, var-tdz-fn-error} [E]
+E122; hoisting/func-before-var-decl [R] отложенное чтение `42`;
+closures/closure-body-var-loop [R] per-iteration `0 1 2`;
+hoisting/template-{tdz,var-tdz,undeclared}-error [E] — интерполяции
+резолвятся (let-TDZ / var-TDZ / undeclared через `${…}`). INDEX
+синхронизирован с фактом раннера целиком (строки 04/07/08/09/12/13/16
+отстали после волн #461–#336 — догон в дельта-заметке). Спеки: 01-design
+(строка таблицы var), 02-variables (список :7 + TDZ-абзац), 06-functions
+(var убран из хойст-списка; «не хойстятся» = let/const/var), 06-closures
+(zero-init — только отложенное чтение; прямое раннее — E122), 16-compiler
+(E122-абзац: let/const/var + интерполяции).
+
+**Готча:** после правки packages/ast рекурсивный typecheck падает против
+stale dist-деклараций — сначала `pnpm build`, потом `pnpm typecheck`.

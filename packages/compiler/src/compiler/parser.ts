@@ -1833,7 +1833,7 @@ export function parse(tokens: Token[], filename: string = '<input>', src: string
     if (t.type === TK.IDENT && t.value === 'Infinity') { pos++; return { kind: 'Literal', litType: 'number', value: 'Infinity', line: t.line, col: t.col, endCol: t.endCol }; }
     if (t.type === TK.TEMPLATE) {
       pos++;
-      return { kind: 'TemplateLit', parts: t.parts ?? [] };
+      return { kind: 'TemplateLit', parts: t.parts ?? [], line: t.line, col: t.col };
     }
 
     // Grouped / arrow function

@@ -239,6 +239,9 @@ export function lex(src: string, filename: string = '<input>'): Token[] {
         else if (cur() === '$' && peek() === '{') {
           parts.push({ kind: 'str', value: str, raw }); str = ''; raw = '';
           advance(); advance(); // skip ${
+          // #470: absolute start of the interpolation expression — semantics
+          // re-parses the raw src and rebases node positions onto it
+          const exprLine = line, exprCol = col;
           let depth = 1, exprSrc = '';
           while (i < src.length && depth > 0) {
             if (cur() === '{') depth++;
@@ -247,7 +250,7 @@ export function lex(src: string, filename: string = '<input>'): Token[] {
           }
           if (i >= src.length) err('Unterminated template expression');
           advance(); // consume }
-          parts.push({ kind: 'expr', src: exprSrc });
+          parts.push({ kind: 'expr', src: exprSrc, line: exprLine, col: exprCol });
         } else { const c = advance(); str += c; raw += c; }
       }
       if (i >= src.length) err('Unterminated template literal');

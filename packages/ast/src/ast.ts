@@ -439,6 +439,11 @@ export interface NativeTemplatePart {
   // Verbatim source text of a str part. `value` is the JS-decoded form;
   // native blocks emit `raw` because their escape sequences are C's.
   raw?: string;
+  // Absolute start position of an 'expr' part (#470): semantics re-parses
+  // the raw src and rebases snippet-relative node positions onto it, so
+  // TDZ ordering and error carets point into the real file.
+  line?: number;
+  col?: number;
 }
 
 export interface Native extends BaseNode {
