@@ -176,7 +176,7 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
     // ctype to `Array_tsc_closure` but may leave elemType unset (the generic
     // TypeRef path defines the symbol without it) — derive the element ident
     // from the array ctype so element-typed macros match the real type.
-    if (!sym?.elemType && sym?.ctype?.startsWith('Array_')) {
+    if (!sym?.elemType && sym?.ctype?.startsWith('Array_') && !sym.ctype.endsWith(' *')) {
       et = sym.ctype.slice(6);
       etC = ctx._arrIdentToCType(et);
     }
@@ -199,6 +199,25 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
       etC = ctx._arrIdentToCType(et);
       arrObjC = `(*${objC})`;
     }
+
+    // #465: a pointer-captured array — the closure env field holds
+    // `Array_X *` (complex non-cellable types capture by pointer; the
+    // closure-body ident is defined with ctype `Array_X *`, derefType
+    // `Array_X`) and the ident reads as the raw pointer `env->arr`. Slice
+    // the element ident off the POINTEE — the ` *` suffix used to leak
+    // into `et` and glue the macro name (`tsc_array_push_tsc_closure *`,
+    // invalid C). Value sites (`.length`, header-copy callback macros)
+    // deref; address-taking macros (push/pop/free: `Array_X *_a_ = (arr)`)
+    // take the raw pointer — it already is the address, `&` produced
+    // `Array_X **`.
+    const _ptrCapArr = !!sym?.ctype?.startsWith('Array_') && sym.ctype.endsWith(' *') && !sym.isRefParam;
+    if (_ptrCapArr) {
+      const _baseArr = sym!.derefType?.startsWith('Array_') ? sym!.derefType! : String(sym!.ctype).slice(0, -2);
+      et = _baseArr.slice(6);
+      etC = ctx._arrIdentToCType(et);
+      arrObjC = `(*${objC})`;
+    }
+    const arrAddrC = _ptrCapArr ? objC : `&${objC}`;
 
     const lambdaOutET = (argsC: string): string => {
       const m = argsC.match(/_lambda_\d+_(\w+)/);
@@ -392,8 +411,8 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
             // owns the release (a push on a param has no declaration frame to
             // anchor to, so the fallback would land in the innermost block).
             const _pushSym = sym;
-            if (!_pushSym?._promotedGlobal && !_pushSym?._isStaticArray && !_pushSym?._isFnParam) {
-              ctx._registerSymCleanup(baseObject.name, `tsc_array_free_${et}(&${objC})`);
+            if (!_pushSym?._promotedGlobal && !_pushSym?._isStaticArray && !_pushSym?._isFnParam && !_pushSym?._closureEnvVar) {
+              ctx._registerSymCleanup(baseObject.name, `tsc_array_free_${et}(${arrAddrC})`);
             }
             if (sym) sym.arraySize = undefined;
           }
@@ -494,7 +513,7 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           // #412: zero-argument push() stores nothing (JS returns the
           // length; the macro has no value, so emit the length expression).
           if (argsForC.length === 0) {
-            return `(${objC}).length`;
+            return `(${arrObjC}).length`;
           }
           const _pushI = ' '.repeat(ctx.indent * depth);
           // #415: emit positional pushes and spread loops in argument order.
@@ -531,17 +550,17 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
             // string → clone (value-retain, rodata-safe), value class →
             // per-field retains, Arc handle / closure env → retain.
             if (etC === 'String' || et === 'string') {
-              lines.push(`${_pushI}    tsc_array_push_${et}(&${objC}, tsc_string_clone(${_elem}));`);
+              lines.push(`${_pushI}    tsc_array_push_${et}(${arrAddrC}, tsc_string_clone(${_elem}));`);
             } else if (ctx.classes.has(et)) {
               // _classRetainCalls entries carry their own trailing ';'.
               for (const r of ctx._classRetainCalls(et, _elem)) lines.push(`${_pushI}    ${r}`);
-              lines.push(`${_pushI}    tsc_array_push_${et}(&${objC}, ${_elem});`);
+              lines.push(`${_pushI}    tsc_array_push_${et}(${arrAddrC}, ${_elem});`);
             } else if (_isArcPtrType(ctx, etC)) {
-              lines.push(`${_pushI}    tsc_array_push_${et}(&${objC}, (${_elem} && tsc_arc_retain(${_elem}), ${_elem}));`);
+              lines.push(`${_pushI}    tsc_array_push_${et}(${arrAddrC}, (${_elem} && tsc_arc_retain(${_elem}), ${_elem}));`);
             } else if (et === 'tsc_closure') {
-              lines.push(`${_pushI}    tsc_array_push_${et}(&${objC}, (tsc_env_retain(${_elem}.env), ${_elem}));`);
+              lines.push(`${_pushI}    tsc_array_push_${et}(${arrAddrC}, (tsc_env_retain(${_elem}.env), ${_elem}));`);
             } else {
-              lines.push(`${_pushI}    tsc_array_push_${et}(&${objC}, ${_elem});`);
+              lines.push(`${_pushI}    tsc_array_push_${et}(${arrAddrC}, ${_elem});`);
             }
             lines.push(`${_pushI}}`);
           };
@@ -552,13 +571,13 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
             if (argsForC[_ai].spread) {
               _emitSpreadPush(_ai);
             } else if (_ai === _pushLast) {
-              _ret = `tsc_array_push_${et}(&${objC}, ${_pushElems[_ei]})`;
+              _ret = `tsc_array_push_${et}(${arrAddrC}, ${_pushElems[_ei]})`;
             } else {
-              lines.push(`${_pushI}tsc_array_push_${et}(&${objC}, ${_pushElems[_ei]});`);
+              lines.push(`${_pushI}tsc_array_push_${et}(${arrAddrC}, ${_pushElems[_ei]});`);
               _ei++;
             }
           }
-          return _ret ?? `(${objC}).length`;
+          return _ret ?? `(${arrObjC}).length`;
         }
         case 'pop': {
           if ((sym?._refBorrowCount || 0) > 0)
@@ -567,7 +586,7 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
             ctx._ensureOptStruct(`opt_${et}`, etC);
           }
           if (sym?.arraySize === 0) ctx._lastPopEmpty = true;
-          return `tsc_array_pop_${et}(&${objC})`;
+          return `tsc_array_pop_${et}(${arrAddrC})`;
         }
         case 'remove': {
           if ((sym?._refBorrowCount || 0) > 0)
@@ -575,53 +594,53 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           const idxC = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : '0';
           ctx._lastArrayElemReturn = true;
           ctx._ensureArrayRemoveMacro(et, etC);
-          return `tsc_array_remove_${et}(&${objC}, ${idxC})`;
+          return `tsc_array_remove_${et}(${arrAddrC}, ${idxC})`;
         }
         case 'view': {
           const slName = `Slice_${et}`;
           ctx._ensureSliceStruct(slName, etC, false);
           if (baseObject.kind === 'Ident' && sym) ctx._trackRefBorrow(sym);
           let _vs = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : '0';
-          const _ve = args[1] ? ctx.exprToC(args[1].expr, lines, depth) : `(size_t)${objC}.length`;
+          const _ve = args[1] ? ctx.exprToC(args[1].expr, lines, depth) : `(size_t)${arrObjC}.length`;
           if (args[0] && !['Ident','Literal'].includes(args[0].expr.kind)) {
             const vsTmp = `_tsc_vs_${ctx.tempCount++}`;
             lines.push(`${' '.repeat(ctx.indent * depth)}int32_t ${vsTmp} = ${_vs};`);
             _vs = vsTmp;
           }
-          return `(${slName}){ .ptr = ${objC}.data + (${_vs}), .length = (size_t)(${_ve}) - (${_vs}) }`;
+          return `(${slName}){ .ptr = ${arrObjC}.data + (${_vs}), .length = (size_t)(${_ve}) - (${_vs}) }`;
         }
         case 'viewMut': {
           const msName = `MutSlice_${et}`;
           ctx._ensureSliceStruct(msName, etC, true);
           if (baseObject.kind === 'Ident' && sym) ctx._trackRefBorrow(sym);
           let _ms = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : '0';
-          const _me = args[1] ? ctx.exprToC(args[1].expr, lines, depth) : `(size_t)${objC}.length`;
+          const _me = args[1] ? ctx.exprToC(args[1].expr, lines, depth) : `(size_t)${arrObjC}.length`;
           if (args[0] && !['Ident','Literal'].includes(args[0].expr.kind)) {
             const msTmp = `_tsc_vs_${ctx.tempCount++}`;
             lines.push(`${' '.repeat(ctx.indent * depth)}int32_t ${msTmp} = ${_ms};`);
             _ms = msTmp;
           }
-          return `(${msName}){ .ptr = ${objC}.data + (${_ms}), .length = (size_t)(${_me}) - (${_ms}) }`;
+          return `(${msName}){ .ptr = ${arrObjC}.data + (${_ms}), .length = (size_t)(${_me}) - (${_ms}) }`;
         }
-        case 'length':   return `${objC}.length`;
-        case 'capacity': return `${objC}.capacity`;
+        case 'length':   return `${arrObjC}.length`;
+        case 'capacity': return `${arrObjC}.capacity`;
         case 'sort': {
           if (args.length && ctx._strictRules?.has('no-sort')) {
             throw ctx.errorCode('E202', baseObject);
           }
           const fnC = args.length ? (cbFnName ?? argsC) : 'NULL';
-          return `tsc_array_sort_${et}(&${objC}, ${fnC})`;
+          return `tsc_array_sort_${et}(${arrAddrC}, ${fnC})`;
         }
         case 'reverse': {
           ctx._ensureArrayReverseMacro(et, etC);
-          return `tsc_array_reverse_${et}(&${objC})`;
+          return `tsc_array_reverse_${et}(${arrAddrC})`;
         }
         case 'fill': {
           ctx._ensureArrayFillMacro(et, etC);
           const v     = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : '0';
           const start = args[1] ? ctx.exprToC(args[1].expr, lines, depth) : '0';
-          const end   = args[2] ? ctx.exprToC(args[2].expr, lines, depth) : `(int32_t)${objC}.length`;
-          return `tsc_array_fill_${et}(&${objC}, ${v}, ${start}, ${end})`;
+          const end   = args[2] ? ctx.exprToC(args[2].expr, lines, depth) : `(int32_t)${arrObjC}.length`;
+          return `tsc_array_fill_${et}(${arrAddrC}, ${v}, ${start}, ${end})`;
         }
         case 'resize': {
           ctx._ensureArrayResizeMacro(et, etC);
@@ -633,12 +652,12 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           if (baseObject.kind === 'Ident') {
             const nLit = nNode?.kind === 'Literal' ? parseFloat(nNode.value) : NaN;
             const curSize = sym?.arraySize ?? NaN;
-            if (isNaN(nLit) || isNaN(curSize) || nLit > curSize) {
-              ctx._registerCleanup(`tsc_array_free_${et}(&${objC})`);
+            if ((isNaN(nLit) || isNaN(curSize) || nLit > curSize) && !sym?._closureEnvVar) {
+              ctx._registerCleanup(`tsc_array_free_${et}(${arrAddrC})`);
             }
             if (sym) sym.arraySize = isNaN(nLit) ? undefined : nLit;
           }
-          return `tsc_array_resize_${et}(&${objC}, ${nC}, ${fillC})`;
+          return `tsc_array_resize_${et}(${arrAddrC}, ${nC}, ${fillC})`;
         }
         case 'reallocate': {
           ctx._ensureArrayReallocateMacro(et, etC);
@@ -649,12 +668,12 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           if (baseObject.kind === 'Ident') {
             const capLit = capNode?.kind === 'Literal' ? parseFloat(capNode.value) : NaN;
             const curSize = sym?.arraySize ?? NaN;
-            if (isNaN(capLit) || isNaN(curSize) || capLit > curSize) {
-              ctx._registerCleanup(`tsc_array_free_${et}(&${objC})`);
+            if ((isNaN(capLit) || isNaN(curSize) || capLit > curSize) && !sym?._closureEnvVar) {
+              ctx._registerCleanup(`tsc_array_free_${et}(${arrAddrC})`);
             }
             if (sym) sym.arraySize = undefined;
           }
-          return `tsc_array_reallocate_${et}(&${objC}, ${capC})`;
+          return `tsc_array_reallocate_${et}(${arrAddrC}, ${capC})`;
         }
         case 'filter': {
           ctx._ensureArrayFilterMacro(et, etC);
@@ -719,7 +738,7 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           const srcExpr = args[0]?.expr;
           const srcC = srcExpr ? ctx.exprToC(srcExpr, lines, depth) : '';
           const offsetC = args[1] ? ctx.exprToC(args[1].expr, lines, depth) : '0';
-          return `tsc_array_set_${et}(&${objC}, ${srcC}, ${offsetC})`;
+          return `tsc_array_set_${et}(${arrAddrC}, ${srcC}, ${offsetC})`;
         }
         case 'slice': {
           ctx._ensureArraySliceMacro(et, etC);
@@ -747,7 +766,7 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
         case 'shift': {
           ctx._ensureArrayShiftMacro(et, etC);
           ctx._lastSuppressConst = true;
-          return `tsc_array_shift_${et}(&${objC})`;
+          return `tsc_array_shift_${et}(${arrAddrC})`;
         }
         case 'unshift': {
           ctx._ensureArrayUnshiftMacro(et, etC);
@@ -756,7 +775,7 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           // #422: unshift grows at the front — non-owning receivers reject.
           _rejectBorrowedGrowth(ctx, baseObject, sym, 'unshift');
           const uv = args[0] ? ctx.exprToC(args[0].expr, [], depth) : '0';
-          return `tsc_array_unshift_${et}(&${objC}, ${uv})`;
+          return `tsc_array_unshift_${et}(${arrAddrC}, ${uv})`;
         }
         case 'splice': {
           ctx._ensureArraySpliceMacro(et, etC);
@@ -769,7 +788,7 @@ export function methodCall(ctx: CodeGenContext, callee: Member, args: Argument[]
           const spDel = args[1] ? ctx.exprToC(args[1].expr, lines, depth) : '0';
           const spItems = argsForC.slice(2).map((a: { spread?: boolean; expr: Expression }) => a.spread ? `/* ...${ctx.exprToC(a.expr, lines, depth)} */` : ctx.exprToC(a.expr, lines, depth));
           const spArgs = spItems.length > 0 ? `${spStart}, ${spDel}, ${spItems.join(', ')}` : `${spStart}, ${spDel}`;
-          return `tsc_array_splice_${et}(&${objC}, ${spArgs})`;
+          return `tsc_array_splice_${et}(${arrAddrC}, ${spArgs})`;
         }
         case 'at': {
           ctx._ensureArrayAtMacro(et, etC);

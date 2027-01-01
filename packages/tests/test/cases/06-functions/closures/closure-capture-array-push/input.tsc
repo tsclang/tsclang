@@ -1,0 +1,19 @@
+// [R] #465: push into a pointer-captured array from a closure body. Complex
+// non-cellable types (arrays) capture BY POINTER: the env field holds
+// `Array_tsc_closure *` and the ident reads as the raw pointer. The push
+// path used to glue the pointer suffix into the macro name
+// (`tsc_array_push_tsc_closure *(&env->fns, ...)`, invalid C) and to
+// register an array-free cleanup inside the callback scope — a premature
+// double free of the enclosing frame's array once the name is valid. The
+// fix slices the element ident off derefType, hands the raw pointer to
+// address-taking macros, derefs for value reads (.length) and skips
+// cleanup registration for env-owned fields.
+function probe(): void {
+    let hits: i32 = 0;
+    const xs: Array<i32> = [1, 2];
+    const fns: (() => i32)[] = [];
+    xs.forEach(x => { hits += x; fns.push((): i32 => hits); });
+    console.log(fns[0]());
+    console.log(fns.length);
+}
+probe();

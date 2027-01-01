@@ -94,6 +94,8 @@ Class/array захватываются pointer'ом всегда (D4) — рас
 
 Совпадает с поведением TS (reference capture). `arr[0] = 9` внутри closure видно как `arr[0] == 9` снаружи.
 
+**Мутации-приёмники на pointer-captured массиве (#465):** env-поле держит `Array_X *`, ident в теле читается как сырой указатель `env->arr`. Диспетчер методов режет element ident с POINTEE (`derefType`), не с указателя — суффикс ` *` больше не попадает в имя макроса (было `tsc_array_push_tsc_closure *`, невалидный C). Value-сайты (`.length`/`.capacity`, колбэк-макросы с копией заголовка: forEach/map/…) читают через разыменование `(*env->arr)`; адресные макросы (`Array_X *_a_ = (arr)`: push/pop/free/resize/…) получают сырой указатель без `&` — он уже является адресом, `&` давал бы `Array_X **`. Cleanup-регистрация (free, resize/reallocate-перегенерация) для `_closureEnvVar`-полей не эмитится — массивом владеет enclosing-frame, free в callback-скопе был бы преждевременным double-free. Свидетель: `closure-capture-array-push` ([R], 3+2).
+
 Обоснование: П2 (TS compat) — основное использование closures = shared mutable state. Без reference capture closures бесполезны для class/array.
 
 **Статус: ✅ Решено. Реализовано.**
@@ -776,6 +778,7 @@ TSClang: env = ARC-значение на heap (`tsc_malloc`) — замыкан�
 | `capture-class-reference` | Source жив после implicit class capture |
 | `closure-capture-array-reference` | Array reference, mutation видна снаружи |
 | `closure-capture-class-mutation` | Class mutation через closure, count = 3 |
+| `closure-capture-array-push` | push в pointer-captured массив из тела замыкания: имя макроса без ` *`, сырой указатель в адресные макросы, deref в value-сайтах, cleanup пропущен (#465, [R], 3+2) |
 | `nested-closures` | Outer + inner, pointer chain, mutations видны |
 | `transitive-capture` | Closure из функции, примитив capture |
 | `closure-multi-capture` | Несколько переменных разных типов |
