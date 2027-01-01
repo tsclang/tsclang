@@ -4,6 +4,7 @@ import type { SymbolInfo } from '@tsclang/ast';
 import { resolveDecimalBase } from '../types/decimal.js';
 import { RUNTIME_CHANNEL_IDENTS, _arcValueSlotInner } from '../types/helpers.js';
 import { ensureAtomicCType, ensureChannelCType, ensureSignalCType } from '../types/infer.js';
+import { _enumToStringExpr } from '../calls/conversion.js';
 import { _isInteriorMutableCollection, _promiseCtorInfo, _promiseExecutorInfo } from '../misc/emit-helpers.js';
 import { heapArrayLitStore, closureArrayLitElems, borrowedElemRetains } from '../misc/arrays.js';
 import { _emitArcFieldInits, _arcHandleDropC } from '../misc/arc-helpers.js';
@@ -1062,7 +1063,14 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
         // Reading a volatile variable into a local gives a plain (non-volatile) type
         if (!typeAnn && ctype.startsWith('volatile ')) ctype = ctype.slice('volatile '.length);
         if (!typeAnn && init && init.kind === 'Literal' && init.litType === 'number') {
-          ctype = ctx._tsNameToCType(ctx._defaultNumber);
+          // #314: float text (not hex, contains '.' or e/E) keeps f64 under
+          // an integer defaultNumber — TS parity: `const a = 1.5` is a float
+          // value. Float/decimal defaults keep their own type as before.
+          const _litV = String(init.value).replace(/_/g, '');
+          const _floatText = !/^0[xX]/.test(_litV) && (_litV.includes('.') || /[eE]/.test(_litV));
+          const _dnC = ctx._tsNameToCType(ctx._defaultNumber);
+          ctype = _floatText && !['float', 'double', 'd8_t', 'd16_t', 'd32_t', 'd64_t'].includes(_dnC)
+            ? 'double' : _dnC;
         }
         // ObjLit with named fields and no type annotation → defer as individual consts (expanded at destructuring)
         if (!typeAnn && init?.kind === 'ObjLit' && init.props?.length > 0 && init.props.every((p) => !p.spread && !p.computed)) {
@@ -2151,7 +2159,17 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
               if (ctype === 'String' && init.kind === 'Ident') {
                 p(`tsc_string_retain(${init.name});`);
               }
-              if (ctype === 'String' && init.kind === 'Member' && init.object.kind === 'Ident') {
+              // #314: a string-enum member initializing a String binding
+              // (`const s: string = SE.A`) is a rodata view — wrap it like
+              // concat does; the raw member constant would be an int in C.
+              // No retain: rodata Strings release as no-ops.
+              if (ctype === 'String' && init.kind === 'Member' && init.object.kind === 'Ident'
+                  && ctx.classes.get(init.object.name)?.isEnum) {
+                const _seExpr = _enumToStringExpr(ctx, init.object.name, initC);
+                if (_seExpr) initC = `STR_LIT_RUNTIME(${_seExpr})`;
+              }
+              if (ctype === 'String' && init.kind === 'Member' && init.object.kind === 'Ident'
+                  && !ctx.classes.get(init.object.name)?.isEnum) {
                 p(`tsc_string_retain(${init.object.name}.${init.prop});`);
               }
               if (ctx._gotoCleanupPreDecls?.has(name)) {

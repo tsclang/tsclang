@@ -108,5 +108,14 @@ export function inferLiteralCType(node: Literal, defaultNumber: string = 'f64'):
     const v = BigInt(node.value);
     return v > 9223372036854775807n || v < -9223372036854775808n ? 'uint64_t' : 'int64_t';
   }
-  return PRIMITIVE_MAP[defaultNumber] || 'double';
+  // #314: float text (not hex, contains '.' or e/E) at an integer default
+  // infers as f64 — TS parity: `const a = 1.5` is a float value regardless of
+  // the project's default integer type. Float/decimal defaults (f32, f64,
+  // d8..d64) keep their own type as before.
+  const _defaultC = PRIMITIVE_MAP[defaultNumber] || 'double';
+  if (!['double', 'float', 'd8_t', 'd16_t', 'd32_t', 'd64_t'].includes(_defaultC)) {
+    const v = String(node.value).replace(/_/g, '');
+    if (!/^0[xX]/.test(v) && (v.includes('.') || /[eE]/.test(v))) return 'double';
+  }
+  return _defaultC;
 }

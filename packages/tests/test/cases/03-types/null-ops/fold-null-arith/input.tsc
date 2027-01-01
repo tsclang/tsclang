@@ -1,0 +1,5 @@
+console.log(null + 5);
+console.log(5 + null);
+console.log(null * 5);
+console.log(null + null);
+console.log(5 + undefined);

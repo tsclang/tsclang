@@ -1,0 +1,2 @@
+cannot perform binary operation '+' on possibly-null type 'string | null': narrow first — '!= null' guard or '?? fallback' (spec 03-null Rule 2)
+error[E120]

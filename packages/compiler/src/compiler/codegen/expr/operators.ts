@@ -1,4 +1,4 @@
-import type { Binary, Unary, Expression, TypeRef } from '@tsclang/ast';
+import type { Binary, Unary, Expression, Literal, TypeRef } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import { resolveDecimalBase } from '../types/decimal.js';
 import { _enumToStringExpr } from '../calls/conversion.js';
@@ -109,6 +109,29 @@ export function binaryToC(ctx: CodeGenContext, node: Binary, lines: string[], de
       }
     }
 
+    // #314 (spec 03-null Rule 1): a bare null/undefined operand folds to
+    // the neutral element — 0 for the numeric core (+ - * / % **), "" when
+    // the other side makes '+' a concatenation. Re-enter exprToC with the
+    // folded AST so every downstream path (pow, concat chain, decimal,
+    // template) sees plain literals instead of NULL pointers.
+    const _isNullOperand = (n: Expression | undefined): boolean =>
+      (n?.kind === 'Literal' && n.litType === 'null') ||
+      (n?.kind === 'Ident' && (n.name === 'null' || n.name === 'undefined'));
+    if (_isNullOperand(node.left) || _isNullOperand(node.right)) {
+      const _isNumericCore = ['+', '-', '*', '/', '%', '**'].includes(node.op);
+      if (_isNumericCore) {
+        const _neutral = (operand: Expression | undefined): Expression => {
+          if (!_isNullOperand(operand)) return operand as Expression;
+          const concatCtx = node.op === '+' &&
+            (ctx.isStringExpr(node.left) || ctx.isStringExpr(node.right));
+          return concatCtx
+            ? { kind: 'Literal', litType: 'string', value: '' }
+            : { kind: 'Literal', litType: 'number', value: '0' };
+        };
+        return ctx.exprToC({ ...node, left: _neutral(node.left), right: _neutral(node.right) }, lines, depth);
+      }
+    }
+
     // ** uses pow() from math.h
     if (node.op === '**') {
       ctx.includes.add('#include <math.h>');
@@ -172,6 +195,18 @@ export function binaryToC(ctx: CodeGenContext, node: Binary, lines: string[], de
               : `cannot add ${tsA} and ${tsB}: no implicit widening for let variables, use "as"`;
             throw ctx.errorCode('E100', node, { detail: reason });
           }
+        }
+      }
+      // #314 (spec 03-null Rule 2): a nullable-typed operand (T | null)
+      // without narrowing is a compile error — only '?? fallback' and a
+      // '!= null' guard are legal. inferType already unwraps narrowed vars
+      // and '??' expressions, so opt_ here is a genuinely-nullable path.
+      for (const [operand, t] of [[node.left, lt], [node.right, rt]] as [Expression, string][]) {
+        if (t?.startsWith('opt_')) {
+          const tsT = `${ctx.ctypeToTsName(ctx._arrIdentToCType(t.slice(4)))} | null`;
+          throw ctx.errorCode('E120', operand, {
+            detail: `cannot perform binary operation '${node.op}' on possibly-null type '${tsT}': narrow first — '!= null' guard or '?? fallback' (spec 03-null Rule 2)`,
+          });
         }
       }
     }
@@ -696,6 +731,12 @@ export function isStringExpr(ctx: CodeGenContext, node: Expression): boolean {
     }
     // Binary + whose left is a string → the result is also String
     if (node.kind === 'Binary' && node.op === '+') return ctx.isStringExpr(node.left);
+    // #314: a string-enum member is a string value for TS semantics —
+    // `SE.A + "x"` and `"x" + SE.A` are concatenations.
+    if (node.kind === 'Member' && node.object.kind === 'Ident') {
+        const enumDef = ctx.classes.get(node.object.name);
+        if (enumDef?.isEnum && enumDef.isStringEnum) return true;
+    }
     // Template literal, Call returning string, etc.
     if (node.kind === 'Call') {
         const t = ctx.inferType(node);
@@ -715,11 +756,21 @@ export function _derefStringPtr(ctx: CodeGenContext, node: Expression, cexpr: st
     return cexpr;
 }
 
+// #314 (spec 03-null Rule 1): a null/undefined operand inside a concat
+// chain folds to "" — otherwise the chain would stringify the raw NULL
+// (tsc_void___to_string(NULL) is broken C). Applies to every flattened
+// part: the left spine and each right operand alike.
+const _foldNullConcatPart = (n: Expression): Expression =>
+    ((n.kind === 'Literal' && n.litType === 'null') ||
+     (n.kind === 'Ident' && (n.name === 'null' || n.name === 'undefined')))
+      ? { kind: 'Literal', litType: 'string', value: '' }
+      : n;
+
 export function _flattenStringConcat(ctx: CodeGenContext, node: Expression): Expression[] {
     if (node.kind === 'Binary' && node.op === '+' && ctx.isStringExpr(node.left)) {
-      return [...ctx._flattenStringConcat(node.left), node.right];
+        return [...ctx._flattenStringConcat(node.left), _foldNullConcatPart(node.right)];
     }
-    return [node];
+    return [_foldNullConcatPart(node)];
 }
 
 export function _stringConcatChain(ctx: CodeGenContext, operands: Expression[], lines: string[], depth: number) {

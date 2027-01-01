@@ -206,12 +206,14 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
           if (node.prop === 'F64_MIN') { ctx.includes.add('#include <float.h>'); return 'DBL_MIN'; }
           if (node.prop === 'F64_MAX') { ctx.includes.add('#include <float.h>'); return 'DBL_MAX'; }
 
-          // Decimal limits (d8/d16/d32/d64)
+          // Decimal limits (d8/d16/d32/d64): scaled integers in C — the same
+          // raw values a decimal literal emits (d8 scale 100, d16 scale 100,
+          // d32 scale 10000, d64 scale 10000000000).
           const decimalConsts: Record<string, string> = {
-            D8_MIN:  '-1.27',  D8_MAX:  '1.27',
-            D16_MIN: '-327.67', D16_MAX: '327.67',
-            D32_MIN: '-214748.3647', D32_MAX: '214748.3647',
-            D64_MIN: '-92233720368.54775808', D64_MAX: '92233720368.54775807',
+            D8_MIN:  '(-127)',  D8_MAX:  '127',
+            D16_MIN: '(-32767)', D16_MAX: '32767',
+            D32_MIN: '(-2147483647)', D32_MAX: '2147483647',
+            D64_MIN: '(-9223372036854775807LL - 1)', D64_MAX: '9223372036854775807LL',
           };
           if (decimalConsts[node.prop]) return decimalConsts[node.prop];
 
@@ -222,8 +224,15 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
           if (node.prop === 'ISIZE_MAX') { ctx.includes.add('#include <stddef.h>'); return 'PTRDIFF_MAX'; }
           if (node.prop === 'USIZE_MAX') { ctx.includes.add('#include <stddef.h>'); return 'SIZE_MAX'; }
 
-          // MAX_VALUE/MIN_VALUE depend on defaultNumber
-          if (node.prop === 'MAX_VALUE' || node.prop === 'MAX') {
+          // #314: MAX_VALUE/MIN_VALUE are always the JS f64 boundaries —
+          // independent of defaultNumber (TS: Number.MAX_VALUE is a double).
+          // MIN_VALUE is the smallest positive denormal (5e-324), NOT the
+          // C DBL_MIN (smallest normalized 2.2e-308).
+          if (node.prop === 'MAX_VALUE') { ctx.includes.add('#include <float.h>'); return 'DBL_MAX'; }
+          if (node.prop === 'MIN_VALUE') { ctx.includes.add('#include <float.h>'); return '__DBL_DENORM_MIN__'; }
+
+          // MAX/MIN alias the defaultNumber type's boundaries
+          if (node.prop === 'MAX') {
             const defaultNum = ctx._optsDefaultNumber ?? 'f64';
             switch (defaultNum) {
               case 'i8':  return 'INT8_MAX';
@@ -234,17 +243,17 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
               case 'u16': return 'UINT16_MAX';
               case 'u32': return 'UINT32_MAX';
               case 'u64': return 'UINT64_MAX';
-              case 'd8':  return '1.27';
-              case 'd16': return '327.67';
-              case 'd32': return '214748.3647';
-              case 'd64': return '92233720368.54775807';
+              case 'd8':  return '127';
+              case 'd16': return '32767';
+              case 'd32': return '2147483647';
+              case 'd64': return '9223372036854775807LL';
               case 'f32': { ctx.includes.add('#include <float.h>'); return 'FLT_MAX'; }
               case 'f64': { ctx.includes.add('#include <float.h>'); return 'DBL_MAX'; }
               default:    { ctx.includes.add('#include <float.h>'); return 'DBL_MAX'; }
             }
           }
 
-          if (node.prop === 'MIN_VALUE' || node.prop === 'MIN') {
+          if (node.prop === 'MIN') {
             const defaultNum = ctx._optsDefaultNumber ?? 'f64';
             switch (defaultNum) {
               case 'i8':  return 'INT8_MIN';
@@ -255,10 +264,10 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
               case 'u16': return '0';
               case 'u32': return '0';
               case 'u64': return '0';
-              case 'd8':  return '-1.27';
-              case 'd16': return '-327.67';
-              case 'd32': return '-214748.3647';
-              case 'd64': return '-92233720368.54775808';
+              case 'd8':  return '(-127)';
+              case 'd16': return '(-32767)';
+              case 'd32': return '(-2147483647)';
+              case 'd64': return '(-9223372036854775807LL - 1)';
               case 'f32': { ctx.includes.add('#include <float.h>'); return 'FLT_MIN'; }
               case 'f64': { ctx.includes.add('#include <float.h>'); return 'DBL_MIN'; }
               default:    { ctx.includes.add('#include <float.h>'); return 'DBL_MIN'; }

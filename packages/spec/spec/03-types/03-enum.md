@@ -28,6 +28,18 @@ typedef enum { Status_Ok, Status_Fail, Status_Pending } Status;
 static const char* Status_strings[] = { "OK", "FAIL", "PENDING" };
 ```
 
+**Значение члена — строка** (#314; TS parity). Член string-enum в строковых контекстах ведёт себя как его строковое значение, а не как int-константа:
+
+```typescript
+enum Status { Ok = "OK", Fail = "FAIL" }
+
+const s: string = Status.Ok;   // "OK" — rodata-представление, без копии
+let t = "s:" + Status.Ok;     // "s:OK" — конкатенация (op '+' с string-enum → String)
+t = Status.Fail;              // присваивание в string-цель — "FAIL"
+```
+
+Числовое ядро (`-`, `*`, ...) с string-enum — ошибка смешения; числовой enum (`NE.X + 1`) остаётся арифметикой, как раньше. `const enum` в этих формах — та же ошибка `E416` (нет runtime-таблицы).
+
 ### const enum
 
 Только C enum, без runtime таблиц. Используется когда важен размер бинаря (embedded).

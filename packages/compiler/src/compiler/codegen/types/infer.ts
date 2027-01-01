@@ -40,12 +40,27 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
         _guardResultValue(ctx, node.right, ctx.inferType(node.right));
         if (node.op === '**') return 'double';
         if (['+','-','*','/','%'].includes(node.op)) {
-          const lt = ctx.inferType(node.left);
-          const rt = ctx.inferType(node.right);
+          // #314 (spec 03-null Rule 1): a null operand folds to the numeric
+          // neutral element — its inferred type is the default number type,
+          // not void *, so consumers (console routing, casts) treat the
+          // whole expression numerically.
+          const _nullToNum = (n: Expression, t: string): string =>
+            (n?.kind === 'Literal' && n.litType === 'null') ||
+            (n?.kind === 'Ident' && (n.name === 'null' || n.name === 'undefined'))
+              ? (PRIMITIVE_MAP[ctx._defaultNumber] ?? 'double') : t;
+          const lt = _nullToNum(node.left, ctx.inferType(node.left));
+          const rt = _nullToNum(node.right, ctx.inferType(node.right));
           // #460: a `const char *` operand (enum toString result) concatenates
           // as a string — TS semantics: toString() returns `string`.
           if (lt === 'String' || lt === 'String *' || rt === 'String' || rt === 'String *'
             || lt === 'const char *' || rt === 'const char *') return 'String';
+          // #314: a string-enum member in '+' concatenates as a string —
+          // TS semantics: the member's value IS a string. Only '+': the
+          // numeric core ops keep the enum's integer representation.
+          if (node.op === '+'
+            && ((lt && ctx.classes.get(lt)?.isStringEnum) || (rt && ctx.classes.get(rt)?.isStringEnum))) {
+            return 'String';
+          }
           if (lt === 'double' || rt === 'double') return 'double';
           if (lt === 'float'  || rt === 'float')  return 'float';
           const INT_RANK: Record<string, number> = {
@@ -111,6 +126,26 @@ export function inferType(ctx: CodeGenContext, node: Expression | null | undefin
           const floatConsts = ['MAX_VALUE', 'MIN_VALUE', 'EPSILON',
             'POSITIVE_INFINITY', 'NEGATIVE_INFINITY', 'NaN'];
           if (floatConsts.includes(node.prop)) return 'double';
+          // #314: type-specific float/decimal/size limits infer as their own
+          // C types (not defaultNumber) — `const a: f32 = Number.F32_MAX`
+          // must not hit the implicit-cast check.
+          const _floatLimitTypes: Record<string, string> = {
+            F32_MIN: 'float', F32_MAX: 'float',
+            F64_MIN: 'double', F64_MAX: 'double',
+          };
+          if (_floatLimitTypes[node.prop]) return _floatLimitTypes[node.prop];
+          // Decimals are scaled integers in C: their limits are plain ints.
+          const _decimalLimitTypes: Record<string, string> = {
+            D8_MIN: 'd8_t', D8_MAX: 'd8_t',
+            D16_MIN: 'd16_t', D16_MAX: 'd16_t',
+            D32_MIN: 'd32_t', D32_MAX: 'd32_t',
+            D64_MIN: 'd64_t', D64_MAX: 'd64_t',
+          };
+          if (_decimalLimitTypes[node.prop]) return _decimalLimitTypes[node.prop];
+          if (node.prop === 'USIZE_MAX') return 'size_t';
+          if (node.prop === 'ISIZE_MIN' || node.prop === 'ISIZE_MAX') return 'ptrdiff_t';
+          // MAX/MIN alias the defaultNumber type (i16 default → int16_t).
+          if (node.prop === 'MAX' || node.prop === 'MIN') return PRIMITIVE_MAP[ctx._defaultNumber] ?? 'double';
         }
         // String.fromCharCode → String
         if (node.object.kind === 'Ident' && node.object.name === 'String' && node.prop === 'fromCharCode') return 'String';

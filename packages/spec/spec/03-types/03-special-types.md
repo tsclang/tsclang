@@ -180,6 +180,7 @@ Safe для rodata строк (литералы): `tsc_string_retain` на rodat
 - else-if chains не поддерживают unknown narrowing — используйте отдельные `if`
 - `typeof x === "number"` → type_id по defaultNumber (4=f64 на desktop, 3=f32 на embedded); i32/i64 не матчятся — используйте конкретный тип
 - `any` вне `declare`/`unsafe` → compile-time error
+- Операторы с `unknown` без narrowing → compile error E120 (`u + 1`, `"s" + u`). Арифметика — как TS (TS18046). Конкатенация `"s" + u` — **осознанная П3-дивергенция** (#314): TS разрешает (ToString → `"su"`), TSClang требует явное `typeof x === "string"`-сужение — автоконверсия top-type в строку противоречит no-surprise-принципу; JS-формат `"sundefined"` не воспроизводится (03-null.md: JS-форматы null/undefined не существуют)
 - Embedded: unknown поддерживает только `{i32,i64,f32,f64,boolean,string}` — Array/Class → error
 - `unknown[]` элементы: auto-pack при push/literal, per-element drop при free
 

@@ -4224,3 +4224,63 @@ hoisting/template-{tdz,var-tdz,undeclared}-error [E] — интерполяци�
 
 **Готча:** после правки packages/ast рекурсивный typecheck падает против
 stale dist-деклараций — сначала `pnpm build`, потом `pnpm typecheck`.
+
+## §125 — #314: аудит add — null fold/E120, float→f64, Number-лимиты, string-enum→string
+
+Триаж 17 фактов аудита `add.audit-2026-11-27.md` (§7) → узкие фиксы, 14
+корпус-тестов красные→зелёные (03:601→615). Ключевые инварианты:
+
+**Null (спека 03-null, арбитраж #313):** fold ПРАВИЛО 1 — null-литерал в
+операнде фолдится к нейтральному (числовое ядро `+ - * / % **` → 0,
+конкатенация → ""). Готча №1: null в AST — ДВЕ репрезентации
+(`Literal{litType:'null'}` и `Ident{name:'null'|'undefined'}`) — хелпер
+`_isNullOperand` ловит обе; fold стоит в operators.ts ДО `**`-кейса и
+ре-входит `exprToC` (ниже — pow/concat/decimal/template видят литералы, не
+NULL-указатели). Готча №2: fold на верхнем узле не видит null в левом спине
+`"a" + null + "b"` — `_foldNullConcatPart` в ОБОИХ точках возврата
+`_flattenStringConcat`. Готча №3: inferType Binary без коррекции давал
+void*-путь печати (`tsc_out_i32((int32_t)(uintptr_t)0 + 0)`) — `_nullToNum`
+даёт null-операнду тип defaultNumber. ПРАВИЛО 2 — nullable-операнд
+(`opt_`-тип) без сужения → E120 (деталь с TS-именем типа + spec-ссылкой);
+inferType разворачивает narrowed и `??` сам → гварды/коалессы не задеты
+(позитив-тесты green).
+
+**Float-текст при integer-defaultNumber → f64** (TS-parity П2, НЕ E124):
+`const a = 1.5` при i32-default — double; float/decimal-default сохраняет
+свой тип; hex — integer-путь. ТРИ точки затирания (все закрыты):
+inferLiteralCType (types.ts), vardecl.ts литерал-ветка (~1068) — обе
+правлены; `_effectiveType` уже был корректен. На fpu:false — прежний запрет
+float-литерала (scan в program.ts идёт раньше infer — AVR не открылся,
+13-build зелёный).
+
+**Number-лимиты:** MAX_VALUE/MIN_VALUE ВСЕГДА f64 (`DBL_MAX` /
+`__DBL_DENORM_MIN__` — JS 5e-324 это ДЕНОРМАЛ, C DBL_MIN = наименьший
+НОРМАЛИЗОВАННЫЙ 2.2e-308, не путать); F32_MIN/MAX→'float',
+F64_MIN/MAX→'double', D8–D64→d*_t, USIZE_MAX→'size_t',
+ISIZE_MIN/MAX→'ptrdiff_t' — типы в infer Number-блоке (раньше всё i32 →
+E100 на аннотациях). decimalConsts — SCALED ints: d8 ±127, d16 ±32767,
+d32 ±2147483647, d64_MAX `9223372036854775807LL` (scale d64 = 1e8/8, НЕ
+1e10). MAX/MIN — алиасы defaultNumber (infer: PRIMITIVE_MAP[default];
+dispatch: switch по всем 12 типам). Имена планов ADD-F014
+(`MAX_USIZE`/`MIN_ISIZE`) не существуют — реализованные `USIZE_MAX`/
+`ISIZE_MIN`/`ISIZE_MAX` зафиксированы в планах и 03-numbers.md.
+
+**String-enum → string** (Ф13 + 2 попутных): член в `+` → 'String'
+(Binary-infer кейс: `ctx.classes.get(lt)?.isStringEnum`; только `+`,
+числовое ядро остаётся int — `NE.X + 1` арифметика); isStringExpr Member-кейс
+(до Call-кейса); присваивание/инициализация в String-цель —
+`STR_LIT_RUNTIME(${ec}_strings[...])` через готовый `_enumToStringExpr`
+(conversion.ts) в vardecl (до retain-кейса, кейс сужен `!isEnum`) и assign
+(после leftType, до `+=`/`=`/field). rodata-контракт #460: `_refcount==NULL`
+→ retain/release no-op.
+
+**Дивергенции (задокументированы):** `"s" + unknown` → E120 (TS OK —
+осознанная П3-дивергенция, 03-special-types «Ограничения»); `null + n` →
+`n` (D1, JS NaN/snull — нет); MIN_VALUE-денормал ≠ DBL_MIN.
+
+**Спека (один коммит):** 03-numbers.md (float-текст-правило + пример
+10.0→f64, 4 таблицы лимитов, MIN_VALUE-ноут), 03-null.md (статус
+«Реализация отсутствует» → реализовано #314), 03-enum.md (раздел
+«Строковый enum» — значение-строка), 03-special-types.md (unknown+операторы),
+INDEX.md (615/3052 + дельта-заметка), add.plan.md/add.refactor.plan.md
+(имена ADD-F014).

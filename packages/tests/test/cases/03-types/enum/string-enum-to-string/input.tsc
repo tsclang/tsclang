@@ -1,0 +1,5 @@
+enum SE { A = "a", B = "b" }
+const s: string = SE.A;
+let t: string = "z";
+t = SE.B;
+console.log(s, t);

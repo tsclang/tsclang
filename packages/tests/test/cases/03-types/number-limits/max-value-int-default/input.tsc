@@ -1,0 +1,6 @@
+const a = Number.MAX_VALUE;
+const b = Number.MIN_VALUE;
+const m = Number.MAX;
+const n = Number.MIN;
+console.log(a, b);
+console.log(m, n);

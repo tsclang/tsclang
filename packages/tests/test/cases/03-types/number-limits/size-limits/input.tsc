@@ -1,0 +1,6 @@
+const a: usize = Number.USIZE_MAX;
+const b = Number.USIZE_MAX;
+const c: isize = Number.ISIZE_MIN;
+console.log(a);
+console.log(b);
+console.log(c);

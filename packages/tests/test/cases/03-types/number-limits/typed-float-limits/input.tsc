@@ -1,0 +1,8 @@
+const a: f32 = Number.F32_MAX;
+const b: f32 = Number.F32_MIN;
+const c: f64 = Number.F64_MAX;
+const d: f64 = Number.F64_MIN;
+const e = Number.F32_MAX;
+console.log(a, b);
+console.log(c, d);
+console.log(e);

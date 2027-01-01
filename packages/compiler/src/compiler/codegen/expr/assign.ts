@@ -1,6 +1,7 @@
 import type { Assign, ClassMember, Binary } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
+import { _enumToStringExpr } from '../calls/conversion.js';
 import { _checkClassMember } from '../misc/emit-helpers.js';
 import { _moveZeroableC } from '../stmt/vardecl.js';
 import { classInitLiteral } from '../misc/new-expr.js';
@@ -498,6 +499,18 @@ export function assignToC(ctx: CodeGenContext, node: Assign, lines: string[], de
       leftType = leftSym?.ctype ?? 'int32_t';
     } else {
       leftType = ctx.inferType(node.left);
+    }
+
+    // #314: a string-enum member assigned to a String target (`s = SE.B`)
+    // is a rodata view — wrap it like concat does; the raw member constant
+    // would be an int in C. Applies to '=', '+=', and field/array targets
+    // alike since they all consume `r` below.
+    if (leftType === 'String' && node.right?.kind === 'Member' && node.right.object.kind === 'Ident') {
+      const _seDef = ctx.classes.get(node.right.object.name);
+      if (_seDef?.isEnum) {
+        const _seExpr = _enumToStringExpr(ctx, node.right.object.name, r);
+        if (_seExpr) r = `STR_LIT_RUNTIME(${_seExpr})`;
+      }
     }
 
     // += for string: s += "x" → eval concat first, release old, assign (ownership transfer)

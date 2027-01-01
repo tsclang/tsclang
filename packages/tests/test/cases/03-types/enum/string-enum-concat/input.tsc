@@ -1,0 +1,6 @@
+enum SE { A = "a", B = "b" }
+enum NE { X = 5 }
+console.log(SE.A + 1);
+console.log(1 + SE.B);
+console.log("x" + SE.A);
+console.log(NE.X + 1);

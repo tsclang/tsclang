@@ -152,7 +152,8 @@ const n64: i64 = n      // неявно — без потерь
 
   `i16`/`u16` и меньше — нет warning (нативные для AVR). `i32`/`u32` — нет warning (обычны, avr-gcc оптимизирует).
 - Type inference выводит конкретный тип для всех значений:
-  - целые числа → `number` (= defaultNumber, переопределяется через `defaultNumber`), числа с точкой → `number` (тот же defaultNumber)
+  - целые числа (и hex-литералы) → `number` (= defaultNumber, переопределяется через `defaultNumber`)
+  - числа с точкой/экспонентой → `f64` при integer-`defaultNumber` (#314; П2 — TS parity: `const a = 1.5` — вещественное значение независимо от целочисленного default). При float/decimal-`defaultNumber` (`f32`, `f64`, `d8`..`d64`) — сам `defaultNumber`. На `fpu: false` — та же ошибка, что и для других float-литералов (float literal not supported).
   - строки → `string`, булевые → `boolean`
   - однородный массив → `T[]` (где `T` выводится по элементам)
   - смешанный массив (разные типы элементов) → **compile error** — требуется explicit type annotation (tuple или typed array)
@@ -166,7 +167,7 @@ const n64: i64 = n      // неявно — без потерь
 
 ```typescript
 let a = 10;              // → number (defaultNumber → f64 на desktop, f32 на embedded)
-let b = 10.0;            // → number (defaultNumber)
+let b = 10.0;            // → f64 (float text — П2 TS parity, #314)
 let c = "hello";         // → string
 let d = 'a';             // → string (одинарные = двойные)
 let e = true;            // → boolean
@@ -394,11 +395,46 @@ TSClang provides type-specific integer limits and JS-standard float constants vi
 | `Number.MAX_SAFE_INTEGER` | `i64` | `9007199254740991LL` | 2^53 − 1 |
 | `Number.MIN_SAFE_INTEGER` | `i64` | `(-9007199254740991LL)` | −(2^53 − 1) |
 | `Number.MAX_VALUE` | `f64` | `DBL_MAX` | ~1.8e+308 |
-| `Number.MIN_VALUE` | `f64` | `DBL_MIN` | ~5e-324 (smallest positive double) |
+| `Number.MIN_VALUE` | `f64` | `__DBL_DENORM_MIN__` | ~5e-324 (smallest positive double — denormal) |
 | `Number.EPSILON` | `f64` | `DBL_EPSILON` | ~2.2e-16 |
 | `Number.POSITIVE_INFINITY` | `f64` | `INFINITY` | +∞ |
 | `Number.NEGATIVE_INFINITY` | `f64` | `(-INFINITY)` | −∞ |
 | `Number.NaN` | `f64` | `NAN` | NaN |
+
+> **Note (#314):** `Number.MIN_VALUE` — JS-семантика: наименьший положительный денормал (~5e-324). Это НЕ C `DBL_MIN` (= наименьший нормализованный, ~2.2e-308). Компилируется в `__DBL_DENORM_MIN__` (GCC/clang built-in macro; стандартного `<float.h>` макроса для денормала нет).
+
+**Type-specific float limits** (#314; C-семантика MIN/MIN — наименьший положительный **нормализованный**, в отличие от JS `MIN_VALUE`):
+
+| Constant | TSClang type | C macro | Value |
+|----------|-------------|---------|-------|
+| `Number.F32_MIN` | `f32` | `FLT_MIN` | ~1.18e-38 |
+| `Number.F32_MAX` | `f32` | `FLT_MAX` | ~3.4e+38 |
+| `Number.F64_MIN` | `f64` | `DBL_MIN` | ~2.2e-308 |
+| `Number.F64_MAX` | `f64` | `DBL_MAX` | ~1.8e+308 |
+
+**Decimal limits** (#314; границы scaled-представления — raw-хранилища decimal, фактическое значение = raw / scale):
+
+| Constant | TSClang type | C constant | Raw boundary |
+|----------|-------------|------------|--------------|
+| `Number.D8_MIN` / `Number.D8_MAX` | `d8` | `-127` / `127` | ±1.27 (scale 100/2) |
+| `Number.D16_MIN` / `Number.D16_MAX` | `d16` | `-32767` / `32767` | ±327.67 |
+| `Number.D32_MIN` / `Number.D32_MAX` | `d32` | `-2147483647` / `2147483647` | ±214748.3647 |
+| `Number.D64_MIN` / `Number.D64_MAX` | `d64` | `(-9223372036854775807LL - 1)` / `9223372036854775807LL` | ±92233720368.54775807 |
+
+**Size limits** (#314; имена соответствуют реализации — `USIZE_MAX`/`ISIZE_MIN`/`ISIZE_MAX`; имена из раннего плана `MAX_USIZE`/`MIN_ISIZE` не существуют):
+
+| Constant | TSClang type | C macro |
+|----------|-------------|---------|
+| `Number.USIZE_MAX` | `usize` | `SIZE_MAX` |
+| `Number.ISIZE_MIN` | `isize` | `PTRDIFF_MIN` |
+| `Number.ISIZE_MAX` | `isize` | `PTRDIFF_MAX` |
+
+**Default-number aliases** (#314):
+
+| Constant | Meaning |
+|----------|---------|
+| `Number.MAX` | максимум `defaultNumber` (i16-default → `INT16_MAX`, f64-default → `DBL_MAX`, decimal-default → scaled max) |
+| `Number.MIN` | минимум `defaultNumber` (i16-default → `INT16_MIN`, f64-default → `-DBL_MAX`, decimal-default → scaled min) |
 
 ```typescript
 const maxI32: i32 = Number.MAX_I32;      // 2147483647

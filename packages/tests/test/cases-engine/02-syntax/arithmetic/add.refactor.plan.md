@@ -304,7 +304,7 @@ source, sourceHash, layers[], assertions[], etalon, tags[]
 #### 4.2. Out-of-range initializer literals — ось литералов-кандидатов
 
 `MAX+1`/`MIN−1` как **ошибка литерала** нельзя подменить выражением
-`Number.MAX_USIZE + 1`: это уже другой semantic path. Для `usize/isize/number` текст
+`Number.USIZE_MAX + 1`: это уже другой semantic path. Для `usize/isize/number` текст
 такого literal действительно зависит от target/defaultNumber.
 
 Решение (ред. 3, аудит H11) — **ось литералов-кандидатов** в names вместо

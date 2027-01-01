@@ -1,0 +1,9 @@
+const a: d8 = Number.D8_MAX;
+const b: d8 = Number.D8_MIN;
+const c: d16 = Number.D16_MAX;
+const d: d64 = Number.D64_MAX;
+const e = Number.D8_MAX;
+console.log(a, b);
+console.log(c);
+console.log(d);
+console.log(e);

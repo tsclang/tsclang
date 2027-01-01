@@ -1,0 +1,3 @@
+console.log("s" + null);
+console.log(null + "s");
+console.log("a" + null + "b");

@@ -1,0 +1,2 @@
+let s: string | null = "s";
+console.log("t" + s);
