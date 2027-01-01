@@ -1,0 +1,17 @@
+// [R] #337: staged envs created inside a loop are released per-iteration
+// at each statement's end — the balance stays flat across iterations
+// (after=1 is probe's own env; a per-iteration leak would stack one env
+// per turn: after=4). end=0 asserts whole-program balance.
+function probe(): void {
+    let total: i32 = 0;
+    native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    for (let i: i32 = 0; i < 3; i++) {
+        const p = Promise.resolve(i as i32);
+        const q = p.then((v: i32): i32 => v + total);
+        total = q._result;
+    }
+    native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    console.log(total);
+}
+probe();
+native "(void)printf(\"end=%u\\n\", (unsigned)tsc_debug_live_heap());";

@@ -1,0 +1,16 @@
+// [R] #337: a staged .then env is released when the promise statement
+// completes — the eager runtime calls the adapter inline, so by the end
+// of the statement the holder is done and the env must not stay on the
+// heap. before/after=1 is probe's own function env (freed at fn exit);
+// a leaked staged env would read after=2. end=0 asserts whole-program
+// balance.
+function probe(): void {
+    let base: i32 = 10;
+    native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    const p = Promise.resolve(7 as i32);
+    const p2 = p.then((v: i32): i32 => v + base);
+    native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    console.log(p2._result);
+}
+probe();
+native "(void)printf(\"end=%u\\n\", (unsigned)tsc_debug_live_heap());";

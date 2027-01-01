@@ -1,0 +1,16 @@
+// [R] #337: a staged forEach env is released when the iteration statement
+// completes; the array itself is scoped to the inner block, so by the
+// "after" witness only probe's own env remains (after=1) and end=0
+// asserts whole-program balance.
+function probe(): void {
+    let sum: i32 = 0;
+    native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    {
+        const xs: Array<i32> = [1, 2, 3];
+        xs.forEach(x => { sum += x; });
+    }
+    native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    console.log(sum);
+}
+probe();
+native "(void)printf(\"end=%u\\n\", (unsigned)tsc_debug_live_heap());";

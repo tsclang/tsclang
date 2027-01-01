@@ -1,0 +1,14 @@
+// [R] #337: a staged setTimeout env is released when the timer statement
+// completes — the timer runtime is a synchronous stub that fires the
+// adapter inside the call, so the holder is done by the end of the
+// statement and the env must not outlive it. after=1 is probe's own env;
+// a leaked staged env would read 2. end=0 asserts whole-program balance.
+function probe(): void {
+    let hits: i32 = 0;
+    native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    setTimeout(() => { hits += 1; }, 5);
+    native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    console.log(hits);
+}
+probe();
+native "(void)printf(\"end=%u\\n\", (unsigned)tsc_debug_live_heap());";

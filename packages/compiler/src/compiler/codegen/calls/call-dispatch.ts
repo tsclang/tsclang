@@ -239,8 +239,11 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
         lines.push(`${' '.repeat(ctx.indent * depth)}${closure.envName} *${envName} = ${ctx._envAlloc()}(sizeof(${closure.envName}));`);
         lines.push(`${' '.repeat(ctx.indent * depth)}*${envName} = (${closure.envName})${closure.envInit};`);
         // ARC env: the IIFE consumes its closure within this statement —
-        // release the env when the statement completes
-        ctx._pushPostStmtCleanup(`tsc_env_release(${envName})`);
+        // release the env when the statement completes. #337: WITH the
+        // semicolon and baked indent (the bare form produced uncompilable
+        // C: the flush pushes raw lines and the fn-body join adds only its
+        // base indent) — same shape as the spawn release below.
+        ctx._pushPostStmtCleanup(`${' '.repeat(ctx.indent * depth)}tsc_env_release(${envName});`);
         return `((${closure.ret} (*)(${sigArgs}))${closure.fnName})(${envName}${argsC ? ', ' + argsC : ''})`;
       }
       const fnName = ctx.hoistArrow(callee, 'void', '_iife');

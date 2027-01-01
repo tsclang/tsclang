@@ -1,0 +1,15 @@
+// [R] #337: a staged setInterval env is released when the interval
+// statement completes — the stub fires the adapter once inside the call;
+// the env must not outlive the statement. Also pins that a fn-local
+// capture routes through the staged env path (by ref), not a value-copy
+// static mirror: hits must really reach 1. after=1 is probe's own env;
+// a leaked staged env would read 2. end=0 asserts whole-program balance.
+function probe(): void {
+    let hits: i32 = 0;
+    native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    setInterval(() => { hits += 1; }, 50);
+    native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    console.log(hits);
+}
+probe();
+native "(void)printf(\"end=%u\\n\", (unsigned)tsc_debug_live_heap());";

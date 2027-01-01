@@ -1,0 +1,15 @@
+// [R] #337: a staged .finally env is released once the statement
+// completes; the eager runtime always invokes the callback, then the
+// promise value flows on while the env dies. after=1 is probe's own env;
+// a leaked staged env would read 2. end=0 asserts whole-program balance.
+function probe(): void {
+    let hits: i32 = 0;
+    native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    const p: Promise<i32> = { _done: true, _result: 42, _ok: true };
+    const p2 = p.finally(() => { hits += 1; });
+    native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    console.log(p2._result);
+    console.log(hits);
+}
+probe();
+native "(void)printf(\"end=%u\\n\", (unsigned)tsc_debug_live_heap());";

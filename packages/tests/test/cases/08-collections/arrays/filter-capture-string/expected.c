@@ -33,6 +33,7 @@ Array_i32 filterAbove_Array_i32_i32(Array_i32 items, int32_t threshold) {
     *_cb_env_1 = (_closure_1_env){._hdr = {._refcount = 1, ._destroy = _closure_1_destroy}, ._outer = env};
     _tsc_cb_env_1 = _cb_env_1;
     Array_i32 _ret_0 = tsc_array_filter_i32(items, _closure_1_adapter);
+    tsc_env_release(_tsc_cb_env_1);
     tsc_env_release(env);
     tsc_array_free_i32(&items);
     return _ret_0;

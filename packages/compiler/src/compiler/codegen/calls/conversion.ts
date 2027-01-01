@@ -100,6 +100,10 @@ export function _dispatchConversion(ctx: CodeGenContext, node: Call, lines: stri
           lines.push(`${I}${closure.envName} *${envLocal} = ${ctx._envAlloc()}(sizeof(${closure.envName}));`);
           lines.push(`${I}*${envLocal} = (${closure.envName})${closure.envInit};`);
           lines.push(`${I}${envGlobal} = ${envLocal};`);
+          // #337: the sync-stub runtime fires the timer within this
+          // statement — release the staged env when the statement completes
+          // (post-stmt flush; indent baked for the raw-line join).
+          ctx._pushPostStmtCleanup(`${I}tsc_env_release(${envGlobal});`);
           const adapterName = `${closure.closureName}_adapter`;
           ctx.addLambda(`static void ${adapterName}(void) { ${closure.fnName}(${envGlobal}); }`);
           ctx.addLambda('');
@@ -119,37 +123,14 @@ export function _dispatchConversion(ctx: CodeGenContext, node: Call, lines: stri
       return `tsc_set_timeout(${fn}, ${ms})`;
     }
     if (callee.kind === 'Ident' && callee.name === 'setInterval') {
-      const lambdaArg = args[0]?.expr;
-      if (lambdaArg?.kind === 'Arrow') {
-        const freeVars = ctx._collectFreeVars(lambdaArg);
-        if (freeVars.length > 0) {
-          const closureIdx = ctx.lambdaCount++;
-          const prefix = `_closure_${closureIdx}`;
-          const envType = `${prefix}_env`;
-          const fieldDecls = freeVars.map((v: { name: string; ctype: string }) => `${v.ctype} ${v.name};`);
-          ctx._topBlank();
-          ctx.topLevel.push(`typedef struct { ${fieldDecls.join(' ')} } ${envType};`);
-          ctx.topLevel.push(`static ${envType} ${prefix}_captured;`);
-          const closureLines: string[] = [];
-          ctx.pushScope();
-          for (const v of freeVars) {
-            ctx.define(v.name, { ctype: v.ctype, _cAlias: `${prefix}_captured.${v.name}`, varKind: 'let' });
-          }
-          if (lambdaArg.body?.kind === 'Block') ctx.visitBlock(lambdaArg.body, closureLines, 0);
-          ctx.popScope();
-          ctx._topBlank();
-          ctx.topLevel.push(`static void ${prefix}_fn(void) {`);
-          for (const l of closureLines) ctx.topLevel.push('    ' + l);
-          ctx.topLevel.push('}');
-          if (lines !== undefined) {
-            const I = ' '.repeat(ctx.indent * depth);
-            const inits = freeVars.map((v: { name: string; ctype: string }) => `.${v.name} = ${v.name}`).join(', ');
-            lines.push(`${I}${prefix}_captured = (${envType}){ ${inits} };`);
-          }
-          const ms = args[1] ? ctx.exprToC(args[1].expr, lines, depth) : '0';
-          return `tsc_set_interval(${prefix}_fn, ${ms})`;
-        }
-      }
+      // #337: the old freeVars-static path (a top-level static
+      // `_closure_N_captured` snapshot) is removed: fn-local captures live
+      // in the enclosing function's env, so the emitted `._name = name`
+      // init referenced undeclared bare C names (gcc: 'hits' undeclared),
+      // and even where the names resolved the callback mutated the COPY,
+      // not the original — the by-ref capture contract was broken. Fn-local
+      // captures now route through the staged env path below, exactly
+      // like setTimeout.
       let fn;
       const lambdaArg2 = args[0]?.expr;
       if (lambdaArg2?.kind === 'Arrow') {
@@ -167,6 +148,9 @@ export function _dispatchConversion(ctx: CodeGenContext, node: Call, lines: stri
           lines.push(`${I}${closure.envName} *${envLocal} = ${ctx._envAlloc()}(sizeof(${closure.envName}));`);
           lines.push(`${I}*${envLocal} = (${closure.envName})${closure.envInit};`);
           lines.push(`${I}${envGlobal} = ${envLocal};`);
+          // #337: same release contract as setTimeout — the stub interval
+          // fires within the statement, the staged env dies with it.
+          ctx._pushPostStmtCleanup(`${I}tsc_env_release(${envGlobal});`);
           const adapterName = `${closure.closureName}_adapter`;
           ctx.addLambda(`static void ${adapterName}(void) { ${closure.fnName}(${envGlobal}); }`);
           ctx.addLambda('');

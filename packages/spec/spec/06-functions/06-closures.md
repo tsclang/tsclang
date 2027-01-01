@@ -637,7 +637,9 @@ console.log(fn());   // 2 — безопасно, env жив
 // refcount trace: create 1 → copy retain 2 → block release 1 → main release 0 → destroy + dealloc
 ```
 
-**Остаточные keep-alive утечки (осознанное ограничение):** env не освобождается (но и не dangling — leaks only, не UB) для: staged env компиляторных callback-adapter'ов (`_tsc_cb_env_N` в promise.then/catch/finally, таймерах setTimeout/setInterval), временных замыканий в argument position и отброшенных результатов фабричных вызовов. Причина: adapter'ы асинхронных C-API вызываются после смерти statement — release на post-stmt дал бы use-after-free. Плановое решение — интеграция с lifecycle промисов/таймеров.
+**Остаточные keep-alive утечки (осознанное ограничение):** env не освобождается (но и не dangling — leaks only, не UB) для: временных замыканий в argument position и отброшенных результатов фабричных вызовов. Причина: у этих env нет точки, в которой компилятор может доказать смерть — нет binding'а, нет scope-exit.
+
+**Staged env callback-adapter'ов — освобождается (#337, реализовано):** staged env компиляторных trampoline-adapter'ов (`_tsc_cb_env_N` в promise.then/catch/finally, таймерах setTimeout/setInterval, array/map-макросах, groupBy) release'ится **в конце statement**, в котором создан (post-stmt flush, та же очередь, что у IIFE/spawn). Обоснование: все текущие потребители завершают колбэк внутри statement — промисы eager-inline (`_then_0 = adapter(p._result)`), коллекционные макросы синхронны, таймеры на desktop — sync-stub (файрятся внутри вызова). Keep-alive-до-конца-программы был утечкой на каждый staged-стейтмент (контракт и тесты — раздел 11). Попутно исправлен accounting-баг desktop: `tsc_env_dealloc` теперь освобождает через `tsc_free` (раньше — сырой `free()` при рождении через считающий `tsc_malloc` → каждый освобождённый env читался фантомной утечкой в `tsc_debug_live_heap()`). Tech-debt: когда таймеры станут реально асинхронными (libuv loop после выхода из statement), контракт должен смениться с post-stmt release на ownership transfer рантайму.
 
 **Compile error для ref/mut capture в escaping closure:** явный `[x: Ref<T>]`/`[x: Mut<T>]`-захват **сложного** типа в замыкании, которое возвращается из функции, блокируется компилятором — заём стекового значения не может пережить кадр:
 
@@ -816,6 +818,7 @@ TSClang: env = ARC-значение на heap (`tsc_malloc`) — замыкан�
 | `err-capture-move-use` | `[x]` без type = compile error |
 | `err-escaping-{mut,ref}` | Заём примитива в explicit capture (`[x: Mut<i32>]`, `[count: Ref<i32>]`) — `error[E128]` из semantics (#292; до s6 — кодgen-E020 на escaping) |
 | `nested-fn/*` (13 кейсов) | Именованные вложенные функции — раздел 10: shared-cell capture, рекурсия, мутуальная рекурсия, фабрика, границы E020 |
+| `env-release/*` (8 кейсов, 10-async) | #337: staged env освобождается в конце statement — свидетель `tsc_debug_live_heap()` (`native`-принты before/after/end: баланс 1/1/0; утечка давала бы after=2/end=1): then/catch/finally (resolved, cb может не вызываться — release всё равно), setTimeout/setInterval (sync-stub, by-ref мутация fn-локала через env-цепочку), chain (два staged env в двух statement'ах), forEach (в standalone-блоке), for-loop (per-iteration release — утечка стекалась бы до after=4) |
 
 ---
 
@@ -933,7 +936,8 @@ Array_String result = tsc_array_map_String(arr, _closure_0_adapter);
 - File-scope static pointer — **не реентрантно**. Вложенные capturing callbacks не поддерживаются.
 - Приемлемо для TSClang: JS однопоточный, macros синхронные, вложенные capturing callbacks — редкий паттерн.
 - Если captures = 0 (bare lambda), adapter вызывает лямбду с `NULL` env; передаётся adapter всегда (конвенция env-forwarding).
-- Staged env (`_tsc_cb_env_0`) не release'ится после statement — keep-alive до конца программы (см. 6.1): асинхронные adapter'ы вызываются после смерти statement, release дал бы use-after-free.
+- Staged env (`_tsc_cb_env_0`) **release'ится в конце statement, в котором создан** (#337, см. 6.1): каждый текущий потребитель (eager promise, синхронный макрос, sync-stub таймер) завершает колбэк внутри statement, поэтому keep-alive-до-конца-программы был чистой утечкой. Release-строка добавляется в post-stmt flush (та же очередь, что у IIFE/spawn), с точкой с запятой и отступом, запечённым на пуше (флеш пушит raw-строки, а сборка тела функции добавляет свой базовый отступ).
+- Adapter для zero-param колбэка (promise `finally`) — zero-аргументный: `static void _closure_N_adapter(void) { _closure_N_fn(_tsc_cb_env_N); }`; арность выводится из arrow, когда param hint не задан (#337).
 
 ### Тип замыкания с Mut-захватом
 

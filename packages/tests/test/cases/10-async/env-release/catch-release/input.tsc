@@ -1,0 +1,15 @@
+// [R] #337: a staged .catch env is released even though the resolved
+// promise never invokes the callback — staging and release are paired at
+// the statement level, not at callback-invocation time. after=1 is
+// probe's own env; a leaked staged env would read 2. end=0 asserts
+// whole-program balance.
+function probe(): void {
+    let base: i32 = 10;
+    native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    const p: Promise<i32> = { _done: true, _result: 42, _ok: true };
+    const p2 = p.catch((err: i32): i32 => err + base);
+    native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    console.log(p2._result);
+}
+probe();
+native "(void)printf(\"end=%u\\n\", (unsigned)tsc_debug_live_heap());";

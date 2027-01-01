@@ -3972,3 +3972,48 @@ _scalarLeafCall ×2 — композитные interior, deref, opt-box). Фик
 51, 02-syntax/let 38. Спека: 14-stdlib (i64/u64 на любой разрядности),
 13-strict-mode (строка правила), 13-platform-capabilities (bits-описание без
 printf-легаси).
+
+## §120 — #337: staged env release в конце statement (post-stmt flush)
+
+Контракт: staged env колбэк-адаптеров (`_tsc_cb_env_N` — env, поднятый в
+глобал ради by-ref мутации fn-локала) release'ится **в конце statement, в
+котором создан**, через `_pushPostStmtCleanup`/`_flushPostStmtCleanups`
+(codegen.ts :1602) — та же очередь, что у IIFE/spawn. Основание: все 4 семьи
+потребителей `_extractCallbackFn` (array-методы, promise then/catch/finally,
+map.forEach, groupBy через call-dispatch:859) завершают колбэк внутри
+statement; desktop-таймеры — sync-stub (файрится в том же statement).
+
+Готч отступов (пичкает будущие пины): `emitFuncBody` (func.ts :499) эмитит
+тело с depth 0, строки несут relative-indent, а сборка (func.ts :474
+`ctx.addTop('    ' + l)`) добавляет константный +4 КАЖДОЙ строке. Поэтому
+release-пуш запекает отступ на пуше: `${' '.repeat(ctx.indent * depth)}…` —
+прецедент call-dispatch.ts :362 (spawn release). Топ-уровень 4 пр., depth-1 → 8.
+
+6 правок кодогена: release-пуши в method-dispatch (после staged-присваивания),
+conversion.ts setTimeout/setInterval, call-dispatch IIFE (там был ещё
+отсутствующий `;` — нескомпилируемый C); удалён сломанный freeVars-static
+путь setInterval (эмитил `._name = hits` с bare C-имёнами — «'hits'
+undeclared», а где имена резолвились — мутировал COPY, не оригинал; fn-local
+captures теперь идут через staged env, как setTimeout); арность адаптера из
+arrow при незаданном хинте (promise finally: zero-param arrow →
+`_adapter(void)`, хинт forEach-фоллбэк `void *_elem` давал
+`_closure_1_fn(env, _elem)` против 1-аргументной fn — gcc too many arguments).
+
+Пивот от плана в issue: счётчик `_tsc_live_envs` УБРАН, не добавлен —
+scope-local env рождаются через tsc_malloc без инкремента, а умирают через
+общий dealloc с декрементом → дрейф в минус. Свидетель утечек — существующий
+`tsc_debug_live_heap()` (native-принты before/after/end; зелёный баланс
+1/1/0). Staged-сайты сохраняют `ctx._envAlloc()` — унификация с
+`tsc_env_alloc` остаётся tech-debt. NULL-out глобала отклонён (прецедент
+отсутствует). Попутный accounting-фикс runtime.h: desktop `tsc_env_dealloc`
+теперь через `tsc_free` — блоки рождались через считающий tsc_malloc, а
+освождались plain free() (баланс никогда не декрементировался).
+
+Кейсы: 8 новых env-release/* (10-async 259→267), 5 array-пинов 08-collections
++ finally + interval регенерированы (C сменился — дельта ровно release-строка).
+Отдельные bug-issues из разведки: chained-receiver
+`Promise.resolve(5).then(f).then(g)` — мусорный C; IIFE sigArgs — двойной
+инференс (`(int32_t (*)(void *, double))` для i32-литерала — UB-cast).
+Спека: 06-functions/06-closures.md (§6.1, §11, §9), INDEX счётчик.
+Tech-debt: реальные асинхронные таймеры (libuv loop) сменят контракт на
+ownership transfer рантайму.

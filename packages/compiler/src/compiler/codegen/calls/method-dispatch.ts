@@ -1664,19 +1664,34 @@ export function _extractCallbackFn(ctx: CodeGenContext, arg: Argument, lines: st
         lines.push(`${' '.repeat(ctx.indent * depth)}${closure.envName} *${envLocal} = ${ctx._envAlloc()}(sizeof(${closure.envName}));`);
         lines.push(`${' '.repeat(ctx.indent * depth)}*${envLocal} = (${closure.envName})${closure.envInit};`);
         lines.push(`${' '.repeat(ctx.indent * depth)}${envGlobal} = ${envLocal};`);
+        // #337: every consumer of this staged callback (eager promise
+        // resolve, array/map iteration, sync-stub timer fire) finishes the
+        // callback WITHIN the current statement — the staged env is dead
+        // once the statement completes. Queue its release on the post-stmt
+        // flush; indent is baked here because the flush pushes raw lines
+        // and the fn-body join adds its own base indent (same shape as
+        // the spawn release in call-dispatch).
+        ctx._pushPostStmtCleanup(`${' '.repeat(ctx.indent * depth)}tsc_env_release(${envGlobal});`);
         const hint = ctx._lambdaParamHint ?? [];
+        // #337: a hint-less zero-param callback (promise finally) must get a
+        // zero-arg adapter — the old fallback blindly used the forEach
+        // single-arg convention (fn(env, _elem) against a 1-arg fn →
+        // uncompilable C). Derive the arity from the arrow itself when the
+        // hint is not set; a set hint stays authoritative (sort/reduce/then).
+        const arrowParams = expr.kind === 'Arrow' ? (expr.params?.length ?? 0) : -1;
         const adapterParams = hint.length > 0
           ? hint.map((ct: string, i: number) => `${ct} _p${i}`).join(', ')
-          : 'void *_elem';
+          : (arrowParams === 0 ? 'void' : 'void *_elem');
         const adapterArgs = hint.length > 0
           ? hint.map((_ct: string, i: number) => `_p${i}`).join(', ')
-          : '_elem';
+          : (arrowParams === 0 ? '' : '_elem');
         const adapterName = `${closure.closureName}_adapter`;
         ctx.addLambda(`static ${closure.ret} ${adapterName}(${adapterParams}) {`);
+        const callArgs = adapterArgs ? `${envGlobal}, ${adapterArgs}` : envGlobal;
         if (closure.ret === 'void') {
-          ctx.addLambda(`    ${closure.fnName}(${envGlobal}, ${adapterArgs});`);
+          ctx.addLambda(`    ${closure.fnName}(${callArgs});`);
         } else {
-          ctx.addLambda(`    return ${closure.fnName}(${envGlobal}, ${adapterArgs});`);
+          ctx.addLambda(`    return ${closure.fnName}(${callArgs});`);
         }
         ctx.addLambda(`}`);
         ctx.addLambda('');

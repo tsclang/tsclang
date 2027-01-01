@@ -629,7 +629,13 @@ static void tsc_env_dealloc(void *p) {
 }
 #else
 #define tsc_env_alloc(sz) _tsc_xmalloc(sz)
-#define tsc_env_dealloc(p) free(p)
+/* #337: env blocks are born through the counting tsc_malloc on desktop
+   profiles, but tsc_env_dealloc freed them with plain free() — the block
+   never reached tsc_free's balance decrement, so every released closure
+   env read as a phantom leak in tsc_debug_live_heap(). Free through
+   tsc_free to keep the debug balance exact; the staged-env release
+   contract tests witness leaks through tsc_debug_live_heap(). */
+static inline void tsc_env_dealloc(void *p) { tsc_free(p); }
 #endif
 
 static inline void tsc_env_release(void *env) {

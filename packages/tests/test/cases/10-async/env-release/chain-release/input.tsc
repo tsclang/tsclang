@@ -1,0 +1,16 @@
+// [R] #337: two staged .then envs in sequence — each statement releases
+// its own env at its end, so the balance stays flat between them (after=1
+// is probe's own env; a per-statement leak would stack to 3). end=0
+// asserts whole-program balance.
+function probe(): void {
+    let a: i32 = 1;
+    let b: i32 = 2;
+    native "(void)printf(\"before=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    const p0 = Promise.resolve(5 as i32);
+    const p1 = p0.then((v: i32): i32 => v + a);
+    const p2 = p1.then((v: i32): i32 => v + b);
+    native "(void)printf(\"after=%u\\n\", (unsigned)tsc_debug_live_heap());";
+    console.log(p2._result);
+}
+probe();
+native "(void)printf(\"end=%u\\n\", (unsigned)tsc_debug_live_heap());";
