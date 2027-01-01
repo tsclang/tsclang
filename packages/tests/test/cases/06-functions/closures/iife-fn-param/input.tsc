@@ -1,0 +1,10 @@
+// [R] #464: a fn-typed IIFE param must carry its annotation's param/ret
+// C types on the closure symbol (as a plain fn param does, func.ts) — the
+// body's `f(1)` then casts to the real signature instead of inferring the
+// literal arg (double) and the call's return (tsc_closure). Before the fix
+// the inner call read a garbage n: hits printed 1 instead of 2.
+function main(): void {
+    let hits: i32 = 0;
+    ((f: (n: i32) => void): void => { hits++; f(1); })((n: i32): void => { hits += n; });
+    console.log(`${hits}`);
+}

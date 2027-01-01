@@ -242,7 +242,12 @@ export function callToC(ctx: CodeGenContext, node: Call, lines: string[], depth:
           for (const rl of closure.retainLines) lines.push(`${I}${rl}`);
         }
         const argsC = ctx.argsToC(args, lines, depth);
-        const paramTypes = args.map((a: { expr: Expression }) => ctx.inferType(a.expr) ?? 'void *');
+        // #464: the cast must mirror the hoisted fn's emitted signature —
+        // its param C types in order, not the inferred types of the
+        // argument expressions (a bare int literal infers as the
+        // defaultNumber double while the fn takes int32_t — the UB-cast
+        // read garbage). Fallback kept for hoist results without metadata.
+        const paramTypes = closure.paramCts ?? args.map((a: { expr: Expression }) => ctx.inferType(a.expr) ?? 'void *');
         const sigArgs = ['void *', ...paramTypes].join(', ');
         const envName = `_iife_env_${ctx.closureCount - 1}`;
         // #336: non-escaping fast path — the IIFE runs inside this

@@ -1,5 +1,5 @@
 import type { CodeGenContext } from '../../codegen.js';
-import type { New, Argument, TypeAnn, Arrow, FuncExpr, Expression, Param, ClassDecl } from '@tsclang/ast';
+import type { New, Argument, TypeAnn, TypeFunc, Arrow, FuncExpr, Expression, Param, ClassDecl } from '@tsclang/ast';
 import { _isArcPtrType } from '../types/helpers.js';
 interface RtCtorMethod { name: string; }
 interface RtClassField { name?: string; modifiers?: string[]; init?: Expression; decorators?: { name: string }[]; typeAnn?: TypeAnn | null; _ctype?: string; }
@@ -534,6 +534,13 @@ function _hoistArrowImpl(ctx: CodeGenContext, node: Arrow | FuncExpr, retType: s
         symInfo.isPointer = true;
         symInfo.isRefParam = true;
         symInfo.derefType = 'String';
+      }
+      // #464: same fn-typed param contract as plain functions (func.ts) and
+      // capturing closures (closures.ts) — the annotation's param/ret C
+      // types drive calls through this param in the body.
+      if (p.typeAnn?.kind === 'TypeFunc') {
+        symInfo.closureRetType = (p.typeAnn as TypeFunc).ret ? ctx.resolveType((p.typeAnn as TypeFunc).ret!) : 'void';
+        symInfo.closureParamTypes = ((p.typeAnn as TypeFunc).params ?? []).map((pt: TypeAnn) => ctx.resolveType(pt));
       }
       ctx.define(p.name, symInfo);
       if (p.typeAnn && ctx.classes.get(ct)?._userClass) {

@@ -1,0 +1,13 @@
+// [R] #464: the IIFE fn-pointer cast must mirror the hoisted closure's
+// real signature — param C types come from the arrow's typeAnns, not from
+// inferring the argument expressions. A literal `5` infers as f64/double
+// (defaultNumber), while the emitted fn takes int32_t: the mismatched cast
+// routed the value through the wrong register class and the callee read
+// garbage (gcc: "function called through a non-compatible type"; before
+// the fix r printed 2 instead of 5).
+function main(): void {
+    let hits: i32 = 0;
+    const r = ((v: i32): i32 => { hits += 1; return v; })(5);
+    console.log(`${r}`);
+    console.log(`${hits}`);
+}

@@ -1,0 +1,11 @@
+// [R] #464: same contract on the non-capturing (hoistArrow) path — the
+// lambda's fn-typed param carries closureParamTypes/closureRetType, so the
+// inner `f(2)` casts to the annotated signature instead of the inferred
+// literal (double) and an inferred tsc_closure return. Before the fix the
+// call read a garbage n: hits printed 0.
+function main(): void {
+    let hits: i32 = 0;
+    const g = (n: i32): void => { hits += n; };
+    ((f: (n: i32) => void): void => { f(2); })(g);
+    console.log(`${hits}`);
+}

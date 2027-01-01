@@ -1,5 +1,5 @@
 import type { CodeGenContext } from '../../codegen.js';
-import type { TemplateLit, Arrow, FuncExpr, Expression, Param, TypeAnn, Block, SymbolInfo } from '@tsclang/ast';
+import type { TemplateLit, Arrow, FuncExpr, Expression, Param, TypeAnn, TypeFunc, Block, SymbolInfo } from '@tsclang/ast';
 import type { ActiveEnv } from './nested-fns.js';
 import { escapeCString } from '../expr/literals.js';
 import { _guardResultValue } from '../types/helpers.js';
@@ -385,6 +385,11 @@ function _hoistClosureImpl(ctx: CodeGenContext, arrowNode: Arrow | FuncExpr, var
     }
 
     const paramStrs = [`${envName} *env`];
+    // #464: ground truth of the emitted signature, in order — call-site
+    // fn-pointer casts must mirror this, not re-infer from argument
+    // expressions (a bare int literal infers as the defaultNumber double
+    // while the fn takes int32_t — the UB-cast read garbage).
+    const paramCts: string[] = [];
     for (let i = 0; i < (arrowNode.params ?? []).length; i++) {
       const p = arrowNode.params[i];
       // #443: same fixed-array parameter decay as plain functions — the
@@ -396,6 +401,7 @@ function _hoistClosureImpl(ctx: CodeGenContext, arrowNode: Arrow | FuncExpr, var
       }
       const hinted = ctx._lambdaParamHint?.[i];
       const ct = p.typeAnn ? ctx.resolveType(p.typeAnn) : (hinted ?? 'void *');
+      paramCts.push(ct);
       paramStrs.push(ct === 'String *' ? `${ct}${p.name}` : `${ct} ${p.name}`);
     }
 
@@ -437,6 +443,14 @@ function _hoistClosureImpl(ctx: CodeGenContext, arrowNode: Arrow | FuncExpr, var
         symInfo.isPointer = true;
         symInfo.isRefParam = true;
         symInfo.derefType = 'String';
+      }
+      // #464: a fn-typed param carries its annotation's param/ret C types so
+      // calls through it in the body cast to the real signature (the same
+      // contract plain fn params get in func.ts) instead of re-inferring
+      // from call-site argument expressions.
+      if (p.typeAnn?.kind === 'TypeFunc') {
+        symInfo.closureRetType = (p.typeAnn as TypeFunc).ret ? ctx.resolveType((p.typeAnn as TypeFunc).ret!) : 'void';
+        symInfo.closureParamTypes = ((p.typeAnn as TypeFunc).params ?? []).map((pt: TypeAnn) => ctx.resolveType(pt));
       }
       ctx.define(p.name, symInfo);
       // #366: a value-class param of the closure is an owned local of the
@@ -561,7 +575,8 @@ function _hoistClosureImpl(ctx: CodeGenContext, arrowNode: Arrow | FuncExpr, var
       : null;
 
     return { closureName, fnName, envInit, ret, ctype: 'tsc_closure', capturedVars: captured,
-             retainLines, preLines, hasStringCapture, destroyFnName, capturedStringFields, envName, captureModes };
+             retainLines, preLines, hasStringCapture, destroyFnName, capturedStringFields, envName, captureModes,
+             paramCts };
 }
 
 // Wrap a plain function into a tsc_closure value under the env-forwarding

@@ -824,6 +824,9 @@ TSClang: env = ARC-значение на heap (`tsc_malloc`) — замыкан�
 | `stack-env-timer` | #336: `setTimeout` sync-stub non-escaping — стек-форма + инвариант аллокаций |
 | `stack-env-iife` | #336: IIFE-вызов non-escaping — стек-env как аргумент `(&_iife_env_1, five)` + инвариант |
 | `stack-env-iife-guard` | #336: IIFE с вложенной стрелкой в теле — guard отправляет на heap; регресс #467: `tsc_env_retain(env)` на сайте, live-баланс через `tsc_debug_live_heap()` |
+| `iife-int-literal` | #464: IIFE-каст строится из сигнатуры hoisted fn (`paramCts`), не из инференса аргументов — литерал `5` инферится как defaultNumber `double`, fn принимает `int32_t`; до фикса UB-каст читал мусор (`r` печатал 2 вместо 5) |
+| `iife-fn-param` | #464: TypeFunc-параметр замыкания несёт `closureParamTypes`/`closureRetType` (как plain-фн в func.ts) — вызов `f(1)` в теле кастует к аннотированной сигнатуре `(void (*)(void *, int32_t))`, не к инференсу `((tsc_closure (*)(void *, double))`; capturing-путь (hoistClosure) |
+| `iife-fn-param-lambda` | #464: тот же контракт на non-capturing пути (hoistArrow) — внутренний `f(2)` кастует к аннотации |
 | `stack-env-guard-escape` | #336: замок — `forEach` с `fns.push(() => …)` внутри тела остаётся heap (вложенное замыкание + escape) |
 | `stack-env-vardecl-lock` | #336: замок — vardecl-путь (`const f = …`) не тронут фаст-патём (binding переживает statement) |
 
