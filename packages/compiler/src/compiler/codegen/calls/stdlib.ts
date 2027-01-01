@@ -188,6 +188,25 @@ export function _dispatchStdHal(ctx: CodeGenContext, node: Call, lines: string[]
           return `tsc_uart_read()`;
         }
       }
+      // #340: DMA controller — configure/start/busy; completion is signalled
+      // by the canonical ISR->Channel pattern (#330), never by this API.
+      if (_halClass === 'DMA') {
+        if (_halProp === 'configure') {
+          if (!args[0]?.expr || !args[1]?.expr) {
+            throw ctx.errorCode('E418', null, { detail: 'DMA.configure(buf, len) expects a buffer and a byte count' });
+          }
+          // `.data` member access is valid C for any Array_u8 expression —
+          // a variable, a call result, a compound literal; single evaluation.
+          const buf = ctx.exprToC(args[0].expr, lines, depth);
+          const len = ctx.exprToC(args[1].expr, lines, depth);
+          return `tsc_dma_configure(${buf}.data, ${len})`;
+        }
+        if (_halProp === 'start') return 'tsc_dma_start()';
+        if (_halProp === 'busy') {
+          ctx._lastHalRead = 'bool';
+          return 'tsc_dma_busy()';
+        }
+      }
     }
 
     return null;

@@ -45,6 +45,24 @@ typedef enum {
 | `UART.write(byte)` | `tsc_uart_write(byte)` | `void` | ✓ |
 | `UART.read()` | `tsc_uart_read()` | `opt_u8` | ✓ |
 | `UART.available()` | `tsc_uart_available()` | `bool` | ✓ |
+| `DMA.configure(buf, len)` | `tsc_dma_configure(buf.data, len)` | `void` | ✓ |
+| `DMA.start()` | `tsc_dma_start()` | `void` | ✓ |
+| `DMA.busy()` | `tsc_dma_busy()` | `bool` | ✓ |
+
+`DMA.configure(buf, len)` принимает любое выражение типа `u8[]` — эмитится как
+`<exprC>.data`, member-access валиден в C для переменной, результата вызова и
+compound literal; выражение вычисляется один раз. Аргументы обязательны — их
+отсутствие даёт `E418`.
+
+**DMA (#340).** Ни один поддерживаемый MCU-профиль пока не имеет DMA-периферии
+(ATmega328P — без DMA), поэтому обе ветки `hal.h` (`__AVR__` и desktop)
+используют общий честный **instant-completion stub**: `tsc_dma_busy()` возвращает
+`false` сразу после `tsc_dma_start()`. Это не mock-обман, а честная семантика
+«завершения на месте» — паттерн `configure → start → busy` остаётся корректным
+кодом на всех профилях. Профиль с реальным контроллером (ARM DMAC, ESP32 GDMA)
+добавит регистровую ветку вместо stub-блока. Событие завершения драйверится
+каноническим паттерном **ISR → Channel** (#330), а не колбэком из этого API —
+см. `10-async.md`, Паттерн 3 (bulk transfers).
 
 `GPIO.output(pin)` = `GPIO.mode(pin, PinMode.OUTPUT)` — синоним.
 `GPIO.input(pin)` = `GPIO.mode(pin, PinMode.INPUT)` — синоним.
@@ -74,7 +92,12 @@ declare module "std/hal" {
         function init(opts: { baud: u32 }): void       // UBRR0H/L + UCSR0B
         function write(byte: u8): void                  // UDR0
         function read(): u8 | null                      // UDR0 (если RXC0)
-        function available(): boolean                   // UCSR0A & RXC0
+        function available(): boolean                  // UCSR0A & RXC0
+    }
+    namespace DMA {
+        function configure(buf: u8[], len: u32): void  // no peripheral on AVR — stub
+        function start(): void                          // instant completion
+        function busy(): boolean                        // false right after start()
     }
 }
 ```
@@ -92,6 +115,8 @@ declare module "std/hal" {
 - `tsc_i2c_begin()`: `TWBR = ((F_CPU/100000)-16)/2; TWSR = 0`
 - `tsc_spi_begin()`: `SPCR = (1<<SPE)|(1<<MSTR)|(1<<SPR0)`
 - `tsc_uart_available()`: `(UCSR0A & (1<<RXC0)) != 0`
+- `tsc_dma_*`: периферии на ATmega328P нет — общий instant-completion stub
+  (секция после `#endif` в `hal.h`, общая для обеих веток)
 
 ## Тесты
 
@@ -109,3 +134,6 @@ declare module "std/hal" {
 | i2c-begin | `test/cases/14-stdlib/hal/i2c-begin` | ✓ проходит |
 | spi-begin | `test/cases/14-stdlib/hal/spi-begin` | ✓ проходит |
 | err-hal-desktop | `test/cases/14-stdlib/hal/err-hal-desktop` | ✓ проходит |
+| dma-busy-flow | `test/cases/14-stdlib/hal/dma-busy-flow` | ✓ проходит |
+| dma-bulk-pattern | `test/cases/14-stdlib/hal/dma-bulk-pattern` | ✓ проходит |
+| err-dma-desktop | `test/cases/14-stdlib/hal/err-dma-desktop` | ✓ проходит |

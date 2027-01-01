@@ -976,6 +976,7 @@ export function _inferMemberCall(ctx: CodeGenContext, node: Call): string | null
       if (_hc === 'SPI' && _hp === 'transfer') return 'uint8_t';
       if (_hc === 'UART' && _hp === 'read') return 'opt_u8';
       if (_hc === 'UART' && _hp === 'available') return 'bool';
+      if (_hc === 'DMA' && _hp === 'busy') return 'bool';
     }
     const objSymBlob = obj.kind === 'Ident' ? ctx.lookup(obj.name) : null;
     if (objSymBlob?._isBlob) {

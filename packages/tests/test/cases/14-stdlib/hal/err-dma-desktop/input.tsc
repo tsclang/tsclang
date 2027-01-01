@@ -1,0 +1,2 @@
+import { DMA } from "std/hal";
+DMA.start();

@@ -1,0 +1,23 @@
+import { DMA } from "std/hal";
+
+// The canonical bulk-transfer pattern (spec 10-async, Паттерн 3): the DMA
+// completion interrupt signals through a static channel (#330) — a callback
+// from ISR is deliberately not spec'd (reentrancy). Fragment case: the host
+// never fires the ISR, so there is nothing to assert at runtime — the pin
+// holds the target C shape.
+const dmaDone = new Channel<boolean>(1);
+
+@isr("DMA_COMPLETE")
+function onDmaDone(): void {
+    dmaDone.trySend(true);   // ISR-safe: no syscalls, no allocation
+}
+
+function main(): void {
+    let dmaBuf: u8[] = [0, 0, 0, 0];
+    DMA.configure(dmaBuf, 4);
+    DMA.start();
+    const done = dmaDone.tryReceive();
+    if (done != null) {
+        console.log("ok");
+    }
+}

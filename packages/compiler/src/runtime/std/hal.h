@@ -146,3 +146,13 @@ static inline bool   tsc_uart_available(void) { return false; }
 static inline opt_u8 tsc_uart_read(void) { return (opt_u8){ false, 0 }; }
 
 #endif
+
+/* DMA controller (#340). No supported MCU profile has a DMA peripheral yet
+ * (ATmega328P lacks one), so the portable fallback below is an honest
+ * instant-completion stub: busy() is false right after start(). A profile
+ * whose MCU has a controller (ARM DMAC, ESP32 GDMA) will provide the
+ * register-level branch above this block. Completion is signalled by the
+ * canonical ISR->Channel pattern (#330), never by a callback from this API. */
+static inline void tsc_dma_configure(const uint8_t *buf, size_t len) { (void)buf; (void)len; }
+static inline void tsc_dma_start(void) {}
+static inline bool tsc_dma_busy(void) { return false; }

@@ -4063,3 +4063,51 @@ guard-escape/vardecl-lock замки). Реген-волна: 19 staged-пино
 Спека: 06-closures §6.1/§11 (подраздел «Стек-фаст-пат»)/§9, INDEX 2747→2754.
 Tech-debt: при реальной асинхронности таймеров таймер-сайты ОБЯЗАНЫ покинуть
 критерий фаст-пата (guard AST-ный, контракт #337 он не видит).
+
+## §122 — #340: DMA-контроллер в std/hal (configure/start/busy)
+
+Первый hal-namespace, добавленный ПОСЛЕ исходной волны GPIO/I2C/SPI/UART.
+Механика трёхточечная, зеркалит существующие: (1) диспетчер — ветка
+`_halClass === 'DMA'` в `_dispatchStdHal` (codegen/calls/stdlib.ts, после
+UART): `DMA.configure(buf, len)` → `tsc_dma_configure(<exprC>.data, <lenC>)`
+— member-access `.data` валиден в C для ЛЮБОГО Array_u8-выражения (переменная,
+результат вызова, compound literal), поэтому БЕЗ Ident-ограничения (П2);
+отсутствие аргументов → E418 (не сломанный `_data`-фоллбэк). `DMA.start()`
+→ `tsc_dma_start()`, `DMA.busy()` → `tsc_dma_busy()` + `_lastHalRead =
+'bool'`. (2) тип возврата — hardcoded в codegen/types/infer.ts hal-блоке:
+`DMA.busy → 'bool'`. (3) runtime — ОБЩАЯ секция после `#endif` в std/hal.h
+(обе ветки `__AVR__`/desktop): честный instant-completion stub —
+`tsc_dma_busy()` = false сразу после start. Это НЕ mock-обман: ATmega328P
+физически без DMA-периферии, «завершение на месте» — корректная семантика
+для всех профилей; профиль с реальным контроллером (ARM DMAC, ESP32 GDMA)
+подставит регистровую ветку. Событие завершения драйвится каноническим
+ISR→Channel (#330), НЕ колбэком из API (реентерабельность — см. Паттерн 3
+10-async.md). E300-гейт inherited: import `std/hal` вне static-аллокатора
+падает на import-стадии — err-кейс (`err-dma-desktop`, bare `DMA.start()`
+на desktop) зелёный замок с первого прогона.
+
+Готчи: **красный режим для нового hal-namespace** — TS-компилятор молча
+пропускает неизвестный namespace-вызов вербатимно в C (`DMA.start();` →
+c-compare/gcc-red, НЕ E-кейс), поэтому красный = c-compare. **Тип называется
+`boolean`, не `bool`** (E106) — `Channel<boolean>` валиден, `Channel<bool>`
+каскадит E127. **Top-level `let`-массив** эмитится в main-пролог и
+ОСВОБОЖДАЕТСЯ до `_tsc_main()` — DMA-буферы объявлять внутри main (каналы —
+top-level `const`, static BSS — ок). **Фильтр раннера — подстрока пути**:
+`hal/dma` НЕ матчит `err-dma-desktop` — прогонять отдельным фильтром.
+find-подсчёт кейсов ≠ счёт раннера (мультиварианты 13-build считают >1,
+часть папок не от runner.ts) — сверять только прогоном; 14-stdlib
+факт-сверка: 422 (393 + 26 догон #335/#337/#339/#342 + 3 DMA).
+
+Попутные баги (#468, #469 — зарегистрированы, не чинены в #340 — прецедент
+#465/#466): (а) `I2C.write(addr, data)` с не-Ident data-аргументом эмитит
+`'_data'` undeclared (stdlib.ts:153 — фоллбэк до dispatча массивов); DMA
+сознательно обошёл идиому гардом E418. (б) unknown hal-namespace
+метод/член (`DMA.stop()` и т.п.) молча проходит в C вербатимно → C-compile
+error вместо TSClang-диагностики (нужен E-гейт на нераспознанный
+member).
+
+Кейсы: 3 (hal/dma-busy-flow [R] avr — busy-полл; hal/dma-bulk-pattern [F]
+avr — ISR→Channel паттерн; err-dma-desktop [E] E300). Спека:
+14-stdlib-hal.md (таблица функций +3, DMA-блок, AVR-mapping namespace,
+тесты +3), 10-async.md Паттерн 3 переписан на реальный API (снято «не
+реализовано»), INDEX 2754→2783 (14-stdlib 393→422 с догоном +26).

@@ -1,0 +1,15 @@
+import { DMA } from "std/hal";
+
+// #340: the minimal HAL surface — configure/start/busy. On targets without a
+// DMA peripheral (ATmega328P, desktop mock) the transfer completes instantly:
+// busy() is false right after start().
+function main(): void {
+    let buf: u8[] = [1, 2, 3, 4];
+    DMA.configure(buf, 4);
+    DMA.start();
+    if (DMA.busy()) {
+        console.log("busy");
+    } else {
+        console.log("done");
+    }
+}

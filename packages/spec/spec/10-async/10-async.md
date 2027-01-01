@@ -1718,22 +1718,30 @@ while (true) {
 
 `Volatile<T>` гарантирует что компилятор не закэширует чтение в регистре — критично для переменных разделяемых ISR и main loop.
 
-**Паттерн 3: bulk transfers (DMA + событие в канале)** — для SPI flash, ADC burst. Callback из ISR сознательно не спекируется (реентерабельность); сигнал завершения — событие в static-канале (#330). Сам DMA-контроллер в `std/hal` ещё **не реализован** — пример показывает целевой паттерн поверх существующих примитивов:
+**Паттерн 3: bulk transfers (DMA + событие в канале)** — для SPI flash, ADC burst. Callback из ISR сознательно не спекируется (реентерабельность); сигнал завершения — событие в static-канале (#330). DMA-контроллер — `std/hal` API `DMA.configure/start/busy` (#340). Буфер объявляется внутри `main` (top-level `let`-массив эмитится в main-пролог и освобождается до `_tsc_main()`); канал — top-level `const` (static BSS, без heap):
 
 ```typescript
-const dmaBuf: u8[256] = [0, ...]
-const dmaDone = new Channel<bool>(1)   // static BSS, без heap
+import { DMA } from "std/hal";
 
-// configureDma(dmaBuf, 256) — платформенный вызов, не реализовано
+const dmaDone = new Channel<boolean>(1)   // static BSS, без heap
 
 @isr("DMA_COMPLETE")
 function onDmaDone(): void {
     dmaDone.trySend(true)   // ISR-safe: без syscalls и аллокации
 }
 
-// main loop:
-if (dmaDone.tryReceive() != null) process(dmaBuf)
+function main(): void {
+    let dmaBuf: u8[] = [0, ...]            // heap-выделение один раз
+    DMA.configure(dmaBuf, 256)            // tsc_dma_configure(dmaBuf.data, 256)
+    DMA.start()                            // tsc_dma_start()
+    // main loop:
+    const done = dmaDone.tryReceive()
+    if (done != null) process(dmaBuf)     // событие завершения из ISR
+    if (!DMA.busy()) { /* ... */ }        // tsc_dma_busy(): bool, poll-форма
+}
 ```
+
+Ни один поддерживаемый MCU-профиль пока не имеет DMA-периферии (ATmega328P — без DMA), поэтому обе ветки `hal.h` используют честный instant-completion stub: `DMA.busy()` возвращает `false` сразу после `start()` — паттерн остаётся корректным кодом на всех профилях, профиль с реальным контроллером подставит регистровую реализацию. Рабочие примеры: `test/cases/14-stdlib/hal/dma-bulk-pattern`, `dma-busy-flow`.
 
 
 ---
