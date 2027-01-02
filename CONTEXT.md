@@ -4176,9 +4176,9 @@ fetch/HttpServer/WS стабы, FD_SETSIZE=64 Win32), 14-stdlib-io.md —
 (счётчики не двигались: строки = passed-факт; арифметика #340 была на 1
 выше факта, +1 echo-server закрыл разницу).
 
-## §124 — #333: канон var≡let (TDZ, E122 вместо BAD-C) + #470: TDZ в template-интерполяциях
+## §124 — #333: var-биндинги в fn-скоупе (история: канон var≡let) + #470: TDZ в template-интерполяциях
 
-**Канон var (выбор C, три части, эмпирически):** (1) объявления var ≡ let,
+**Канон var — история (выбор C, три части, эмпирически):** (1) объявления var ≡ let,
 включая TDZ — прямое раннее чтение до строки объявления в том же контексте
 → `error[E122]`; имя при этом привязывается к ближайшему function/module
 скоупу (hoistFnScope — переобъявления во вложенных блоках легальны);
@@ -4186,7 +4186,11 @@ fetch/HttpServer/WS стабы, FD_SETSIZE=64 Win32), 14-stdlib-io.md —
 продвижением в static global; вызов до строки объявления видит zero-value).
 (2) var-циклы внутри функций ≡ let (per-iteration cells, замыкания видят
 `0 1 2`). (3) top-level var-циклы — единый биндинг (#298 s3, static global).
-Полный TS var-hoisting объявлений — future work (#471).
+**Суперседед #471 (§126): часть (1) заменена — объявления var теперь
+hoist'ятся полностью (zero-value вместо E122); части (2)/(3) живы с
+оговорками: for-var вне цикла hoist'ится при трипе, forof/forin вне цикла —
+E430. TDZ/E122 остаётся только у let/const; for-init var до строки цикла —
+E122 (граница стадий, не TDZ).**
 
 **Корень раны зоны 3:** `preDeclareStmts` (semantics.ts) передавал
 `hoisted=(varKind==='var')` → `resolveIdent` отдавал 'ok' на раннее чтение,
@@ -4284,3 +4288,69 @@ dispatch: switch по всем 12 типам). Имена планов ADD-F014
 «Строковый enum» — значение-строка), 03-special-types.md (unknown+операторы),
 INDEX.md (615/3052 + дельта-заметка), add.plan.md/add.refactor.plan.md
 (имена ADD-F014).
+
+## §126 — #471: полный TS var-hoisting (сканер → pre-decl → демот)
+
+**Архитектура — три слоя, единый сканер:** `misc/var-hoist.ts`
+`scanVarHoist(ctx, stmts) → Map<name, ctype>` — walk тел с записью decls
+(stmt / for-init / forof-binding, все с blockPath = node-identity цепочка
+Block/Switch; for-decls несут owner-узел For) и uses (path + owners +
+line/col). Trip = ∃ use не C-safe ∨ (stmt+for decls ≥ 2, forof excl).
+C-safe(use) = blockPath(decl) — префикс blockPath(use) ∧ позиция decl ≤
+позиция use; for-decl — owner ∈ use.owners. @static-декларации невидимы
+скану. Границы → `error[E430]` (errorCode с params {detail}): не-скаляр
+(string/массив/класс/указатель), forof/forin-биндинг вне цикла, captured
+(Ident внутри fn/arrow/closure/spawn-границ, shadow-aware), volatile.
+Скаляры: HOIST_SCALARS set + `/^(u?int(8|16|32|64)_t|d(8|16|32|64)(_t)?)$/`.
+Тип — annotation → Literal → callee-инфенс; НИКОГДА `ctx.inferType` в
+сканере (тянет pending fn bodies, переворачивает порядок C-эмиссии).
+TemplateLit expr-части — source-строки, НЕ AST — skipped v1 (недотрип =
+прежнее поведение; follow-up #473).
+
+**Роуты эмиссии — один флаг-контракт:** `SymbolInfo._hoistedVar` +
+`ctx._varHoistPreDecls: Map<name, ctype>` + `ctx._fnBodyScanTarget: Block`
+(one-shot, identity-check в stmt.ts visitBlock между litHeapifyStack.push
+и _preScanNestedFns — прочие ~20 visitBlock-сайтов ложных триггеров не
+дают). Fn-маршрут `ctx.visitFnBody(body, lines, depth)` (codegen.ts,
+3 сайта в func.ts: ISR depth 1 / visitFuncDecl depth 0 — class-методы
+тоже / extension depth 0; finally-restore Map) — эмитит
+`${ct} ${name} = 0;` (ISR — с indent `' '*ctx.indent*depth`, fn-тела
+пост-индентит assembly-консьюмер) + `ctx.define(_hoistedVar)`. Module-маршрут
+(program.ts, скан между `ctx._valueEdges = adj` и #298 s3 статик-флашем —
+после Phase A, реестры уже полны; E129-style isTscError bag для E430 —
+раннеру нужен `error[E430]:` header): push в `_loopVarGlobals` →
+`static ${ct} ${name};` БЕЗ `= 0` (C statics zero-init); s3-промоученные
+имена (`_loopVarGlobal`/`_promotedGlobal`) — flag-extension, не redefine;
+`_funcRefVars`-имена skip (#298 s1). `_cAlias = prefix + name` при
+modulePrefix.
+
+**Демоты:** vardecl.ts — перехват после cell-var-блока
+(`node.varKind==='var' && ctx._varHoistPreDecls?.has(node.name)`) →
+bare no-init early return / присваивание с expectedType из Map;
+control-flow.ts For-сайты :1287/:1326 — `_gsym?._loopVarGlobal === true ||
+_gsym?._hoistedVar === true` → initC = присваивание; dispatch.ts 'VarDecl'
+case-head → `ctx.visitStmtInMain(node)` (top-level For/If/ExprStmt идут
+default → visitStmtInMain сами). forOfBinding (semantics.ts) —
+`declare(…, varKind==='var' ? hoistFnScope)`: var-биндинг переживает pop
+цикла, иначе err-forof попал бы в E122-undeclared до E430.
+
+**Граница for-init:** for-var до строки цикла — E122 (for-init не
+pre-declared: стадийная граница; template-var-tdz-error остался [E] E122
+по этой причине); after-loop — легален (for-var-after-loop [R] → 3).
+
+**Тесты:** 06/hoisting 24 ✓ (9 новых + var-tdz{,-fn}-error [E]→[R]
+zero-value 0 + 13 старых пинов); регрессия ~1900 (02/03/04/05/06/08/09/12)
+0 провалов; 06: 160→169, 3063→3072. Спека: 06-functions (hoisting-секция
+переписана), 02-variables, 16-compiler (E122), 06-closures (3 stale-строки
+«var не hoist'ится внутри функций»), INDEX, book/TOC. Follow-up #473
+(8 пунктов: forof demote, nested-fn scans, mixed redeclare, VarDestruct,
+captured, TemplateLit expr-parts, Match-shadow, null/bigint).
+
+**Готчи:** (а) раннер импортит компилятор из dist — после ЛЮБОГО правки
+src обязателен `pnpm build`, иначе гоняешь stale код; (б) module-статик —
+без `= 0` (C-конвенция), fn-pre-decl — с `= 0`; (в) тестовый input с
+`String` вместо `string` ловит E106 ДО сканера — типы в тестах lowercase;
+(г) INDEX-строки много-дефисных секций парсятся регексом
+`/^\| \`([^\`]+)\` \| (\d+) \|/gm` — считай совпадения по нему, не по ls;
+(д) гх-комментарии с `${…}`-примерами в double quotes едятся bash —
+пиши через --body-file.
