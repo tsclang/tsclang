@@ -4304,8 +4304,8 @@ C-safe(use) = blockPath(decl) — префикс blockPath(use) ∧ позици
 Скаляры: HOIST_SCALARS set + `/^(u?int(8|16|32|64)_t|d(8|16|32|64)(_t)?)$/`.
 Тип — annotation → Literal → callee-инфенс; НИКОГДА `ctx.inferType` в
 сканере (тянет pending fn bodies, переворачивает порядок C-эмиссии).
-TemplateLit expr-части — source-строки, НЕ AST — skipped v1 (недотрип =
-прежнее поведение; follow-up #473).
+TemplateLit expr-части — source-строки, НЕ AST — skipped v1; #473
+спец-обход (считает Ident-хойст-юзами) — см. §128.
 
 **Роуты эмиссии — один флаг-контракт:** `SymbolInfo._hoistedVar` +
 `ctx._varHoistPreDecls: Map<name, ctype>` + `ctx._fnBodyScanTarget: Block`
@@ -4344,7 +4344,8 @@ zero-value 0 + 13 старых пинов); регрессия ~1900 (02/03/04/0
 переписана), 02-variables, 16-compiler (E122), 06-closures (3 stale-строки
 «var не hoist'ится внутри функций»), INDEX, book/TOC. Follow-up #473
 (8 пунктов: forof demote, nested-fn scans, mixed redeclare, VarDestruct,
-captured, TemplateLit expr-parts, Match-shadow, null/bigint).
+captured, TemplateLit expr-parts, Match-shadow, null/bigint) — ЗАКРЫТ,
+см. §128.
 
 **Готчи:** (а) раннер импортит компилятор из dist — после ЛЮБОГО правки
 src обязателен `pnpm build`, иначе гоняешь stale код; (б) module-статик —
@@ -4405,3 +4406,74 @@ err-hal-member-expr-cond; meta.json `{"profile":"avr"}` для embedded);
 E419-тексты пинятся в expected.error — раннер матчит trimmed substrings
 (runner.ts:792-805). Спека: 14-stdlib-avr.md + 14-stdlib-hal.md (разделы
 «Гейты имён»), INDEX.
+
+## §128 — #473: var-hoisting follow-up (forof-демот, nested-тела, VarDestruct, E431) — a5bba652
+
+**Двухслойность var-hoisting (ключевая архитектура):** (а) semantics.ts
+`preDeclareStmts`/`preDeclareDestruct` — прехойст ИМЁН для resolveIdent
+(иначе юз-до-дека = ложный E122 до codegen; destruct: pattern-имена
+obj {name, alias?} / arr {name?}+holes как plain var, declare(…, hoisted),
+покрывает multi-declarator `var a = 1, { x } = pt;`); (б) codegen
+`scanVarHoist` — pre-decl C-клетки + демот эмиссии. Слои согласованы:
+declarePatternItems перезаписывает pre-запись, ранние юзы уже
+зарезолвились против неё (hoisted → ok).
+
+**Три visitFnBody-сайта для вложенных тел (#473 п.2):** nested-fns.ts
+(именованные nested fn), closures.ts:511 (CAPTURING arrows),
+new-expr.ts `_hoistArrowImpl`:594 (THIRD site — non-capturing стрелки
+`let f = (): i32 => …` идут expr/dispatch.ts:902 'Arrow' →
+`ctx.hoistArrow` → new-expr.ts, НЕ через closures-ветку; подход-комментарий
+планировал 2 сайта, red-тест вскрыл третий — closures-ветка просто не
+исполнялась). Через hoistArrow же бесплатно покрылись map/forEach/
+setInterval-колбэки. Готч: `closures.ts` ≠ «все стрелки» — только
+захватывающие; путь эмиссии ищи от dispatch-case, не от файла.
+
+**Сканер-фиксы стейджа 1:** template-var forward-use (TemplateLit
+expr-части — source-строки; спец-обход считает Ident-хойст-юзами);
+match-pattern shadow-capture (shadowed имя в match-arm не выбивает
+captured-гейт); null/bigint init (хойстятся, scalar-гейт пропускает).
+
+**VarDestruct (#473 п.4):** сканер регистрирует pattern-имена как деклы;
+`declCellClass` ЗЕРКАЛИТ выбор эмиссионной ветки destruct.ts — annotated
+obj → move-copy (`var { x }: Pt = p` — клетка поля, `p = (Pt){0}` в
+демоте), tuple/Array_ elem → копия элемента, un-annotated borrow-ветка
+(указатель) — не хойстится (pointer cells never hoist). Демот-гейты
+`ctx.lookup(alias)?._hoistedVar === true` во всех бинд-ветках destruct.ts
+(deferredAnon, ObjLit, annotated-move, obj-fallback, tuple, Array_
+regular, arr-fallback). Порядок E430-гейтов: E431 (destruct-exempt) →
+tripped → captured («is captured by a nested function …») → unknown
+(«destructured without a statically known type … annotate») → borrow
+(«borrows 'int32_t *' … annotate to move-copy») → volatile → non-scalar.
+
+**forof/forin var (#473 п.1):** `forOfBinding` hoistFnScope выживает pop
+цикла → биндинг fn-скоупный; демот присваиванием на каждую итерацию;
+юз ПОСЛЕ цикла легален (последнее значение). Non-scalar elem с чтением
+вне итерации → E430. Паттерн-биндинги `for (var { x } of …)` остаются
+loop-scoped (E122 после цикла) — демота паттерна в общую клетку нет.
+E122-границы стадий: юз for-init/forof var ДО строки цикла = E122
+(pre-decl не тянется выше цикла).
+
+**E431 mixed-type redeclare:** `var x: i32 = 1; … var x: f64 = 2.0;` —
+первая декларация владеет клеткой (TS2403-парити); destruct-деклы exempt
+(borrow-клетка — эмиссионная деталь, TS-тип поля не меняет).
+
+**Границы покрытия (зарегистрированы):** stdlib-колбэки через голый
+visitBlock (reactive effect/computed, ws-хендлеры — stdlib.ts
+:383/:453/:548/:594/:632, emit-helpers.ts:114/:397) НЕ сканируются —
+молчаливый C-фейл вместо E430 → #476. forof по string-литерал-массиву —
+биндинг int32_t вместо String (pre-existing, elemType-выбор forof-литерала
+вне диффа #473) → #475. captured-гейт из #471 существовал без теста —
+добавлен err-var-captured-hoist (граница задокументирована спекой).
+
+**Тесты/спека:** +15 06-functions/hoisting (сьют 24→39), 06: 169→184;
+полная регрессия 16 фаз ~3000 ✓ (02 161, 03 ~620, 04 302, 05 61, 07 105,
+08 ~363, 09 264, 10 ~269, 11 52, 12 35, 13 134, 14 ~426, 15 25, 16 66,
+book 6). Спека: 06-functions (hoisting-раздел, границы E430/E122/E431),
+05-for-of (снята устаревшая «var не hoist'ится внутри функций»),
+02-variables (обе сводные строки), INDEX.
+
+**Готчи:** (а) grep-фильтр runner-вывода `| tail -1` давал пустой счётчик
+— tail -2 или полный tail; (б) win32 grep -rl даёт пути с `\` — awk на
+них фаталил, для скана корпуса node -e; (в) CRLF ломает comm/sed-сверку
+списков (сортировка сбита \r) — сверяй прямым grep имён; (г) счётчики
+Index/corpus сверяй с фактическим `find … | wc -l`, а не с памяти.
