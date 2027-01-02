@@ -4354,3 +4354,54 @@ src обязателен `pnpm build`, иначе гоняешь stale код; (
 `/^\| \`([^\`]+)\` \| (\d+) \|/gm` — считай совпадения по нему, не по ls;
 (д) гх-комментарии с `${…}`-примерами в double quotes едятся bash —
 пиши через --body-file.
+
+## §127 — #469+#472: E419-гейты имён std-модулей (import/call/closed-map/value-position)
+
+**Механика (общая):** diag E419 ({detail}-строка) + did-you-mean при
+Левенштейне < 3 (`_editDistance`, экспорт emit-helpers), lookup-guard —
+пользовательский символ с тем же именем не перехватывается. Import-гейт:
+опциональное `knownNames?: string[]` в StdlibModule (stdlib-registry),
+проверяется в `handleStdlibImport` ПОСЛЕ platformCheck ДО handler'ов
+(семантика декларирует импорты слепо — codegen раньше не валидировал).
+Call-гейт: карта known-members рядом с диспатч-ветками (`_HAL_MEMBERS`
+calls/stdlib.ts, `_AVR_OBJ_MEMBERS` calls/builtin.ts — обе экспорт,
+синхронны веткам), throw в конце диспатча.
+
+**#472 — четыре гейта за пределами #469:** (1) std/avr import knownNames
+ПРОИЗВОДНЫЙ от `Object.keys(_AVR_FUNC_MAP)` + SleepMode + avr/ADC/PWM
+(карты перенесены выше STDLIB_MODULES — TDZ; hand-copy дрейфил бы);
+`_handleStdAvr` else-ветка регистрирует объекты явно (avr/ADC/PWM only),
+unknown имя остаётся незарегистрированным (→ E419 на call, как std/nes).
+(2) call-гейт `_AVR_OBJ_MEMBERS`. (3) SleepMode — закрытая карта в
+`_avrSleepModeToC` (прежде фолбэк `SLEEP_MODE_<UPPER>` для любого X —
+4-я дыра, найдена при реализации, та же семья). (4) PinMode — закрытая
+карта в expr/dispatch Member-ветке с user-guard
+`!ctx.lookup('PinMode') && !ctx.classes.has('PinMode')` —
+пользовательский enum теперь shadow'ит builtin как в TS (раньше builtin
+молча перекрывал пользовательский символ).
+
+**Value-position гейт (там же, после PinMode-ветки):** member-expr БЕЗ
+вызова на hal (`ctx._stdHalImported && !ctx.lookup(name)` →
+`_HAL_MEMBERS`) и avr (`sym._isAvrObj` → `_AVR_OBJ_MEMBERS`): все члены
+call-only, C-символа нет — известный → `is call-only — write 'X.y()'`,
+неизвестный → not-a-member + did-you-mean. Routing-инвариант:
+члены-ВЫЗОВЫ идут через call-диспетчер (`_dispatchStdHal`/
+`_dispatchBuiltin`, callee-Member) и не зацеплены гейтом; гейт живёт
+только в exprToC value-позиции; `avr.sleep(SleepMode.Idle)`-аргументы
+резолвятся до гейта через `_avrSleepModeToC`/PinMode-ветку.
+Import-cycle безопасен: calls/* импортят из codegen.js/ast type-only.
+
+**Ключ-файндинг:** БЕЗ импорта `PinMode.X`/`DMA.X` уже падают E122
+undeclared identifier (hal/avr-неймспейсы — не scope-символы, голый
+Ident → verbatim → семантика E122) — дыры существуют только при
+состоявшемся импорте; запланированный PinMode import-гейт DROPPED
+(churn без дыры).
+
+**Тесты/спека:** +6 [E] 14-stdlib (avr: err-avr-unknown-import,
+err-avr-unknown-obj-method, err-sleepmode-unknown-member; hal:
+err-pinmode-unknown-member, err-hal-member-expr-value,
+err-hal-member-expr-cond; meta.json `{"profile":"avr"}` для embedded);
+14-stdlib 426→432, 3072→3078; регрессия 06/07/02/03 = 1050 ✓.
+E419-тексты пинятся в expected.error — раннер матчит trimmed substrings
+(runner.ts:792-805). Спека: 14-stdlib-avr.md + 14-stdlib-hal.md (разделы
+«Гейты имён»), INDEX.
