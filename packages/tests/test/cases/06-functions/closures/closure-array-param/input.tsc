@@ -1,0 +1,12 @@
+// [R] #466 sibling: a fn param annotated `(() => i32)[]` was typed as a
+// single `tsc_closure` (the same stale resolveType special case) — the
+// caller passed a whole Array_tsc_closure struct into it and `cbs[0]()`
+// read garbage through a type-confused slot. The fix types the param
+// `Array_tsc_closure cbs` — a by-value struct copy, parity with regular
+// by-value array params (`run(xs: Array<i32>)` → `Array_i32 xs`).
+function callFirst(cbs: (() => i32)[]): i32 {
+    return cbs[0]();
+}
+let fns: (() => i32)[] = [];
+fns.push((): i32 => 42);
+console.log(callFirst(fns));

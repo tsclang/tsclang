@@ -40,7 +40,7 @@ int main(void) {
     tsc_closure _lit_1[] = {makeCounter(), makeCounter()};
     tsc_closure *_d_2 = (tsc_closure*)_tsc_arr_data_alloc(2 * sizeof(tsc_closure));
     memcpy(_d_2, _lit_1, 2 * sizeof(tsc_closure));
-    const Array_tsc_closure fns = {.data = _d_2, .length = 2, .capacity = 2};
+    Array_tsc_closure fns = {.data = _d_2, .length = 2, .capacity = 2};
     tsc_out_f64((double)(((double (*)(void *))fns.data[0].fn)(fns.data[0].env)));
     tsc_out_ch('\n');
     tsc_out_f64((double)(((double (*)(void *))fns.data[0].fn)(fns.data[0].env)));

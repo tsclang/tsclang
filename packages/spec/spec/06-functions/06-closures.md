@@ -96,6 +96,8 @@ Class/array захватываются pointer'ом всегда (D4) — рас
 
 **Мутации-приёмники на pointer-captured массиве (#465):** env-поле держит `Array_X *`, ident в теле читается как сырой указатель `env->arr`. Диспетчер методов режет element ident с POINTEE (`derefType`), не с указателя — суффикс ` *` больше не попадает в имя макроса (было `tsc_array_push_tsc_closure *`, невалидный C). Value-сайты (`.length`/`.capacity`, колбэк-макросы с копией заголовка: forEach/map/…) читают через разыменование `(*env->arr)`; адресные макросы (`Array_X *_a_ = (arr)`: push/pop/free/resize/…) получают сырой указатель без `&` — он уже является адресом, `&` давал бы `Array_X **`. Cleanup-регистрация (free, resize/reallocate-перегенерация) для `_closureEnvVar`-полей не эмитится — массивом владеет enclosing-frame, free в callback-скопе был бы преждевременным double-free. Свидетель: `closure-capture-array-push` ([R], 3+2).
 
+**Типизация массивов замыканий (#466):** аннотация массива замыканий — `(() => i32)[]`, `((i32) => i32)[]` — резолвится в managed-структуру `Array_tsc_closure`, ровно как TypeRef-спеллинг `Array<() => i32>` (устаревший special case возвращал голый `tsc_closure` — остаток убранной эры native-C-array). Следствия единого ctype: (а) const-promotion подавляет C-`const` — массив interior-mutable, `push` после `const`-декларации легален как в TS; раньше подавление не срабатывало, promoted `static const Array_tsc_closure` уходил в rodata и первый `push` сегфолтил; (б) параметр функции с такой аннотацией типизируется by-value структурой `Array_tsc_closure cbs` — паритет с обычными массиво-параметрами (`run(xs: Array<i32>)` → `Array_i32 xs`): callee фрит копию на выходе, caller обязан `let`/move; раньше параметр типизировался одной замыкающей структурой и caller передавал в неё весь Array struct (type confusion). Имена функций не меняются: `mangleParams` работает на AST-уровне (`run(cbs: (() => i32)[])` → `run_Array_fn_i32`). Свидетели: `closure-array-const-promotion`, `closure-array-param` ([R]).
+
 Обоснование: П2 (TS compat) — основное использование closures = shared mutable state. Без reference capture closures бесполезны для class/array.
 
 **Статус: ✅ Решено. Реализовано.**
@@ -779,6 +781,8 @@ TSClang: env = ARC-значение на heap (`tsc_malloc`) — замыкан�
 | `closure-capture-array-reference` | Array reference, mutation видна снаружи |
 | `closure-capture-class-mutation` | Class mutation через closure, count = 3 |
 | `closure-capture-array-push` | push в pointer-captured массив из тела замыкания: имя макроса без ` *`, сырой указатель в адресные макросы, deref в value-сайтах, cleanup пропущен (#465, [R], 3+2) |
+| `closure-array-const-promotion` | `const fns: (() => i32)[]` без C-const: аннотация резолвится в `Array_tsc_closure`, подавление interior-mutable срабатывает, push в static-storage без rodata-сегфолта (#466, [R]) |
+| `closure-array-param` | Параметр `cbs: (() => i32)[]` — by-value `Array_tsc_closure` struct-copy, callee фрит копию, `cbs[0]()` без type confusion (#466, [R]) |
 | `nested-closures` | Outer + inner, pointer chain, mutations видны |
 | `transitive-capture` | Closure из функции, примитив capture |
 | `closure-multi-capture` | Несколько переменных разных типов |

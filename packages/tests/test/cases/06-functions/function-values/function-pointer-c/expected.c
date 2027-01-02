@@ -20,7 +20,7 @@ int main(void) {
     tsc_closure _lit_0[] = {(tsc_closure){.env = NULL, .fn = (void*)_fn_adapter_0_square_i32}};
     tsc_closure *_d_1 = (tsc_closure*)_tsc_arr_data_alloc(1 * sizeof(tsc_closure));
     memcpy(_d_1, _lit_0, 1 * sizeof(tsc_closure));
-    const Array_tsc_closure fns = {.data = _d_1, .length = 1, .capacity = 1};
+    Array_tsc_closure fns = {.data = _d_1, .length = 1, .capacity = 1};
     tsc_out_i32(((int32_t (*)(void *, int32_t))fns.data[0].fn)(fns.data[0].env, 4));
     tsc_out_ch('\n');
     tsc_array_free_tsc_closure(&fns);

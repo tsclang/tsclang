@@ -16,6 +16,15 @@
 
 После move `a` обнуляется, доступ к `a` — ошибка компиляции (`E002: use after move`).
 
+**Interior-mutable suppression — для всех managed-array ctype (#466).** Подавление
+C-const на `const`-декларациях срабатывает по резолвнутому ctype: массив
+замыканий в любой записи — `(() => i32)[]` и `Array<() => i32>` — резолвится в
+`Array_tsc_closure`, поэтому `const fns: (() => i32)[]` не получает
+квалификатор, `fns.push(...)` легален (раньше bracket-аннотация резолвилась в
+голый `tsc_closure` и promoted `static const` уходил в rodata — push
+сегфолтил). Параметр с такой аннотацией — обычный by-value массиво-параметр,
+паритет с `Array_i32`. Подробности и свидетели — [06-closures.md](../06-functions/06-closures.md).
+
 **Перенос cleanup (#360).** Вместе с ownership к `b` переходит и регистрация
 `tsc_array_free_T(&a)` → `tsc_array_free_T(&b)` (рамка объявления `b`): выход
 из scope освобождает payload ровно один раз. Источник без регистрации —

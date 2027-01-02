@@ -1,7 +1,7 @@
 #include "runtime.h"
 
-typedef struct { int32_t *data; size_t length; size_t capacity; } Array_i32;
 typedef struct { tsc_closure *data; size_t length; size_t capacity; } Array_tsc_closure;
+typedef struct { int32_t *data; size_t length; size_t capacity; } Array_i32;
 
 #define tsc_array_free_tsc_closure(arr) do { Array_tsc_closure *_a_ = (arr); if (_a_->data) { for (size_t _i_ = 0; _i_ < _a_->length; _i_++) tsc_env_release(_a_->data[_i_].env); if (_a_->capacity > 0) _tsc_arr_data_free(_a_->data); } _a_->data = NULL; _a_->length = 0; _a_->capacity = 0; } while(0)
 #define tsc_array_push_tsc_closure(arr, ...) do { Array_tsc_closure *_a_ = (arr); tsc_closure _v_ = (__VA_ARGS__); if (_a_->length >= _a_->capacity) { size_t _nc_ = _a_->capacity == 0 ? 8 : _a_->capacity * 2; _a_->data = (tsc_closure*)_tsc_arr_data_realloc(_a_->data, _nc_ * sizeof(tsc_closure)); _a_->capacity = _nc_; } _a_->data[_a_->length++] = _v_; } while(0)
@@ -51,7 +51,7 @@ void probe(void) {
     int32_t *_d_1 = (int32_t*)_tsc_arr_data_alloc(2 * sizeof(int32_t));
     memcpy(_d_1, _lit_0, 2 * sizeof(int32_t));
     Array_i32 xs = {.data = _d_1, .length = 2, .capacity = 2};
-    const Array_tsc_closure fns = {0};
+    Array_tsc_closure fns = {0};
     tsc_env_retain(env);
     _closure_1_env *_cb_env_3 = tsc_malloc(sizeof(_closure_1_env));
     *_cb_env_3 = (_closure_1_env){._hdr = {._refcount = 1, ._destroy = _closure_1_destroy}, .fns = &fns, ._outer = env};

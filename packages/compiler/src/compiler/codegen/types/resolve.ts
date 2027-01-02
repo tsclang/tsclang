@@ -240,8 +240,17 @@ export function resolveType(ctx: CodeGenContext, typeNode: TypeAnn | string | nu
     }
 
     if (typeNode.kind === 'TypeArray') {
-      // Function pointer arrays use native C array syntax, not Array_T struct
-      if (typeNode.element?.kind === 'TypeFunc') return 'tsc_closure';
+      // #466: no special case for TypeFunc elements — a closure array
+      // resolves to the managed `Array_tsc_closure` struct like every other
+      // element type (the `Array<() => T>` TypeRef spelling already did).
+      // The old bare `tsc_closure` return was a leftover of the removed
+      // native-C-array era: the vardecl _fnElem branch emits the struct and
+      // defines the symbol with ctype `Array_tsc_closure`, so local decisions
+      // keyed on resolveType (the const-qualifier suppression, fn params,
+      // fields, return types) saw a type-confused single-closure ctype —
+      // a `const` decl promoted to `static const` landed in rodata and the
+      // first push segfaulted; a `(() => i32)[]` param received the whole
+      // Array struct typed as one closure.
       const et = ctx.resolveType(typeNode.element);
       // #361: @heap class elements name the bare class (Array_Node), not the
       // pointer-mangled ident (Array_Node__) — macros match the C pair

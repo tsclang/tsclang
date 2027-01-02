@@ -1,0 +1,14 @@
+// [R] #466: a top-level `const` with a closure-typed array annotation must
+// NOT get a C `const` qualifier. resolveType used to return bare
+// `tsc_closure` for `(() => i32)[]` (stale "native C array syntax" special
+// case), so the interior-mutable-collection suppression never fired — the
+// promoted `static const Array_tsc_closure` landed in read-only memory and
+// the first push segfaulted.
+const fns: (() => i32)[] = [];
+function probe(): void {
+    let hits: i32 = 0;
+    const xs: Array<i32> = [1, 2];
+    xs.forEach(x => { hits += x; fns.push((): i32 => hits); });
+    console.log(fns[0]());
+}
+probe();
