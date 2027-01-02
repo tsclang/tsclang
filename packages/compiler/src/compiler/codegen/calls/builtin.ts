@@ -1,5 +1,17 @@
 import type { Call } from '@tsclang/ast';
 import type { CodeGenContext } from '../../codegen.js';
+import { _editDistance } from '../misc/emit-helpers.js';
+
+// #472: known std/avr call-only objects and their members, for the
+// unknown-member gate at the end of the _isAvrObj dispatch. Keep the
+// object-name list in sync with the 'std/avr' knownNames entry in
+// stdlib-registry.ts.
+export const _AVR_OBJ_MEMBERS: Record<string, string[]> = {
+  avr: ['sleep', 'watchdogReset'],
+  ADC: ['read'],
+  PWM: ['setDuty'],
+};
+
 export function _dispatchBuiltin(ctx: CodeGenContext, node: Call, lines: string[], depth: number) {
     const { callee, args } = node;
     if (callee.kind === 'Member' && callee.object.kind === 'Ident' && callee.object.name === 'console') {
@@ -49,6 +61,22 @@ export function _dispatchBuiltin(ctx: CodeGenContext, node: Call, lines: string[
           const ch = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : '0';
           const duty = args[1] ? ctx.exprToC(args[1].expr, lines, depth) : '0';
           return `tsc_pwm_set_duty(${ch}, ${duty})`;
+        }
+        // #472: a known avr object with an unrecognized member must be a
+        // TSClang diagnostic, not a verbatim `avr.nonexistent();` in the C
+        // output (which fails as "undeclared" at gcc).
+        const _avrKnown = _AVR_OBJ_MEMBERS[objName];
+        if (_avrKnown) {
+          let _sug: string | null = null;
+          let _best = 3; // max edit distance for a suggestion (E130 convention)
+          for (const m of _avrKnown) {
+            const d = _editDistance(prop, m);
+            if (d < _best) { _best = d; _sug = m; }
+          }
+          throw ctx.errorCode('E419', node, {
+            detail: `std/avr: ${objName}.${prop} is not an avr member (known: ${_avrKnown.join(', ')})`
+              + (_sug ? ` — did you mean '${_sug}'?` : ''),
+          });
         }
       }
     }

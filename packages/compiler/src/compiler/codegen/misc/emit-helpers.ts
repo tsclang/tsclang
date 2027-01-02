@@ -762,7 +762,23 @@ export function _avrSleepModeToC(ctx: CodeGenContext, node: Expression) {
         PowerDown: 'SLEEP_MODE_PWR_DOWN', PowerSave: 'SLEEP_MODE_PWR_SAVE',
         Standby: 'SLEEP_MODE_STANDBY', ExtStandby: 'SLEEP_MODE_EXT_STANDBY',
       };
-      return (map as Record<string, string>)[node.prop] ?? `SLEEP_MODE_${node.prop.toUpperCase()}`;
+      // #472: closed member set — the SLEEP_MODE_<X> fallback used to emit
+      // an undeclared C identifier verbatim.
+      const _hit = (map as Record<string, string>)[node.prop];
+      if (!_hit) {
+        const _known = Object.keys(map);
+        let _sug: string | null = null;
+        let _best = 3; // max edit distance for a suggestion (E130 convention)
+        for (const m of _known) {
+          const d = _editDistance(node.prop, m);
+          if (d < _best) { _best = d; _sug = m; }
+        }
+        throw ctx.errorCode('E419', node, {
+          detail: `std/avr: SleepMode.${node.prop} is not a sleep mode (known: ${_known.join(', ')})`
+            + (_sug ? ` — did you mean '${_sug}'?` : ''),
+        });
+      }
+      return _hit;
     }
     return ctx.exprToC(node, [], 0);
 }

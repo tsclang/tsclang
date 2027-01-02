@@ -24,6 +24,22 @@ interface StdlibModule {
   knownNames?: string[];
 }
 
+// std/avr function exports: source name → C function. Declared above
+// STDLIB_MODULES so the 'std/avr' entry can derive its knownNames (a
+// hand-maintained copy would drift).
+const _AVR_FUNC_MAP = {
+  pinMode: 'tsc_avr_pin_mode', digitalWrite: 'tsc_avr_digital_write',
+  digitalRead: 'tsc_avr_digital_read', delay: 'tsc_avr_delay',
+  delayMicroseconds: 'tsc_avr_delay_us', serialBegin: 'tsc_avr_serial_begin',
+  serialWrite: 'tsc_avr_serial_write', serialRead: 'tsc_avr_serial_read',
+  serialAvailable: 'tsc_avr_serial_available', analogWrite: 'tsc_avr_analog_write',
+  interruptEnable: 'tsc_avr_interrupt_enable', interruptDisable: 'tsc_avr_interrupt_disable',
+};
+
+const _AVR_RETURN_TYPES = {
+  digitalRead: 'bool', serialAvailable: 'bool', serialRead: 'uint8_t',
+};
+
 export const LANGUAGE_BUILTINS = new Set([
   'true', 'false', 'null', 'undefined',
   'console', 'Math', 'performance', 'Date', 'JSON', 'process', 'Object',
@@ -50,9 +66,15 @@ export const STDLIB_MODULES: Record<string, StdlibModule> = {
     },
   },
 
+  // #472: closed export set (the functions plus SleepMode and the three
+  // call-only objects) — unknown imports fail as E419 at the gate instead
+  // of registering as `_avr_<name>` objects that pass through to C
+  // verbatim. Keep the object list in sync with _AVR_OBJ_MEMBERS in
+  // codegen/calls/builtin.ts.
   'std/avr': {
     include: 'std/avr.h',
     handler: '_handleStdAvr',
+    knownNames: [...Object.keys(_AVR_FUNC_MAP), 'SleepMode', 'avr', 'ADC', 'PWM'],
   },
 
   'std/random': {
@@ -150,19 +172,6 @@ const _LIBC_VARIADIC = new Set([
   'printf', 'vprintf', 'fprintf', 'vfprintf', 'sprintf', 'vsprintf',
   'snprintf', 'vsnprintf', 'scanf', 'sscanf', 'fscanf',
 ]);
-
-const _AVR_FUNC_MAP = {
-  pinMode: 'tsc_avr_pin_mode', digitalWrite: 'tsc_avr_digital_write',
-  digitalRead: 'tsc_avr_digital_read', delay: 'tsc_avr_delay',
-  delayMicroseconds: 'tsc_avr_delay_us', serialBegin: 'tsc_avr_serial_begin',
-  serialWrite: 'tsc_avr_serial_write', serialRead: 'tsc_avr_serial_read',
-  serialAvailable: 'tsc_avr_serial_available', analogWrite: 'tsc_avr_analog_write',
-  interruptEnable: 'tsc_avr_interrupt_enable', interruptDisable: 'tsc_avr_interrupt_disable',
-};
-
-const _AVR_RETURN_TYPES = {
-  digitalRead: 'bool', serialAvailable: 'bool', serialRead: 'uint8_t',
-};
 
 // std/nes exports (#329): readJoy1/2 are static inline functions in
 // runtime_nes.h, PAD_* are its #define masks — C names map 1:1.
@@ -308,7 +317,11 @@ export const STDLIB_HANDLERS: Record<string, (ctx: CodeGenContext, node: Import)
           ctype: _rt ?? 'void', funcName: (_AVR_FUNC_MAP as Record<string, string>)[name], varKind: 'const',
           _suppressVoidWarning: !!_rt,
         });
-      } else {
+      } else if (name === 'avr' || name === 'ADC' || name === 'PWM') {
+        // #472: only the three call-only objects register as avr objects;
+        // unknown names stay unregistered (the knownNames import gate has
+        // already rejected them, and a stray one would raise E419 at the
+        // use site like std/nes does).
         ctx.define(name, { ctype: '_avr_' + name, varKind: 'const', _isAvrObj: true, _avrName: name });
       }
     }

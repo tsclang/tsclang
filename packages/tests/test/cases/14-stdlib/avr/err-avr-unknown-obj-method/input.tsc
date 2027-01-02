@@ -1,0 +1,6 @@
+// #472: a call on a known std/avr object with an unknown member must fail
+// as a TSClang diagnostic — it used to pass through to C verbatim
+// (avr.nonexistent(); → gcc "undeclared").
+import { avr } from "std/avr";
+
+avr.nonexistent();

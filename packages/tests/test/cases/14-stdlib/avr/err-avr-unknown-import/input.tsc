@@ -1,0 +1,6 @@
+// #472: a typo'd std/avr export must fail at the import gate — unknown
+// names used to register as `_avr_<name>` objects and pass to C verbatim
+// (gcc "undeclared").
+import { delayy } from "std/avr";
+
+delayy(100);

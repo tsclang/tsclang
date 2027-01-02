@@ -1,0 +1,6 @@
+// #472: a hal member in value position (no call) has no C symbol — the
+// generic fallback used to emit `DMA.busy` verbatim. Known member → the
+// call-only diagnostic.
+import { DMA } from "std/hal";
+
+const b = DMA.busy;

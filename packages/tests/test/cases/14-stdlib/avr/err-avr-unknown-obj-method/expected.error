@@ -1,0 +1,2 @@
+std/avr: avr.nonexistent is not an avr member (known: sleep, watchdogReset)
+error[E419]

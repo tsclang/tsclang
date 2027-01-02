@@ -1,0 +1,6 @@
+// #472: an unknown SleepMode member must fail as E419 — the
+// SLEEP_MODE_<X> fallback used to emit an undeclared C identifier
+// verbatim.
+import { avr, SleepMode } from "std/avr";
+
+avr.sleep(SleepMode.PwrSave);

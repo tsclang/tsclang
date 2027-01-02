@@ -170,6 +170,34 @@ Semihosting требует подключённого отладчика; про
 
 Retro-таргеты без UART (nes, genesis): `process.std*` — ошибка E300.
 
+## Гейты имён (#472)
+
+Механика #469 (E419 + did-you-mean при расстоянии Левенштейна < 3,
+lookup-guard для пользовательских символов), распространённая на std/avr.
+Прежде `_handleStdAvr` регистрировал **любое** неизвестное имя импорта как
+объект `_avr_<name>` — `avr.nonexistent()` и `SleepMode.Bogus` проходили
+в C вербатимно (gcc «undeclared»).
+
+- **Import-гейт** — `knownNames` модуля, производный от
+  `Object.keys(_AVR_FUNC_MAP)` + `SleepMode` + объекты `avr`/`ADC`/`PWM`
+  (карты объявлены выше `STDLIB_MODULES`, список не дрейфит):
+  `import { delayy }` → `'std/avr' has no export 'delayy' (known: …) — did
+  you mean 'delay'?` на строке импорта. Handler регистрирует объекты
+  явно (avr/ADC/PWM only) — неизвестное имя остаётся незарегистрированным.
+- **Call-гейт** — карта `_AVR_OBJ_MEMBERS` в `calls/builtin.ts`
+  (`avr: sleep, watchdogReset; ADC: read; PWM: setDuty`): известный объект
+  с неизвестным членом → `std/avr: avr.nonexistent is not an avr member
+  (known: sleep, watchdogReset)`.
+- **SleepMode** — закрытая карта в `_avrSleepModeToC` (emit-helpers):
+  прежде фолбэк `SLEEP_MODE_<UPPER>` для любого X. `SleepMode.PwrSave` →
+  `std/avr: SleepMode.PwrSave is not a sleep mode (known: Idle, ADC,
+  PowerDown, PowerSave, Standby, ExtStandby) — did you mean 'PowerSave'?`.
+- **Value-позиция** — `const b = avr.sleep;` и прочие member-expr без
+  вызова: все члены std/avr call-only, гейт в expr-dispatch (общий с
+  std/hal) → `std/avr: avr.sleep is call-only — write 'avr.sleep()'` /
+  not-an-avr-member + did-you-mean. См. `14-stdlib-hal.md`, «Гейты имён
+  #472».
+
 ## Тесты
 
 | Тест | Файл | Статус |
@@ -187,4 +215,7 @@ Retro-таргеты без UART (nes, genesis): `process.std*` — ошибка
 | analog-write | `test/cases/14-stdlib/avr/analog-write` | ✓ проходит |
 | console.log × 5 | `test/cases/14-stdlib/console-avr/*` | ✓ [R] simavr, байт-в-байт |
 | io-stdout-uart | `test/cases/14-stdlib/avr/io-stdout-uart` | ✓ [R] simavr, sync `process.stdout.write` |
+| err-avr-unknown-import | `test/cases/14-stdlib/avr/err-avr-unknown-import` | ✓ [E] #472, import-гейт + подсказка d(delayy, delay)=1 |
+| err-avr-unknown-obj-method | `test/cases/14-stdlib/avr/err-avr-unknown-obj-method` | ✓ [E] #472, call-гейт |
+| err-sleepmode-unknown-member | `test/cases/14-stdlib/avr/err-sleepmode-unknown-member` | ✓ [E] #472, SleepMode-карта + подсказка d(PwrSave, PowerSave)=2 |
 | arm build contract | `test/cases/13-build/platform/build-arm-semihost` | ✓ shim, argv-контракт |

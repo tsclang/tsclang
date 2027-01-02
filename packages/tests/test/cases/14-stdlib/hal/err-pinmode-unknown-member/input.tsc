@@ -1,0 +1,5 @@
+// #472: a typo'd PinMode member must fail as E419 — the TSC_PINMODE_<X>
+// fallback used to emit an undeclared C identifier verbatim.
+import { GPIO, PinMode } from "std/hal";
+
+GPIO.mode(1, PinMode.OUTPUTT);

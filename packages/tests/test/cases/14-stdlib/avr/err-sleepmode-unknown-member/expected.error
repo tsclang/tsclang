@@ -1,0 +1,2 @@
+std/avr: SleepMode.PwrSave is not a sleep mode (known: Idle, ADC, PowerDown, PowerSave, Standby, ExtStandby) — did you mean 'PowerSave'?
+error[E419]

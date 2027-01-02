@@ -3,7 +3,9 @@ import type { CodeGenContext } from '../../codegen.js';
 import type { Expression, ObjLitProp } from '@tsclang/ast';
 import { isDecimal, resolveDecimalBase } from '../types/decimal.js';
 import { _guardResultValue } from '../types/helpers.js';
-import { _checkClassMember } from '../misc/emit-helpers.js';
+import { _checkClassMember, _editDistance } from '../misc/emit-helpers.js';
+import { _HAL_MEMBERS } from '../calls/stdlib.js';
+import { _AVR_OBJ_MEMBERS } from '../calls/builtin.js';
 import { heapArrayLitStore, borrowedElemRetains } from '../misc/arrays.js';
 
 // Base expression for a heap-class member access on an Ident: the raw name
@@ -370,10 +372,59 @@ export function exprToC(ctx: CodeGenContext, node: Expression, lines: string[] =
         if (sym?.isFixedArray && node.prop === 'length') {
           return `(size_t)${sym.arraySize}`;
         }
-        // PinMode enum (std/hal): PinMode.OUTPUT → TSC_PINMODE_OUTPUT
-        if (node.object.kind === 'Ident' && node.object.name === 'PinMode') {
+        // PinMode enum (std/hal): PinMode.OUTPUT → TSC_PINMODE_OUTPUT.
+        // #472: closed member set with a user-symbol guard — an unknown
+        // name is E419, not a verbatim TSC_PINMODE_<X> that gcc rejects
+        // as undeclared.
+        if (node.object.kind === 'Ident' && node.object.name === 'PinMode'
+            && !ctx.lookup('PinMode') && !ctx.classes.has('PinMode')) {
           const pm: Record<string, string> = { INPUT: 'TSC_PINMODE_INPUT', OUTPUT: 'TSC_PINMODE_OUTPUT', INPUTPULLUP: 'TSC_PINMODE_INPUTPULLUP' };
-          return pm[node.prop] ?? `TSC_PINMODE_${node.prop.toUpperCase()}`;
+          const _pmHit = pm[node.prop];
+          if (!_pmHit) {
+            const _pmKnown = Object.keys(pm);
+            let _sug: string | null = null;
+            let _best = 3; // max edit distance for a suggestion (E130 convention)
+            for (const m of _pmKnown) {
+              const d = _editDistance(node.prop, m);
+              if (d < _best) { _best = d; _sug = m; }
+            }
+            throw ctx.errorCode('E419', node, {
+              detail: `std/hal: PinMode.${node.prop} is not a PinMode member (known: ${_pmKnown.join(', ')})`
+                + (_sug ? ` — did you mean '${_sug}'?` : ''),
+            });
+          }
+          return _pmHit;
+        }
+        // #472: std/hal and std/avr namespaces in value position — a member
+        // without its call (const b = DMA.busy, if (avr.sleep)). These names
+        // are never scope symbols, so the generic fallback would emit the
+        // dotted name verbatim into C. Every member is call-only (no C
+        // symbol exists for it): a known name gets the call-only diagnostic,
+        // an unknown one the not-a-member list. Lookup guards as in #469:
+        // a user-declared symbol of the same name keeps normal handling.
+        if (node.object.kind === 'Ident') {
+          const _nsSym = ctx.lookup(node.object.name);
+          const _halKnown = ctx._stdHalImported && !_nsSym ? _HAL_MEMBERS[node.object.name] : null;
+          const _avrKnown = _nsSym?._isAvrObj ? _AVR_OBJ_MEMBERS[node.object.name] : null;
+          const _nsKnown = _halKnown ?? _avrKnown;
+          if (_nsKnown) {
+            const _ns = _avrKnown ? 'std/avr' : 'std/hal';
+            if (_nsKnown.includes(node.prop)) {
+              throw ctx.errorCode('E419', node, {
+                detail: `${_ns}: ${node.object.name}.${node.prop} is call-only — write '${node.object.name}.${node.prop}()'`,
+              });
+            }
+            let _nsSug: string | null = null;
+            let _nsBest = 3; // max edit distance for a suggestion (E130 convention)
+            for (const m of _nsKnown) {
+              const d = _editDistance(node.prop, m);
+              if (d < _nsBest) { _nsBest = d; _nsSug = m; }
+            }
+            throw ctx.errorCode('E419', node, {
+              detail: `${_ns}: ${node.object.name}.${node.prop} is not a${_avrKnown ? 'n avr' : ' HAL'} member (known: ${_nsKnown.join(', ')})`
+                + (_nsSug ? ` — did you mean '${_nsSug}'?` : ''),
+            });
+          }
         }
         // Enum member access: Direction.North → Direction_North
         if (node.object.kind === 'Ident') {

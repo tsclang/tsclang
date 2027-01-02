@@ -1,0 +1,2 @@
+std/hal: PinMode.OUTPUTT is not a PinMode member (known: INPUT, OUTPUT, INPUTPULLUP) — did you mean 'OUTPUT'?
+error[E419]

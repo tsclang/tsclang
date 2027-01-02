@@ -1,0 +1,6 @@
+// #472: the same hole in condition position, with an unknown member — the
+// not-a-HAL-member diagnostic with a did-you-mean, instead of a verbatim
+// `DMA.startt` in the C output.
+import { DMA } from "std/hal";
+
+if (DMA.startt) { }

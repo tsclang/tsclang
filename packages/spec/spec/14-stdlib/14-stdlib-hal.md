@@ -94,9 +94,33 @@ no-op (нечего ассертить), а на simavr реальный TWI-к�
 Свидетели: `err-hal-unknown-method` ([E], без подсказки — d(stop, start)=3),
 `err-hal-unknown-class` ([E], с подсказкой d(DmA, DMA)=1).
 
-Смежные дыры — вне #469: `PinMode.X` вербатим (`TSC_PINMODE_<UPPER>` для
-любого X), std/avr unknown-объекты (`avr.nonexistent()`), member-expr без
-вызова. Ишью: #472.
+**Гейты имён #472 — закрытие смежных дыр.** Три оставшихся пути к вербатим-C
+закрыты той же механикой (E419 + did-you-mean при d < 3, lookup-guard для
+пользовательских символов):
+
+- **PinMode.X** — закрытая карта членов в expr-dispatch (после всех
+  sym-веток): `PinMode.OUTPUTT` → `std/hal: PinMode.OUTPUTT is not a PinMode
+  member (known: INPUT, OUTPUT, INPUTPULLUP) — did you mean 'OUTPUT'?`.
+  Прежний фолбэк `TSC_PINMODE_<UPPER>` эмитил необъявленный C-идентификатор
+  для любого X. Guard: пользовательский символ/класс с именем `PinMode`
+  забирает имя себе — раньше builtin-ветка молча перекрывала пользовательский
+  enum, теперь shadowing работает как в TS.
+- **Member-expr без вызова (value-позиция)** — `const b = DMA.busy;`,
+  `if (DMA.startt) { }`: hal-классы (гейт `_stdHalImported && !ctx.lookup`)
+  и std/avr-объекты (`_isAvrObj`) — не scope-символы, generic-фолбэк эмитил
+  dotted-имя вербатимно. Все члены call-only, C-символа для них не существует:
+  известный член → `std/hal: DMA.busy is call-only — write 'DMA.busy()'`,
+  неизвестный → not-a-HAL-member (known: …) + did-you-mean.
+- **std/avr** — import-гейт `knownNames` (производный от `_AVR_FUNC_MAP` +
+  `SleepMode` + объекты `avr`/`ADC`/`PWM`), call-гейт `_AVR_OBJ_MEMBERS`,
+  закрытая карта `SleepMode` — см. `14-stdlib-avr.md`, «Гейты имён (#472)».
+
+Без импорта `PinMode.X` / `DMA.X` ловит E122 undeclared identifier ещё до
+codegen-веток — дыры существуют только при состоявшемся импорте, гейты
+#469/#472 их закрывают. Свидетели: `err-pinmode-unknown-member` ([E],
+подсказка d(OUTPUTT, OUTPUT)=1), `err-hal-member-expr-value` ([E],
+call-only), `err-hal-member-expr-cond` ([E], not-a-member + подсказка
+d(startt, start)=1).
 
 **DMA (#340).** Ни один поддерживаемый MCU-профиль пока не имеет DMA-периферии
 (ATmega328P — без DMA), поэтому обе ветки `hal.h` (`__AVR__` и desktop)
@@ -185,3 +209,6 @@ declare module "std/hal" {
 | err-i2c-write-no-data | `test/cases/14-stdlib/hal/err-i2c-write-no-data` | ✓ проходит |
 | err-hal-unknown-method | `test/cases/14-stdlib/hal/err-hal-unknown-method` | ✓ проходит |
 | err-hal-unknown-class | `test/cases/14-stdlib/hal/err-hal-unknown-class` | ✓ проходит |
+| err-pinmode-unknown-member | `test/cases/14-stdlib/hal/err-pinmode-unknown-member` | ✓ [E] #472 |
+| err-hal-member-expr-value | `test/cases/14-stdlib/hal/err-hal-member-expr-value` | ✓ [E] #472 |
+| err-hal-member-expr-cond | `test/cases/14-stdlib/hal/err-hal-member-expr-cond` | ✓ [E] #472 |

@@ -1,0 +1,2 @@
+std/hal: DMA.busy is call-only — write 'DMA.busy()'
+error[E419]

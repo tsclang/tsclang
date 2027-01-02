@@ -5,8 +5,9 @@ import { _ensureHashMapFn } from './embedded-collections.js';
 import { _editDistance } from '../misc/emit-helpers.js';
 
 // #469: known std/hal namespace members, for the unknown-member gate at the
-// end of _dispatchStdHal. Keep in sync with the dispatch branches.
-const _HAL_MEMBERS: Record<string, string[]> = {
+// end of _dispatchStdHal and the value-position gate in expr dispatch
+// (#472). Keep in sync with the dispatch branches.
+export const _HAL_MEMBERS: Record<string, string[]> = {
   GPIO: ['mode', 'output', 'input', 'write', 'read'],
   I2C:  ['begin', 'write', 'read'],
   SPI:  ['begin', 'transfer'],

@@ -1,0 +1,2 @@
+std/hal: DMA.startt is not a HAL member (known: configure, start, busy) — did you mean 'start'?
+error[E419]
