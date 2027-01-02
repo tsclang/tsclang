@@ -1,0 +1,12 @@
+import { I2C } from "std/hal";
+
+// #468: the data argument accepts any Array_u8 expression — a literal, a
+// variable, a call result. Fragment case: the host has no slave device and
+// the desktop stubs are no-ops, so there is nothing to assert at runtime;
+// the pin holds the target C shape. Single evaluation: the read result is
+// hoisted to a one-shot temp instead of being spliced (and re-run) twice.
+I2C.begin();
+I2C.write(0x48, [0x01, 0x02]);
+const rx = I2C.read(0x48, 2);
+I2C.write(0x50, rx);
+I2C.write(0x50, I2C.read(0x48, 2));

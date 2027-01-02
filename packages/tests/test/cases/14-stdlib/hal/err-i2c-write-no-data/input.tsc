@@ -1,0 +1,2 @@
+import { I2C } from "std/hal";
+I2C.write(0x48);

@@ -149,8 +149,23 @@ export function _dispatchStdHal(ctx: CodeGenContext, node: Call, lines: string[]
       if (_halClass === 'I2C') {
         if (_halProp === 'begin') return 'tsc_i2c_begin()';
         if (_halProp === 'write') {
-          const addr = args[0] ? ctx.exprToC(args[0].expr, lines, depth) : '0';
-          const dataN = args[1]?.expr?.kind === 'Ident' ? args[1].expr.name : '_data';
+          if (!args[0]?.expr || !args[1]?.expr) {
+            throw ctx.errorCode('E418', null, { detail: 'I2C.write(addr, data) expects an address and a buffer' });
+          }
+          const addr = ctx.exprToC(args[0].expr, lines, depth);
+          // #468: `.data`/`.length` is valid C for any Array_u8 expression.
+          // A bare identifier (a variable, or the `_arrlit_N` temp that an
+          // expression-position literal already hoists to) splices twice
+          // without re-evaluating; every other form (a call result, a member
+          // chain, an inline compound literal) gets a one-shot temp so the
+          // expression runs exactly once. The expected type makes a literal
+          // argument type as Array_u8 (bare inference types hex elements i16).
+          const prevExpected = ctx._expectedType;
+          ctx._expectedType = 'Array_u8';
+          const dataExpr = ctx.exprToC(args[1].expr, lines, depth);
+          ctx._expectedType = prevExpected;
+          const dataN = /^[A-Za-z_][A-Za-z0-9_]*$/.test(dataExpr) ? dataExpr : `_tsc_i2c_buf_${ctx.tempCount++}`;
+          if (dataN !== dataExpr) lines.push(`Array_u8 ${dataN} = ${dataExpr};`);
           return `tsc_i2c_write(${addr}, ${dataN}.data, ${dataN}.length)`;
         }
         if (_halProp === 'read') {

@@ -1,0 +1,2 @@
+I2C.write(addr, data) expects an address and a buffer
+error[E418]

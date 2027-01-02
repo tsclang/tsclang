@@ -54,6 +54,20 @@ typedef enum {
 compound literal; выражение вычисляется один раз. Аргументы обязательны — их
 отсутствие даёт `E418`.
 
+`I2C.write(addr, data)` (#468) тоже принимает любое выражение типа `u8[]`:
+эмитится как `tsc_i2c_write(addr, <dataC>.data, <dataC>.length)`. Выражение
+вычисляется **ровно один раз**: голый идентификатор (переменная или темп
+`_arrlit_N`, в который expression-position литерал хойстится ещё в `exprToC`)
+сплайнится напрямую; любая другая форма (результат вызова, member-цепочка,
+inline compound literal) хойстится в одноразовый темп `Array_u8 _tsc_i2c_buf_N`.
+Литерал-аргумент тайпизируется по expected-type `Array_u8` — bare-инференс
+тайпил бы hex-элементы в `i16`. Аргументы обязательны — отсутствие data даёт
+`E418` (`I2C.write(addr, data) expects an address and a buffer`). Свидетели:
+`i2c-write-expr` ([F]: literal + переменная + call-result в одном пине),
+`err-i2c-write-no-data` ([E]: E418). [F], а не [R]: desktop-стабы hal —
+no-op (нечего ассертить), а на simavr реальный TWI-код `_tsc_twi_start`
+крутит TWINT без слейва — раннер бы завис.
+
 **DMA (#340).** Ни один поддерживаемый MCU-профиль пока не имеет DMA-периферии
 (ATmega328P — без DMA), поэтому обе ветки `hal.h` (`__AVR__` и desktop)
 используют общий честный **instant-completion stub**: `tsc_dma_busy()` возвращает
@@ -137,3 +151,5 @@ declare module "std/hal" {
 | dma-busy-flow | `test/cases/14-stdlib/hal/dma-busy-flow` | ✓ проходит |
 | dma-bulk-pattern | `test/cases/14-stdlib/hal/dma-bulk-pattern` | ✓ проходит |
 | err-dma-desktop | `test/cases/14-stdlib/hal/err-dma-desktop` | ✓ проходит |
+| i2c-write-expr | `test/cases/14-stdlib/hal/i2c-write-expr` | ✓ проходит |
+| err-i2c-write-no-data | `test/cases/14-stdlib/hal/err-i2c-write-no-data` | ✓ проходит |
