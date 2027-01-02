@@ -506,7 +506,7 @@ export function _emitSpawnBlock(ctx: CodeGenContext, varName: string | null, bod
       : {});
   }
 
-  function _editDistance(a: string, b: string): number {
+  export function _editDistance(a: string, b: string): number {
     const m = a.length, n = b.length;
     if (Math.abs(m - n) > 2) return 3;
     const dp = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(n).fill(0)]);

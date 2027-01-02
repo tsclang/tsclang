@@ -1,0 +1,6 @@
+// #469: a recognized hal class (DMA) with an unrecognized member (stop)
+// must fail as a TSClang diagnostic — not pass through to C verbatim
+// as `DMA.stop();` (gcc "undeclared").
+import { DMA } from "std/hal";
+
+DMA.stop();

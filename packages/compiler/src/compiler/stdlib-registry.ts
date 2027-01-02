@@ -1,5 +1,6 @@
 import type { CodeGenContext } from './codegen.js';
 import type { Import, ImportName } from '@tsclang/ast';
+import { _editDistance } from './codegen/misc/emit-helpers.js';
 
 interface StdlibExport {
   func?: string;
@@ -14,6 +15,13 @@ interface StdlibModule {
   platformCheck?: string;
   handler?: string;
   exports?: Record<string, StdlibExport>;
+  // #469: a closed set of export names. When present, importing anything
+  // else from the module fails as E419 at the import gate — these modules
+  // never register their names as scope symbols, so a typo would otherwise
+  // fall through to C verbatim. Optional: modules without it keep their
+  // own unknown-name policy (std/nes/keys rely on the E419 unknown
+  // identifier at the call site).
+  knownNames?: string[];
 }
 
 export const LANGUAGE_BUILTINS = new Set([
@@ -122,6 +130,7 @@ export const STDLIB_MODULES: Record<string, StdlibModule> = {
     include: 'std/hal.h',
     flag: '_stdHalImported',
     platformCheck: 'embedded-only',
+    knownNames: ['GPIO', 'I2C', 'SPI', 'UART', 'DMA', 'PinMode'],
   },
 
   'std/stack': {
@@ -227,6 +236,26 @@ export function handleStdlibImport(ctx: CodeGenContext, node: Import) {
   } else if (mod.platformCheck === 'nes-only') {
     if (ctx._targetName !== 'nes') {
       throw ctx.errorCode('E300', null, { detail: `'${node.source}' requires the nes platform target` });
+    }
+  }
+
+  // #469: modules with a closed export set reject unknown names at the gate.
+  // std/hal names are never scope symbols in codegen, so a typo'd import
+  // would otherwise pass through to C verbatim (undeclared at gcc).
+  if (mod.knownNames) {
+    for (const n of node.names ?? []) {
+      const name = typeof n === 'object' ? n.name : n;
+      if (mod.knownNames.includes(name)) continue;
+      let suggestion: string | null = null;
+      let best = 3; // max edit distance for a suggestion (E130 convention)
+      for (const c of mod.knownNames) {
+        const d = _editDistance(name, c);
+        if (d < best) { best = d; suggestion = c; }
+      }
+      throw ctx.errorCode('E419', node, {
+        detail: `'${node.source}' has no export '${name}' (known: ${mod.knownNames.join(', ')})`
+          + (suggestion ? ` — did you mean '${suggestion}'?` : ''),
+      });
     }
   }
 

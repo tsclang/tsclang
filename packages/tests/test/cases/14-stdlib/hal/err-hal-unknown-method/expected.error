@@ -1,0 +1,2 @@
+std/hal: DMA.stop is not a HAL member (known: configure, start, busy)
+error[E419]

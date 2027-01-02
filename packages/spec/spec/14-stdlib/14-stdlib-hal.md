@@ -68,6 +68,36 @@ inline compound literal) хойстится в одноразовый темп `
 no-op (нечего ассертить), а на simavr реальный TWI-код `_tsc_twi_start`
 крутит TWINT без слейва — раннер бы завис.
 
+**Гейты имён (#469).** Оба пути к вербатим-C закрыты диагностиками `E419`:
+
+- **Известный класс, неизвестный член** — `DMA.stop()` в `_dispatchStdHal`
+  после всех веток: распознанный `_halClass` (GPIO/I2C/SPI/UART/DMA) с
+  нераспознанным `_halProp` → `std/hal: DMA.stop is not a HAL member (known:
+  configure, start, busy)` + did-you-mean при расстоянии Левенштейна < 3
+  (конвенция E130, `_editDistance` из emit-helpers). Guard: гейт срабатывает
+  только когда `ctx.lookup(класс)` пуст — hal-неймспейсы не являются
+  scope-символами (у std/hal нет handler/exports), пользовательский символ
+  с таким же именем сохраняет обычную обработку (строго нулевой регресс).
+- **Опечатка в import** — `import { DmA } from "std/hal"`: семантика
+  декларирует импорты слепо (semantics Import case), codegen никогда не
+  валидировал имена → раньше вызов проходил вербатимно (`DmA.stop();` в C).
+  Теперь `handleStdlibImport` после platformCheck проверяет опциональное
+  поле `knownNames?: string[]` модуля: `'std/hal' has no export 'DmA' (known:
+  GPIO, I2C, SPI, UART, DMA, PinMode) — did you mean 'DMA'?`. Поле
+  опционально — остальные модули не затронуты (их unknown-name политика уже
+  своя: std/nes/keys оставляют имя незарегистрированным → E419 unknown
+  identifier на call).
+
+Список known-members — карта `_HAL_MEMBERS` рядом с ветками диспатча,
+синхронно с ними. PinMode входит в knownNames (gpio-pinmode легитимно
+импортирует его), но не в `_HAL_MEMBERS` — у него нет вызываемых членов.
+Свидетели: `err-hal-unknown-method` ([E], без подсказки — d(stop, start)=3),
+`err-hal-unknown-class` ([E], с подсказкой d(DmA, DMA)=1).
+
+Смежные дыры — вне #469: `PinMode.X` вербатим (`TSC_PINMODE_<UPPER>` для
+любого X), std/avr unknown-объекты (`avr.nonexistent()`), member-expr без
+вызова. Ишью: #472.
+
 **DMA (#340).** Ни один поддерживаемый MCU-профиль пока не имеет DMA-периферии
 (ATmega328P — без DMA), поэтому обе ветки `hal.h` (`__AVR__` и desktop)
 используют общий честный **instant-completion stub**: `tsc_dma_busy()` возвращает
@@ -153,3 +183,5 @@ declare module "std/hal" {
 | err-dma-desktop | `test/cases/14-stdlib/hal/err-dma-desktop` | ✓ проходит |
 | i2c-write-expr | `test/cases/14-stdlib/hal/i2c-write-expr` | ✓ проходит |
 | err-i2c-write-no-data | `test/cases/14-stdlib/hal/err-i2c-write-no-data` | ✓ проходит |
+| err-hal-unknown-method | `test/cases/14-stdlib/hal/err-hal-unknown-method` | ✓ проходит |
+| err-hal-unknown-class | `test/cases/14-stdlib/hal/err-hal-unknown-class` | ✓ проходит |

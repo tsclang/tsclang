@@ -1,0 +1,6 @@
+// #469: a typo'd export name in the std/hal import list must fail at the
+// import gate — DMA never resolves otherwise (hal names are not registered
+// as scope symbols), and the call would pass through to C verbatim.
+import { DmA } from "std/hal";
+
+DmA.stop();

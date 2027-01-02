@@ -1,0 +1,2 @@
+'std/hal' has no export 'DmA' (known: GPIO, I2C, SPI, UART, DMA, PinMode) — did you mean 'DMA'?
+error[E419]

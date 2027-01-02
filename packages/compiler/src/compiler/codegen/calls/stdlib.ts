@@ -2,6 +2,17 @@ import type { CodeGenContext } from '../../codegen.js';
 import type { Call, Argument, Param, SymbolInfo } from '@tsclang/ast';
 import { DEFAULT_CONSOLE_BAUD } from '@tsclang/shared';
 import { _ensureHashMapFn } from './embedded-collections.js';
+import { _editDistance } from '../misc/emit-helpers.js';
+
+// #469: known std/hal namespace members, for the unknown-member gate at the
+// end of _dispatchStdHal. Keep in sync with the dispatch branches.
+const _HAL_MEMBERS: Record<string, string[]> = {
+  GPIO: ['mode', 'output', 'input', 'write', 'read'],
+  I2C:  ['begin', 'write', 'read'],
+  SPI:  ['begin', 'transfer'],
+  UART: ['init', 'write', 'read', 'available'],
+  DMA:  ['configure', 'start', 'busy'],
+};
 
 export function _dispatchStdLib(ctx: CodeGenContext, node: Call, lines: string[], depth: number) {
     const { callee, args } = node;
@@ -219,8 +230,27 @@ export function _dispatchStdHal(ctx: CodeGenContext, node: Call, lines: string[]
         if (_halProp === 'start') return 'tsc_dma_start()';
         if (_halProp === 'busy') {
           ctx._lastHalRead = 'bool';
-          return 'tsc_dma_busy()';
+          return `tsc_dma_busy()`;
         }
+      }
+      // #469: a recognized hal class with an unrecognized member must be a
+      // TSClang diagnostic, not a verbatim `DMA.stop();` in the C output
+      // (which fails as "undeclared" at gcc). Guarded by lookup: hal
+      // namespaces are never scope symbols (std/hal has no handler), so an
+      // empty lookup means the name is ours to reject — a user-declared
+      // symbol of the same name keeps its normal handling.
+      const _halKnown = _HAL_MEMBERS[_halClass];
+      if (_halKnown && !ctx.lookup(_halClass)) {
+        let _suggestion: string | null = null;
+        let _best = 3; // max edit distance for a suggestion (E130 convention)
+        for (const m of _halKnown) {
+          const d = _editDistance(_halProp, m);
+          if (d < _best) { _best = d; _suggestion = m; }
+        }
+        throw ctx.errorCode('E419', node, {
+          detail: `std/hal: ${_halClass}.${_halProp} is not a HAL member (known: ${_halKnown.join(', ')})`
+            + (_suggestion ? ` — did you mean '${_suggestion}'?` : ''),
+        });
       }
     }
 
