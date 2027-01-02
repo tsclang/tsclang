@@ -1,0 +1,6 @@
+function f(): string {
+    console.log(s);
+    var s = "hi";
+    return s;
+}
+console.log(f());

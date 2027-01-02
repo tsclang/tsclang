@@ -1,0 +1,7 @@
+function f(): i32 {
+    if (true) {
+        var x: i32 = 1;
+    }
+    return x;
+}
+console.log(f());

@@ -1698,6 +1698,28 @@ forward-defined stored callees (#409) free of cycle checks.
   async function b(): Promise<void> { const q = a(); }
 `,
   },
+  E430: {
+    code: 'E430',
+    severity: 'error',
+    title: 'unsupported var hoisting',
+    message: `{detail}`,
+    help: [
+      `reorder the code so the 'var' is declared before every use, or`,
+      `use a scalar-annotated 'var' and avoid the pattern that needs hoisting`,
+    ],
+    body: `
+TS hoists 'var' bindings to the enclosing function/module scope
+(#471). TSClang delivers that by pre-declaring a zero-init scalar at
+the top and demoting each source declaration to an assignment — but
+only for scalar C types. Bindings whose storage TSClang cannot safely
+relocate (owned String/Array/class/pointer inits, for-of/for-in
+bindings used outside their loop) are rejected instead of emitting
+invalid C.
+
+  console.log(s); var s = "hi";           // error[E430] (String)
+  for (var c of arr) {} console.log(c);    // error[E430] (for-of)
+`,
+  },
 
   // ── E4xx: Runtime panics ─────────────────────────────────────────────────
   E401: {

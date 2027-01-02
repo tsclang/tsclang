@@ -295,12 +295,13 @@ class SemanticChecker {
    * Hoisting pre-scan (#295 v2a): declare direct-child bindings of a statement
    * list before the walk enters it, mirroring TS hoisting —
    * - functions/classes/enums/imports: hoisted (usable before their position)
-   * - let/const/var: NOT hoisted (TDZ still applies via the position check in
+   * - let/const: NOT hoisted (TDZ still applies via the position check in
    *   resolveIdent), but visible to nested function bodies (deferred execution).
-   *   `var` still pre-binds to the nearest function/module scope (hoistFnScope)
-   *   so nested blocks redeclare cleanly, but codegen emits in source order and
-   *   cannot honor TS var-hoisting — a direct early read would produce invalid
-   *   C, so it is rejected as E122 up front (#333).
+   * - var: fully hoisted (#471, TS parity) — an early read/write resolves as
+   *   ok, and codegen delivers the semantics with a zero-init pre-declaration
+   *   at function/module top (misc/var-hoist.ts), demoting each source
+   *   declaration to an assignment. Redeclaration is legal
+   *   (isLegalRedeclare var+var).
    * Straight-line code keeps declare-before-use; only forward references from
    * deferred contexts (function bodies) and hoisted kinds become legal.
    */
@@ -330,16 +331,17 @@ class SemanticChecker {
           for (const n of s.names ?? []) this.declare(importLocalName(n), 'import', s, true, false, true);
           continue;
         case 'VarDecl':
-          // #333: `var` pre-binds to the function/module scope (hoistFnScope),
-          // but visibility follows `let` (TDZ) — codegen emits in source order
-          // and cannot deliver TS var-hoisting; early reads must fail as E122,
-          // not leak invalid C to gcc.
-          this.declare(s.name, s.varKind, s, false, s.varKind === 'var', true);
+          // #471: `var` is fully hoisted (TS): hoisted=true lifts the TDZ
+          // position check in resolveIdent, and codegen delivers the
+          // semantics via a zero-init pre-decl at fn/module top
+          // (misc/var-hoist.ts) + source-order assignments. let/const keep
+          // TDZ (hoisted=false).
+          this.declare(s.name, s.varKind, s, s.varKind === 'var', s.varKind === 'var', true);
           continue;
         case 'VarDecls':
           for (const d of s.decls ?? []) {
             if (d.kind !== 'VarDecl') continue;
-            this.declare(d.name, d.varKind, d, false, d.varKind === 'var', true);
+            this.declare(d.name, d.varKind, d, d.varKind === 'var', d.varKind === 'var', true);
           }
           continue;
         default:
@@ -349,6 +351,11 @@ class SemanticChecker {
   }
 
   private isLegalRedeclare(oldKind: string, newKind: string): boolean {
+    // #471: `var` redeclares freely at any function-scope position (TS
+    // semantics) — the hoist scan (misc/var-hoist.ts) collapses the
+    // declarations into a single pre-declared binding; codegen demotes each
+    // source site to an assignment.
+    if (oldKind === 'var' && newKind === 'var') return true;
     // Bodyless overload signatures pair freely with each other and with the
     // implementation; two full FuncDecls also form a legal overload set —
     // overload resolution (and E119 on ambiguity) is codegen's job.
@@ -735,7 +742,10 @@ class SemanticChecker {
     if (!binding) return;
     if (binding.kind === 'Ident') {
       this.type(binding.typeAnn);
-      this.declare(binding.name ?? '', varKind, node);
+      // #471: `var` loop bindings are function-scoped (TS) — the entry must
+      // survive the loop's scope pop, so a use after the loop resolves (and
+      // codegen's hoist scan reports E430 for the unhoistable for-of form).
+      this.declare(binding.name ?? '', varKind, node, false, varKind === 'var');
     } else {
       // ObjPattern/ArrayPattern wrappers and flat arrays share one shape handler.
       this.declarePatternItems(b);

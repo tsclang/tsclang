@@ -1282,9 +1282,10 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
               const ctype = d.typeAnn ? ctx.resolveType(d.typeAnn) : (d.init ? ctx.inferType(d.init) : 'int32_t');
               const initExpr = d.init ? ctx.exprToC(d.init, lines, depth) : '0';
               // #298 s3: a promoted `var` loop binding is a module-scope
-              // static global — the init assigns it, no local declaration
+              // static global — the init assigns it, no local declaration.
+              // #471: fn/module-scoped hoisted `var`s demote the same way.
               const _gsym = d.varKind === 'var' ? ctx.lookup(d.name) : null;
-              const _glob = _gsym?._loopVarGlobal === true;
+              const _glob = _gsym?._loopVarGlobal === true || _gsym?._hoistedVar === true;
               if (!_glob) ctx.define(d.name, { ctype, varKind: d.varKind });
               return { ctype, name: d.name, cname: _gsym?._cAlias ?? d.name, initExpr, glob: _glob };
             });
@@ -1321,9 +1322,10 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             const { varKind, name, typeAnn, init } = node.init;
             const initExpr = init ? ctx.exprToC(init, lines, depth) : '0';
             // #298 s3: promoted `var` binding — assign the module-scope
-            // global instead of declaring a loop-local
+            // global instead of declaring a loop-local.
+            // #471: fn/module-scoped hoisted `var`s demote the same way.
             const _gsym = varKind === 'var' ? ctx.lookup(name) : null;
-            if (_gsym?._loopVarGlobal === true) {
+            if (_gsym?._loopVarGlobal === true || _gsym?._hoistedVar === true) {
               initC = `${_gsym._cAlias ?? name} = ${initExpr}`;
             } else {
               const ctype = typeAnn ? ctx.resolveType(typeAnn) : (init ? ctx.inferType(init) : 'int32_t');

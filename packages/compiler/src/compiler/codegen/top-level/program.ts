@@ -4,6 +4,7 @@ import type { TscError } from '../../error.js';
 import { DEFAULT_TARGET } from '@tsclang/shared';
 import type { Program, ClassDecl, ClassMember, TypeAnn, Decorator, Field, Stmt, Expression, TypeRef, TypeArray } from '@tsclang/ast';
 import { collectFuncRefVars, collectTopLevelVarNames } from '../../func-ref-vars.js';
+import { scanVarHoist } from '../misc/var-hoist.js';
 export function visitProgram(ctx: CodeGenContext, ast: Program) {
     // Pre-scan: find variables exclusively consumed by Object.fromEntries(varName)
     ctx._fromEntriesConsumed = new Map();
@@ -1014,6 +1015,42 @@ export function visitProgram(ctx: CodeGenContext, ast: Program) {
       // struct blocks are assigned to their placeholder slots along these
       // edges at emit() time (deps before dependents).
       ctx._valueEdges = adj;
+    }
+
+    // #471: module-level `var` hoisting scan. Runs after Phase A (class/alias
+    // registries populated — resolveType and _pendingFuncs are accurate) and
+    // before the statics flush below — hoisted cells ride the same
+    // `static T name;` zero-init emission. E430 throws are bagged like E129
+    // so the rendered output keeps the `error[E430]:` header (runner contract).
+    try {
+      const _moduleHoisted = scanVarHoist(ctx, ast.body as Stmt[]);
+      if (_moduleHoisted.size > 0) {
+        ctx._varHoistPreDecls = _moduleHoisted;
+        for (const [_mname, _mct] of _moduleHoisted) {
+          // #298 s1 owns these names (closure-referenced promoted globals).
+          if (ctx._funcRefVars.has(_mname)) continue;
+          const _mexisting = ctx.lookup(_mname);
+          if (_mexisting && (_mexisting._loopVarGlobal === true || _mexisting._promotedGlobal === true)) {
+            // #298 s3 already promoted this name — its zero-init static is
+            // flushed below; extend the entry instead of redefining it.
+            _mexisting._hoistedVar = true;
+            continue;
+          }
+          // Double-push guard: a name can't land in the statics flush twice.
+          if (_loopVarGlobals.some((g) => g.name === _mname)) continue;
+          const _mcname = ctx._modulePrefix ? (ctx._modulePrefix + _mname) : _mname;
+          _loopVarGlobals.push({ name: _mname, ctype: _mct });
+          ctx.define(_mname, { ctype: _mct, varKind: 'var', _hoistedVar: true, _cAlias: _mcname });
+        }
+      }
+    } catch (e) {
+      if ((e as Record<string, unknown>)?.isTscError) {
+        const bag = new Error('compilation failed') as Error & { isTscErrorBag: boolean; errors: unknown[] };
+        bag.isTscErrorBag = true;
+        bag.errors = [e];
+        throw bag;
+      }
+      throw e;
     }
 
     // #298 s3: flush the promoted `var` loop-binding globals after the type

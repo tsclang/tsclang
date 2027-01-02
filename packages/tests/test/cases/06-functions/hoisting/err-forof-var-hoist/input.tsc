@@ -1,0 +1,2 @@
+for (var s of ["a", "b"]) {}
+console.log(s);

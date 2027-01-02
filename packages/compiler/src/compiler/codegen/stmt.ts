@@ -1,6 +1,7 @@
 // stmt.ts
 import type { Stmt, Block, VarDeclItem } from '@tsclang/ast';
 import type { CodeGenContext, PoolVar } from '../codegen.js';
+import { scanVarHoist } from './misc/var-hoist.js';
 
 export function visitBlock(ctx: CodeGenContext, block: Block, lines: string[], depth: number) {
     // The loop's own body block keeps feeding the loop's break/continue
@@ -38,6 +39,26 @@ export function visitBlock(ctx: CodeGenContext, block: Block, lines: string[], d
     // #298 s3: the block's pre-scan also marks literal-backed arrays that
     // receive `push` in this subtree — their declarations heap-copy elements.
     ctx._litHeapifyStack.push(new Set());
+    // #471: fn body hoist hook — visitFnBody marked this exact block as the
+    // scan target (identity check: nested if/loop blocks never match). Scan
+    // the body for `var` declarations that need TS hoisting, emit their
+    // zero-init pre-declarations before any statement, and define the
+    // symbols so every use resolves to the hoisted cell. The stmt-level
+    // var-decl interception then demotes the source declarations to plain
+    // assignments in source order.
+    if (ctx._fnBodyScanTarget === block) {
+        ctx._fnBodyScanTarget = null;
+        const _hoisted = scanVarHoist(ctx, block.body ?? []);
+        ctx._varHoistPreDecls = _hoisted;
+        // Same indentation the block's own statements get (fn bodies are
+        // visited at depth 0 and post-indented by the fn assembly consumer;
+        // ISR bodies run at depth 1 and carry the indent here).
+        const _hI = ' '.repeat(ctx.indent * depth);
+        for (const [_hname, _hct] of _hoisted) {
+            lines.push(`${_hI}${_hct} ${_hname} = 0;`);
+            ctx.define(_hname, { ctype: _hct, varKind: 'var', _hoistedVar: true });
+        }
+    }
     const _nestedFnBodies = ctx._preScanNestedFns(block, lines, depth);
     for (const s of block.body) visitStmt(ctx, s, lines, depth);
     ctx._litHeapifyStack.pop();

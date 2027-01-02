@@ -1,0 +1,6 @@
+function f(): i32 {
+    x = 7;
+    var x: i32 = 5;
+    return x;
+}
+console.log(f());

@@ -500,6 +500,17 @@ class Context {
   _usesGotoCleanup!: boolean;
   _throwsOwnedVars!: string[];
   _gotoCleanupPreDecls!: Map<string, string> | null;
+  // #471: hoisted `var` pre-declarations (name → scalar C type) collected by
+  // scanVarHoist for the scope currently being emitted — the function body
+  // being visited (visitFnBody swaps this per fn, restoring the module map
+  // afterwards) or the module top level (set once in visitProgram). The
+  // var-decl interception demotes source `var x = e` to assignments against
+  // these names.
+  _varHoistPreDecls!: Map<string, string> | null;
+  // #471: one-shot marker — visitFnBody sets the fn body Block it is about
+  // to visit; stmtFns.visitBlock's hoist hook consumes it on that exact
+  // block (identity check) and runs the scan before any statement emits.
+  _fnBodyScanTarget!: Block | null;
   // Scope-exit (#354): live try/catch Result slots. Pushed by
   // _emitTryCatchResult before the arms are emitted, popped after its single
   // Result_free. Every early exit out of an arm (break/continue/return/
@@ -939,6 +950,8 @@ class Context {
     this._usesGotoCleanup = false;
     this._throwsOwnedVars = [];
     this._gotoCleanupPreDecls = null;
+    this._varHoistPreDecls = null;
+    this._fnBodyScanTarget = null;
     this._resultSlotStack = [];
     this._arcLocalStack = [];
     this._switchLoopDepths = [];
@@ -2777,6 +2790,23 @@ class Context {
     const _savedActiveEnv = this._activeEnv;
     stmtFns.visitBlock(this, block, lines, depth);
     this._activeEnv = _savedActiveEnv;
+  }
+  // #471: visit a FUNCTION body block (never a nested if/loop block). Runs
+  // scanVarHoist on it first — the hoist hook in stmtFns.visitBlock consumes
+  // the target, emits the zero-init pre-declarations and defines the
+  // symbols — then visits normally. The module-level _varHoistPreDecls map
+  // (set in visitProgram) is saved/restored so interleaved fn emissions
+  // during Phase B don't clobber it for the module's own demotes.
+  visitFnBody(body: Block, lines: string[], depth: number) {
+    const _savedHoist = this._varHoistPreDecls;
+    this._varHoistPreDecls = new Map();
+    this._fnBodyScanTarget = body;
+    try {
+      this.visitBlock(body, lines, depth);
+    } finally {
+      this._fnBodyScanTarget = null;
+      this._varHoistPreDecls = _savedHoist;
+    }
   }
   _preScanNestedFns(block: Block, lines: string[], depth: number): (() => void) | null { return miscFns.preScanNestedFns(this, block, lines, depth); }
   visitStmtInMain(node: Stmt) { return stmtFns.visitStmtInMain(this, node); }

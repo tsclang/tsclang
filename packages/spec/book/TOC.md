@@ -140,7 +140,7 @@
 - 02.1.9-c-output-variables.md — C-output: как let/const компилируются
 - 02.1.10-avr-variables.md — На AVR: стек, static, ограничения
 - 02.1.11-async-variables.md — В async: переменные в state machine
-- 02.1.12-ts-differences.md — Отличия от TS: нет hoisting, block scope всегда
+- 02.1.12-ts-differences.md — Отличия от TS: hoisting только у заявленных видов (fn/class/enum/declare/import/var-скаляры #471), let/const TDZ, block scope у let/const
 
 ### 02.2 Type inference
 - 02.2.1-how-inference-works.md — Как компилятор выводит тип
@@ -1190,7 +1190,7 @@
 
 ### 16.8 Сводная матрица серии
 - 16.8.1-type-case-matrix.md — Матрица «тип × 4 кейса»: copy/move/ARC для number, string, class, array, tuple, Map/Set; возможные коды ошибок (E001, E002, ...)
-- 16.8.2-ts-divergences.md — Сводка остаточных расхождений с TS: var-циклы внутри функций (не hoist'ятся), невыводимые типы (snapshot), var-цикл top-level с невыводимым типом; снапшот-границы сняты #298 (верхний уровень/блоки/тела замыканий/спец-for-of)
+- 16.8.2-ts-divergences.md — Сводка остаточных расхождений с TS: var-hoisting только скаляров (не-скаляры/for-of-биндинги вне цикла/захваченные → E430, #471), невыводимые типы (snapshot), var-цикл top-level с невыводимым типом; снапшот-границы сняты #298 (верхний уровень/блоки/тела замыканий/спец-for-of)
 
 ---
 

@@ -204,6 +204,21 @@ export function _visitVarDecl(ctx: CodeGenContext, node: VarDecl, lines: string[
       p(`${_cellSym._closureEnvLocal ?? 'env'}->${node.name} = ${initC};`);
       return;
     }
+    // #471: hoisted `var` — the zero-init pre-declaration was already emitted
+    // at the function/module top (misc/var-hoist.ts scan; fn route defines the
+    // symbol at body entry, module route at program top). The source
+    // declaration demotes to a plain assignment in source order; a bare
+    // `var x;` contributes nothing (the pre-decl already zeroed the cell).
+    if (node.varKind === 'var' && ctx._varHoistPreDecls?.has(node.name)) {
+      if (!node.init) return;
+      const _hsym = ctx.lookup(node.name);
+      const _prevET = ctx._expectedType;
+      ctx._expectedType = ctx._varHoistPreDecls.get(node.name) ?? null;
+      const initC = ctx.exprToC(node.init, lines, depth);
+      ctx._expectedType = _prevET;
+      p(`${_hsym?._cAlias ?? node.name} = ${initC};`);
+      return;
+    }
     // Apply class field defaults right after a raw tsc_arc_alloc — moved to
     // misc/arc-helpers.ts (_emitArcFieldInits), shared with the field-assign
     // interceptor (#394).

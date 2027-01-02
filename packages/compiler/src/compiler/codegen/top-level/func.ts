@@ -204,7 +204,8 @@ export function visitFuncDecl(ctx: CodeGenContext, node: FuncDecl, isTopLevel = 
       ctx.pushScope();
       for (const p2 of (params ?? [])) ctx.define(p2.name, { ctype: p2.typeAnn ? ctx.resolveType(p2.typeAnn) : 'int32_t', varKind: 'let' });
       const bodyLines: string[] = [];
-      ctx.visitBlock(body, bodyLines, 1);
+      // #471: visitFnBody scans the ISR body for hoisted `var`s first.
+      ctx.visitFnBody(body, bodyLines, 1);
       ctx.popScope();
       funcLines.push(`ISR(${vectorName}_vect) {`);
       for (const l of bodyLines) funcLines.push(l);
@@ -661,7 +662,9 @@ export function emitFuncBody(ctx: CodeGenContext, funcName: string, body: Block 
     const _savedFnBodyParams = ctx._fnBodyParamsForCells;
     ctx._fnBodyParamsForCells = params;
     ctx._pendingParamCleanups = _paramCleanups;
-    ctx.visitBlock(body!, lines, 0);
+    // #471: visitFnBody scans the body for hoisted `var`s first (params are
+    // defined above, so the scan's Ident init inference resolves them).
+    ctx.visitFnBody(body!, lines, 0);
     ctx._pendingParamCleanups = null;
     ctx._fnBodyParamsForCells = _savedFnBodyParams;
 
@@ -786,7 +789,8 @@ export function visitExtensionFunc(ctx: CodeGenContext, node: ExtensionFunc) {
       ctx.define(p.name, { ctype: pt });
     }
     const lines: string[] = [];
-    ctx.visitBlock(body, lines, 0);
+    // #471: visitFnBody scans the extension fn body for hoisted `var`s first.
+    ctx.visitFnBody(body, lines, 0);
     ctx.popScope();
     ctx.inFunction = saved.inFunction;
     ctx.currentFuncName = saved.funcName;

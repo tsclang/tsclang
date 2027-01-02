@@ -1,0 +1,5 @@
+function f(): i32 {
+    for (var i: i32 = 0; i < 3; i++) {}
+    return i;
+}
+console.log(f());

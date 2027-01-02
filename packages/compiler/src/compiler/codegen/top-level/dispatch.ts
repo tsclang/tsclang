@@ -108,6 +108,15 @@ export function visitTopLevel(ctx: CodeGenContext, node: Stmt) {
           ctx._pendingOverloads.set(node.name, _sigs); }
         break;
       case 'VarDecl': {
+        // #471: hoisted module-level `var` — the zero-init static was flushed
+        // at program top (scanVarHoist + _loopVarGlobals in visitProgram);
+        // the source declaration demotes to an assignment inside main, in
+        // source order. 'VarDecls' items route here through visitTopLevel
+        // too, so both statement forms are covered.
+        if (node.varKind === 'var' && ctx.lookup(node.name)?._hoistedVar === true) {
+          ctx.visitStmtInMain(node);
+          break;
+        }
         // #352 (W017): a top-level binding lives for the whole program —
         // a ring-pool String init is corrupted on the next pool wrap on
         // allocator 'static' profiles. Applies to every storage flavor below

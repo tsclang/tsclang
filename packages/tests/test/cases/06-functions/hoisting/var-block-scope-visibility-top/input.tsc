@@ -1,0 +1,4 @@
+if (true) {
+    var x: i32 = 1;
+}
+console.log(x);
