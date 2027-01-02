@@ -1,0 +1,9 @@
+// #473 item 4: a destructured var whose cell type the scan cannot see
+// (object-literal source — the emitter derives field types at emission)
+// cannot hoist; annotate the destructuring instead.
+function f(): i32 {
+    let out: i32 = x;
+    var { x } = { x: 5 };
+    return out + x;
+}
+console.log(f());

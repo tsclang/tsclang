@@ -1,0 +1,11 @@
+// #473 item 4: a String field destructured into a var that needs hoisting
+// is owned storage — non-scalar cells never hoist (E430).
+class Box { s: string; }
+let box = new Box();
+box.s = "hi";
+function f(): i32 {
+    let n: i32 = s.length;
+    var { s }: Box = box;
+    return n + s.length;
+}
+console.log(f());

@@ -1,0 +1,20 @@
+// #473 item 7: a match arm pattern binds `x` (arm-local). The arrow in the
+// arm captures THAT binding (not the outer var) — the var-hoist scanner and
+// the nested-fn pre-scan must both see the shadow, so the fn-level `var x`
+// hoists normally and the arrow env gets the arm binding.
+interface Shape { getX(): i32; }
+class Pt implements Shape { x: i32; getX(): i32 { return this.x; } }
+
+function f(p: Shape): i32 {
+    let out: i32 = x;      // use-before-decl: hoisted x reads 0 here
+    var x: i32 = 100;
+    const r: i32 = match (p) {
+        Pt { x } => ((): i32 => x + 1)(),   // arm `x`, captured = 8
+        _ => 0,
+    };
+    return out + r;
+}
+
+let p = new Pt();
+p.x = 7;
+console.log(f(p));   // 0 + 8 = 8

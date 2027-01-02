@@ -1,0 +1,12 @@
+// #473 item 4: an annotated `var { x }: Pt = p` registers its pattern name
+// as a fn-scoped var — a use before the destructuring reads the zero-init
+// cell; the destructuring bind demotes to a plain assignment.
+class Pt { x: i32; }
+function f(p: Pt): i32 {
+    let out: i32 = x;       // use-before-destructuring: reads 0
+    var { x }: Pt = p;      // annotated move → hoisted int32 cell
+    return out + x;
+}
+let p = new Pt();
+p.x = 7;
+console.log(f(p));          // 0 + 7 = 7

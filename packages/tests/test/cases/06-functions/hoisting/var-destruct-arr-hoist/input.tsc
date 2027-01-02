@@ -1,0 +1,9 @@
+// #473 item 4: `var [a] = xs` over a parameter array — the scan mirrors the
+// Array_ destructuring branch (element copy, no-pull), so the pattern name
+// hoists and the per-element bind demotes to an assignment.
+function f(xs: i32[]): i32 {
+    let out: i32 = a;       // use-before-destructuring: reads 0
+    var [a] = xs;
+    return out + a;
+}
+console.log(f([10, 20]));   // 0 + 10 = 10

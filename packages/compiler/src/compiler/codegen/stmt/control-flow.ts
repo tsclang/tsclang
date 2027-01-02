@@ -1615,8 +1615,16 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
             if (_setSym) { ctx.pushScope(); ctx._trackRefBorrow(_setSym); }
             p(`for (size_t ${_ivar} = 0; ${_ivar} < ${_setC}.size; ${_ivar}++) {`);
             if (_bindName) {
-              lines.push(`${II}${qual}${_eC} ${_bindName} = ${_setC}._vals[${_ivar}];`);
-              ctx.define(_bindName, { ctype: _eC, varKind: node.varKind });
+              // #473: hoisted fn-local `var` — assign into the pre-declared
+              // cell instead of declaring a per-iteration local (the
+              // _loopVarGlobal demote idiom from the generic array site).
+              const _gsym = node.varKind === 'var' ? ctx.lookup(_bindName) : null;
+              if (_gsym?._loopVarGlobal === true || _gsym?._hoistedVar === true) {
+                lines.push(`${II}${_gsym._cAlias ?? _bindName} = ${_setC}._vals[${_ivar}];`);
+              } else {
+                lines.push(`${II}${qual}${_eC} ${_bindName} = ${_setC}._vals[${_ivar}];`);
+                ctx.define(_bindName, { ctype: _eC, varKind: node.varKind });
+              }
             }
             _markIterCells([[_bindName, _eC]]);
             ctx._pushLoopCleanups();
@@ -1776,7 +1784,7 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
                 // #298 s3: promoted `var` binding — assign the module-scope
                 // global instead of declaring a per-iteration local
                 const _gsym = node.varKind === 'var' ? ctx.lookup(_bindName) : null;
-                if (_gsym?._loopVarGlobal === true) {
+                if (_gsym?._loopVarGlobal === true || _gsym?._hoistedVar === true) {
                   lines.push(`${II}${_gsym._cAlias ?? _bindName} = ${_elemVar}.value;`);
                 } else {
                   lines.push(`${II}${qual}${_elemC} ${_bindName} = ${_elemVar}.value;`);
@@ -1836,9 +1844,12 @@ export function _visitControlFlow(ctx: CodeGenContext, node: Stmt, lines: string
               closureParamTypes: iterSym?._arrElemClosureParams, closureRetType: iterSym?._arrElemClosureRet });
           } else {
             // #298 s3: promoted `var` binding — assign the module-scope
-            // global instead of declaring a per-iteration local
+            // global instead of declaring a per-iteration local.
+            // #473: a hoisted fn-local `var` takes the same demote path —
+            // the scanner pre-declared the cell, so a per-iteration local
+            // declaration would shadow (or redeclare) it.
             const _gsym = node.varKind === 'var' ? ctx.lookup(bindName) : null;
-            if (_gsym?._loopVarGlobal === true) {
+            if (_gsym?._loopVarGlobal === true || _gsym?._hoistedVar === true) {
               lines.push(`${II}${_gsym._cAlias ?? bindName} = ${iterC}.data[${ivar}];`);
             } else {
               lines.push(`${II}${qual}${elemType} ${bindName} = ${iterC}.data[${ivar}];`);

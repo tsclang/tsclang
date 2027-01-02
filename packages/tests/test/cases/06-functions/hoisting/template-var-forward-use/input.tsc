@@ -1,0 +1,6 @@
+function f(): string {
+    const s: string = `v=${x}`;
+    var x: i32 = 5;
+    return s + `/${x}`;
+}
+console.log(f());

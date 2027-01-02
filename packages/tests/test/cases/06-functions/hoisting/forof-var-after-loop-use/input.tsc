@@ -1,0 +1,6 @@
+// TS: after the loop the var binding holds the last element.
+function f(): i32 {
+    for (var x of [1, 2, 3]) { }
+    return x;
+}
+console.log(f());   // 3

@@ -1,0 +1,6 @@
+// A String cell cannot be hoisted as a scalar — stays E430.
+function f(): string {
+    for (var s of ["a", "b"]) { }
+    return s;
+}
+console.log(f());

@@ -23,6 +23,7 @@
 
 import type {
   Program, Stmt, Expression, TypeAnn, Param, Block, ClassMember, MatchCase,
+  VarDestructObj, VarDestructArr,
 } from '@tsclang/ast';
 import { TscError } from './error.js';
 import { DIAGNOSTICS, substituteParams } from './diagnostics.js';
@@ -340,13 +341,38 @@ class SemanticChecker {
           continue;
         case 'VarDecls':
           for (const d of s.decls ?? []) {
-            if (d.kind !== 'VarDecl') continue;
-            this.declare(d.name, d.varKind, d, d.varKind === 'var', d.varKind === 'var', true);
+            if (d.kind === 'VarDecl') {
+              this.declare(d.name, d.varKind, d, d.varKind === 'var', d.varKind === 'var', true);
+            } else if (d.kind === 'VarDestructObj' || d.kind === 'VarDestructArr') {
+              // #473: multi-declarator `var a = 1, { x } = pt;`
+              this.preDeclareDestruct(d);
+            }
           }
+          continue;
+        case 'VarDestructObj': case 'VarDestructArr':
+          // #473: `var { x } = p` / `var [a] = xs` binds each pattern name
+          // as a fn-scoped var — pre-declare hoisted like a plain `var` so
+          // an early use resolves; codegen's hoist scan delivers the
+          // semantics (unhoistable cells — borrows, sources the scan cannot
+          // type — report E430 there).
+          this.preDeclareDestruct(s as VarDestructObj | VarDestructArr);
           continue;
         default:
           continue; // nested blocks (if/for/…): not hoisted — stage boundary
       }
+    }
+  }
+
+  /** #473: pre-declare the pattern names of a `var` destructuring — obj
+   *  flat {name, alias?} items / array {name?} items with holes — as
+   *  fn-hoisted, the same pre-scan entry a plain `var` gets. */
+  private preDeclareDestruct(s: VarDestructObj | VarDestructArr): void {
+    if (s.varKind !== 'var') return;
+    const items = (Array.isArray(s.pattern) ? s.pattern : []) as ({ alias?: string; name?: string } | null)[];
+    for (const it of items) {
+      if (!it || typeof it !== 'object') continue; // array holes
+      const local = it.alias ?? it.name;
+      if (local) this.declare(local, 'var', s, true, true, true);
     }
   }
 

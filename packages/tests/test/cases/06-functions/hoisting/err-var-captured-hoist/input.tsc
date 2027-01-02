@@ -1,0 +1,11 @@
+// #473 item 5: a `var` that trips the hoist scan AND is captured by a
+// nested fn cannot become a zero-init cell — the capture would observe
+// 0, not the source value. E430 documents the boundary (full TS would
+// need shared-cell env-capture, #336).
+function f(): i32 {
+    let g = (): i32 => v;   // capture
+    let out: i32 = v;       // use-before-decl → trips the scan
+    var v: i32 = 7;
+    return out + g();
+}
+console.log(f());

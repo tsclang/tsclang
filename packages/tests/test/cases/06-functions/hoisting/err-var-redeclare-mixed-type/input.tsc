@@ -1,0 +1,6 @@
+function f(): f64 {
+    var x: i32 = 1;
+    var x: f64 = 2.0;
+    return x;
+}
+console.log(f());

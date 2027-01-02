@@ -1,0 +1,6 @@
+function f(): i32 {
+    var acc: i32 = 0;
+    for (var x of [1, 2, 3]) { acc = acc + x; }
+    return acc;
+}
+console.log(f());   // 6

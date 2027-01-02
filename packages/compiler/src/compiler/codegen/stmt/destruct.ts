@@ -36,13 +36,17 @@ export function _visitVarDestruct(ctx: CodeGenContext, node: VarDestructObj | Va
             }
             for (const { name: fname, alias, defaultVal } of pattern) {
               const propType2 = ctx.lookup(`_obj_${fname}`)?.ctype ?? 'int32_t';
-              if (defaultVal) {
-                const dC2 = ctx.exprToC(defaultVal, lines, depth);
-                p(`${qual}${propType2} ${alias} = (_obj_${fname} != 0) ? _obj_${fname} : ${dC2};`);
+              const rhs2 = defaultVal
+                ? `(_obj_${fname} != 0) ? _obj_${fname} : ${ctx.exprToC(defaultVal, lines, depth)}`
+                : `_obj_${fname}`;
+              // #473: a hoisted fn-local `var` demotes to an assignment into
+              // the pre-declared cell (no redeclare, no ctx.define).
+              if (ctx.lookup(alias)?._hoistedVar === true) {
+                p(`${alias} = ${rhs2};`);
               } else {
-                p(`${qual}${propType2} ${alias} = _obj_${fname};`);
+                p(`${qual}${propType2} ${alias} = ${rhs2};`);
+                ctx.define(alias, { ctype: propType2, varKind });
               }
-            ctx.define(alias, { ctype: propType2, varKind });
             }
             return;
           }
@@ -62,13 +66,17 @@ export function _visitVarDestruct(ctx: CodeGenContext, node: VarDestructObj | Va
           // Second pass: bind destructured names
           for (const { name, alias, defaultVal } of pattern) {
             const propType = ctx.lookup(`_obj_${name}`)?.ctype ?? 'int32_t';
-            if (defaultVal) {
-              const dC = ctx.exprToC(defaultVal, lines, depth);
-              p(`${qual}${propType} ${alias} = (_obj_${name} != 0) ? _obj_${name} : ${dC};`);
+            const rhs = defaultVal
+              ? `(_obj_${name} != 0) ? _obj_${name} : ${ctx.exprToC(defaultVal, lines, depth)}`
+              : `_obj_${name}`;
+            // #473: a hoisted fn-local `var` demotes to an assignment into
+            // the pre-declared cell (no redeclare, no ctx.define).
+            if (ctx.lookup(alias)?._hoistedVar === true) {
+              p(`${alias} = ${rhs};`);
             } else {
-              p(`${qual}${propType} ${alias} = _obj_${name};`);
+              p(`${qual}${propType} ${alias} = ${rhs};`);
+              ctx.define(alias, { ctype: propType, varKind });
             }
-            ctx.define(alias, { ctype: propType, varKind });
           }
           return;
         }
@@ -84,8 +92,15 @@ export function _visitVarDestruct(ctx: CodeGenContext, node: VarDestructObj | Va
               p(`tsc_string_retain(${srcName}.${name});`);
               stringFields.push({ src: `${srcName}.${name}`, alias });
             }
-            p(`${fieldCType} ${alias} = ${srcName}.${name};`);
-            ctx.define(alias, { ctype: fieldCType, varKind });
+            // #473: a hoisted fn-local `var` destructured here demotes to a
+            // plain assignment — the scan pre-declared the cell (zero-init)
+            // at the fn top, so a per-name declaration would redeclare it.
+            if (ctx.lookup(alias)?._hoistedVar === true) {
+              p(`${alias} = ${srcName}.${name};`);
+            } else {
+              p(`${fieldCType} ${alias} = ${srcName}.${name};`);
+              ctx.define(alias, { ctype: fieldCType, varKind });
+            }
             if (fieldCType === 'String') {
               ctx._registerCleanup(`tsc_string_release(${alias})`);
             }
@@ -99,6 +114,9 @@ export function _visitVarDestruct(ctx: CodeGenContext, node: VarDestructObj | Va
         }
 
         // Ident init with known struct fields: emit pointer borrows
+        // (#473: un-annotated destructuring borrows — pointer cells never
+        // hoist; the var-hoist scan reports E430 on a use-before instead,
+        // so no hoisted demote can reach this branch)
         if (init.kind === 'Ident' && structDef?.fields) {
           const srcName = init.name;
           for (const { name, alias } of pattern) {
@@ -115,13 +133,17 @@ export function _visitVarDestruct(ctx: CodeGenContext, node: VarDestructObj | Va
         const tmpName = `_obj_${ctx.tempCount++}`;
         p(`${objType} ${tmpName} = ${initC};`);
         for (const { name, alias, defaultVal } of pattern) {
-          if (defaultVal) {
-            const dC = ctx.exprToC(defaultVal, lines, depth);
-            p(`${qual}int32_t ${alias} = (${tmpName}.${name} != 0) ? ${tmpName}.${name} : ${dC};`);
+          const rhs = defaultVal
+            ? `(${tmpName}.${name} != 0) ? ${tmpName}.${name} : ${ctx.exprToC(defaultVal, lines, depth)}`
+            : `${tmpName}.${name}`;
+          // #473: a hoisted fn-local `var` demotes to an assignment into
+          // the pre-declared cell (no redeclare, no ctx.define).
+          if (ctx.lookup(alias)?._hoistedVar === true) {
+            p(`${alias} = ${rhs};`);
           } else {
-            p(`${qual}int32_t ${alias} = ${tmpName}.${name};`);
+            p(`${qual}int32_t ${alias} = ${rhs};`);
+            ctx.define(alias, { ctype: 'int32_t', varKind });
           }
-          ctx.define(alias, { ctype: 'int32_t', varKind });
         }
 
     } else if (node.kind === 'VarDestructArr') {
@@ -157,8 +179,14 @@ export function _visitVarDestruct(ctx: CodeGenContext, node: VarDestructObj | Va
             if (!elem) continue;
             const field = tupleDef0.fields?.[i];
             const ctype = field ? (field.ctype ?? 'int32_t').replace(' *', '') : 'int32_t';
-            p(`${qual}${ctype} ${elem.name} = ${initC}._${i};`);
-            ctx.define(elem.name, { ctype, varKind });
+            // #473: a hoisted fn-local `var` demotes to an assignment into
+            // the pre-declared cell (no redeclare, no ctx.define).
+            if (ctx.lookup(elem.name)?._hoistedVar === true) {
+              p(`${elem.name} = ${initC}._${i};`);
+            } else {
+              p(`${qual}${ctype} ${elem.name} = ${initC}._${i};`);
+              ctx.define(elem.name, { ctype, varKind });
+            }
             if (ctype === 'String') {
               p(`tsc_string_retain(${elem.name});`);
               if (srcIsLet && init.kind === 'Ident') {
@@ -188,8 +216,15 @@ export function _visitVarDestruct(ctx: CodeGenContext, node: VarDestructObj | Va
               ctx._registerCleanup(`tsc_array_free_${elemIdent}(&${elem.name})`);
             } else {
               // Regular element: direct index
-              p(`${qual}${elemCType} ${elem.name} = ${srcUse}.data[${idx}];`);
-              ctx.define(elem.name, { ctype: elemCType, varKind });
+              // #473: a hoisted fn-local `var` demotes to an assignment
+              // into the pre-declared cell (the scan mirrors this branch,
+              // so the cell type agrees).
+              if (ctx.lookup(elem.name)?._hoistedVar === true) {
+                p(`${elem.name} = ${srcUse}.data[${idx}];`);
+              } else {
+                p(`${qual}${elemCType} ${elem.name} = ${srcUse}.data[${idx}];`);
+                ctx.define(elem.name, { ctype: elemCType, varKind });
+              }
               if (elemCType === 'String') {
                 p(`tsc_string_retain(${elem.name});`);
                 ctx._registerCleanup(`tsc_string_release(${elem.name})`);
@@ -210,6 +245,10 @@ export function _visitVarDestruct(ctx: CodeGenContext, node: VarDestructObj | Va
             if (!elem) continue;
             if (elem.rest) {
               p(`/* rest: ${elem.name} */`);
+            } else if (ctx.lookup(elem.name)?._hoistedVar === true) {
+              // #473: a hoisted fn-local `var` demotes to an assignment
+              // into the pre-declared cell (no redeclare, no ctx.define).
+              p(`${elem.name} = ${tmpName}._${i};`);
             } else {
               p(`${qual}int32_t ${elem.name} = ${tmpName}._${i};`);
               ctx.define(elem.name, { ctype: 'int32_t', varKind });

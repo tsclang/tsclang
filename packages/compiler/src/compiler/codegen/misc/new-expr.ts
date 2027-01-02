@@ -587,7 +587,10 @@ function _hoistArrowImpl(ctx: CodeGenContext, node: Arrow | FuncExpr, retType: s
         // Parked for visitBlock: registers them into the body frame exactly
         // like a local's cleanup (scope end, returns, suppress-on-move-out).
         ctx._pendingParamCleanups = _paramCleanups.length ? _paramCleanups : null;
-        ctx.visitBlock(node.body, lines, 0);
+        // #473 item 2: the lambda body block is a C fn body — visitFnBody
+        // runs the var-hoist scan on it (a plain visitBlock skipped the
+        // hook, so a `var` use-before-decl emitted an undeclared read).
+        ctx.visitFnBody(node.body, lines, 0);
       } else {
         const c = ctx.exprToC(node.body, lines, 0);
         const bodySym = node.body.kind === 'Ident' ? ctx.lookup(node.body.name) : null;

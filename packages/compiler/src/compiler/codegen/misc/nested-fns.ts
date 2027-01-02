@@ -34,6 +34,15 @@ export interface ActiveEnv {
 const _BUILTIN_IDENTS = new Set(['true','false','null','undefined','this','self',
   'console','Math','Object','Array','String','Number','Boolean','NaN','Infinity']);
 
+// #473: field names bound by a match arm pattern — exactly what
+// _matchPatternBindings ctx.defines. MatchIdent is a wildcard (binds
+// nothing); MatchOr/Tuple never reach the binding extractor.
+const _armPatternFields = (pat: unknown): string[] => {
+  const p = pat as { kind?: unknown; fields?: unknown[] } | null | undefined;
+  if (!p || (p.kind !== 'MatchClass' && p.kind !== 'MatchObjLit')) return [];
+  return (p.fields ?? []).filter((f): f is string => typeof f === 'string');
+};
+
 // Binding-aware free-name scan: Idents not bound by params or any nested
 // declaration. Unlike `_findFreeVars`, no symbol lookup — same-block locals
 // that are declared later (after the nested function) are still reported,
@@ -49,6 +58,18 @@ function _collectFreeNames(body: unknown, paramNames: string[], out: Set<string>
       return;
     }
     if (nd.kind === 'TemplateLit') return; // raw-source exprs — out of scope for this scan
+    // #473: match arm patterns bind their fields (ctx.define in
+    // _matchPatternBindings) — a same-named Ident in the arm resolves to the
+    // arm binding, not to the enclosing name. Thread the per-case fields
+    // into the case subtree scan.
+    if (nd.kind === 'Match') {
+      for (const c of ((nd.cases as unknown[] | null) ?? [])) {
+        const caseDefs = new Set(localDefs);
+        for (const f of _armPatternFields((c as Record<string, unknown>)?.pattern)) caseDefs.add(f);
+        walk(c, caseDefs);
+      }
+      return;
+    }
     const inner = new Set(localDefs);
     if ((nd.kind === 'VarDecl' || nd.kind === 'FuncDecl') && typeof nd.name === 'string') inner.add(nd.name);
     if (nd.kind === 'Arrow' || nd.kind === 'FuncExpr') {
@@ -79,23 +100,35 @@ export const _CELLABLE = new Set(['int8_t', 'int16_t', 'int32_t', 'int64_t',
 // runs when the deferred body is built). Binding-aware: names shadowed inside
 // an arrow body or bound as its params are not reported.
 export function _collectArrowCaptures(block: Block, fnNames: Set<string>, out: Set<string>): void {
-  const visit = (n: unknown, inArrow: boolean): void => {
+  // #473: the arm-pattern node sits OUTSIDE the arrow body, so the arm
+  // shadow must be threaded through this visit — an arrow inside the arm
+  // captures the arm binding (ctx.lookup at emission time), not the
+  // function-level name, and must not be promoted into the fn env.
+  const EMPTY = new Set<string>();
+  const visit = (n: unknown, inArrow: boolean, shadow: ReadonlySet<string>): void => {
     if (!n || typeof n !== 'object') return;
-    if (Array.isArray(n)) { for (const x of n) visit(x, inArrow); return; }
+    if (Array.isArray(n)) { for (const x of n) visit(x, inArrow, shadow); return; }
     const nd = n as Record<string, unknown>;
     if (nd.kind === 'FuncDecl') return; // own pre-scan handles this subtree
+    if (nd.kind === 'Match') {
+      for (const c of ((nd.cases as unknown[] | null) ?? [])) {
+        const f = _armPatternFields((c as Record<string, unknown>)?.pattern);
+        visit(c, inArrow, f.length ? new Set([...shadow, ...f]) : shadow);
+      }
+      return;
+    }
     if ((nd.kind === 'Arrow' || nd.kind === 'FuncExpr') && !((nd.captures as unknown[] | undefined)?.length)) {
       const free = new Set<string>();
       _collectFreeNames(nd.body, ((nd.params as { name?: string }[] | null) ?? []).map((p) => p.name!), free);
-      for (const nm of free) if (!fnNames.has(nm)) out.add(nm);
+      for (const nm of free) if (!fnNames.has(nm) && !shadow.has(nm)) out.add(nm);
     }
     for (const key of Object.keys(nd)) {
       if (key === 'kind') continue;
       const child = nd[key];
-      if (child && typeof child === 'object') visit(child, inArrow);
+      if (child && typeof child === 'object') visit(child, inArrow, shadow);
     }
   };
-  visit(block.body, false);
+  visit(block.body, false, EMPTY);
 }
 
 export function preScanNestedFns(ctx: CodeGenContext, block: Block, lines: string[], depth: number): (() => void) | null {
@@ -450,7 +483,10 @@ export function preScanNestedFns(ctx: CodeGenContext, block: Block, lines: strin
         if (ct === 'String *') { symInfo.isPointer = true; symInfo.isRefParam = true; symInfo.derefType = 'String'; }
         ctx.define(p.name, symInfo as object);
       }
-      if (fn.body) ctx.visitBlock(fn.body, bodyLines, 0);
+      // #473 item 2: the nested fn body is a C fn body — visitFnBody runs
+      // the var-hoist scan on it (a plain visitBlock skipped the hook, so a
+      // `var` use-before-decl emitted an undeclared read).
+      if (fn.body) ctx.visitFnBody(fn.body, bodyLines, 0);
       ctx._fnBodyParamsForCells = prevFnParams;
       ctx._activeEnv = prevActive;
       ctx._envParamType = prevEnvParamType;

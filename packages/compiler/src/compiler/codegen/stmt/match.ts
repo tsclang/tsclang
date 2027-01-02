@@ -112,8 +112,17 @@ export function _emitMatchCore(ctx: CodeGenContext, discriminant: Expression, ca
             ctx.pushScope();
             const bindings = ctx._matchPatternBindings(c.pattern, discUse, discType);
             for (const b of bindings) armLines.push(armI + b);
+            // #473: post-stmt cleanups registered while emitting the arm
+            // body (IIFE env destroy, temp releases) belong to the arm's C
+            // scope — their declarations live in armLines, so the flush
+            // must land there, before the closing brace. Entries registered
+            // earlier (e.g. by the discriminant emission) still belong to
+            // the statement-level flush and stay queued.
+            const mark = ctx._postStmtCleanups?.length ?? 0;
             const bodyC = ctx.exprToC(c.body, armLines, depth + 1);
             armLines.push(`${armI}${resultVar} = ${bodyC};`);
+            const armCleanups = ctx._postStmtCleanups?.splice(mark) ?? [];
+            armLines.push(...armCleanups);
             ctx.popScope();
             if (cond === null) {
               p(`else {`);

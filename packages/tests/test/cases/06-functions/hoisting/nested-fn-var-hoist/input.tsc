@@ -1,0 +1,12 @@
+// #473 item 2: a `var` inside a nested named fn must hoist to the
+// closure C fn top — the body is visited through visitFnBody, not a
+// plain visitBlock, so the hoist scan runs on it like on any fn.
+function outer(): i32 {
+    function inner(): i32 {
+        let out: i32 = v;   // use-before: reads the zero-init cell
+        var v: i32 = 7;
+        return out + v;
+    }
+    return inner();
+}
+console.log(outer());  // 0 + 7 = 7

@@ -1,0 +1,10 @@
+// #473 item 4: un-annotated `var { x } = p` borrows a pointer cell (the
+// destruct emitter's branch for a known class without an annotation) —
+// pointer cells never hoist; annotate the destructuring to move-copy.
+class Pt { x: i32; }
+function f(p: Pt): i32 {
+    let out: i32 = x;
+    var { x } = p;
+    return out + x;
+}
+console.log(f(new Pt()));

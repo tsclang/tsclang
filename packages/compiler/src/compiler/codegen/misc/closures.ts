@@ -505,7 +505,10 @@ function _hoistClosureImpl(ctx: CodeGenContext, arrowNode: Arrow | FuncExpr, var
         // Parked for visitBlock: registers them into the body frame exactly
         // like a local's cleanup (scope end, returns, suppress-on-move-out).
         ctx._pendingParamCleanups = _paramCleanups.length ? _paramCleanups : null;
-        ctx.visitBlock(arrowNode.body, bodyLines, 0);
+        // #473 item 2: the arrow body block is a C fn body — visitFnBody
+        // runs the var-hoist scan on it (a plain visitBlock skipped the
+        // hook, so a `var` use-before-decl emitted an undeclared read).
+        ctx.visitFnBody(arrowNode.body, bodyLines, 0);
       } else {
         const c = ctx.exprToC(arrowNode.body, bodyLines, 0);
         const bodySym = arrowNode.body.kind === 'Ident' ? ctx.lookup(arrowNode.body.name) : null;

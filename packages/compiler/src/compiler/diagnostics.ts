@@ -1721,6 +1721,30 @@ invalid C.
 `,
   },
 
+  E431: {
+    code: 'E431',
+    severity: 'error',
+    title: "'var' redeclared with a different type",
+    message: `{detail}`,
+    help: [
+      `declare the name once with the final type, or`,
+      `keep every redeclaration annotated with the same type`,
+    ],
+    body: `
+TS requires subsequent declarations of one 'var' to have the same type
+(TS2403). TSClang maps each name to a single C cell — the first
+declaration owns it — so a redeclaration with a different C cell would
+silently reinterpret every later value (i32 vs f64 truncates, number vs
+String breaks the cell). The scan reports the mismatch instead.
+
+  var x: i32 = 1; var x: f64 = 2.0;    // error[E431] (int32_t vs double)
+  var x = 1; var x = "hi";             // error[E431] (number vs String)
+
+An unannotated numeric initializer is the TS 'number' — compatible with
+any numeric cell ('var x: i32 = 1; var x = 2;' is fine).
+`,
+  },
+
   // ── E4xx: Runtime panics ─────────────────────────────────────────────────
   E401: {
     code: 'E401',

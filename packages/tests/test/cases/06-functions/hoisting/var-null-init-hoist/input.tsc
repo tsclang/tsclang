@@ -1,0 +1,6 @@
+function f(): f64 {
+    x = null;
+    var x = null;
+    return 1.5;
+}
+console.log(f());
